@@ -58,7 +58,7 @@ export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void })
           )}
           {f.shows.length > 0 && (
             <>
-              <div className="alerts-head"><b>{t("Following")}</b></div>
+              <div className="alerts-head"><b>{t("Shows you follow")}</b></div>
               {f.shows.map((s) => (
                 <div key={s.id} className="alert-row">
                   <button className="link alert-main" onClick={() => go(s.id)}>

@@ -132,7 +132,8 @@ export function useRescue(items: DownloadView[], afterMin: number, prefs: Prefs 
       if (!since.current.has(d.hash)) since.current.set(d.hash, now);
     }
     if (afterMin <= 0 || running.current) return;
-    const dead = items.find((d) => isStalled(d) && !tried.current.has(d.hash) && now - (since.current.get(d.hash) ?? now) >= afterMin * 60_000);
+    // only downloads the launcher can search again (it knows the movie/show)
+    const dead = items.find((d) => isStalled(d) && !!d.meta?.tmdbId && !tried.current.has(d.hash) && now - (since.current.get(d.hash) ?? now) >= afterMin * 60_000);
     if (!dead) return;
     running.current = true;
     replace(dead, "stalled").finally(() => (running.current = false));
