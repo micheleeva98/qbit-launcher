@@ -395,6 +395,18 @@ impl QbitClient {
         Ok(list.into_iter().filter(|t| t.tag_list().iter().any(|x| x == tag)).collect())
     }
 
+    pub async fn torrents_by_hashes(&self, hashes: &[String]) -> Result<Vec<TorrentInfo>> {
+        let h = hashes.join("|");
+        let resp = self.authed(|| self.get("torrents/info").query(&[("hashes", h.as_str())])).await?;
+        let list: Vec<TorrentInfo> = Self::expect_ok(resp).await?.json().await?;
+        Ok(list.into_iter().filter(|t| hashes.contains(&t.hash)).collect())
+    }
+
+    pub async fn add_tag(&self, hash: &str, tag: &str) -> Result<()> {
+        let resp = self.authed(|| self.post("torrents/addTags").form(&[("hashes", hash), ("tags", tag)])).await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
     pub async fn torrent_files(&self, hash: &str) -> Result<Vec<TorrentFile>> {
         let resp = self.authed(|| self.get("torrents/files").query(&[("hash", hash)])).await?;
         let mut files: Vec<TorrentFile> = Self::expect_ok(resp).await?.json().await?;

@@ -472,6 +472,18 @@ async fn start_download(
 async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<DownloadStatus>> {
     let c = client(&state).await?;
     let mut torrents = c.torrents_by_tag(TAG).await.map_err(err)?;
+    // Launcher downloads that lost the tag (changed in qBittorrent, or a
+    // qBittorrent quirk): find them by hash and tag them again.
+    let known: Vec<String> = with_store(&app, &state, |s| s.keys().filter(|k| !k.starts_with("tag:")).cloned().collect()).await;
+    let missing: Vec<String> = known.into_iter().filter(|h| !torrents.iter().any(|t| &t.hash == h)).collect();
+    if !missing.is_empty() {
+        if let Ok(found) = c.torrents_by_hashes(&missing).await {
+            for t in found {
+                let _ = c.add_tag(&t.hash, TAG).await;
+                torrents.push(t);
+            }
+        }
+    }
     torrents.sort_by_key(|t| -t.added_on);
 
     // Resolve "tag:" placeholders now that qBittorrent knows the hash.
