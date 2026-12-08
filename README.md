@@ -192,12 +192,50 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    the room. Arrow keys (or a remote / air mouse that sends arrows) move a yellow highlight to the
    nearest button in that direction, **Enter** selects, **Esc**/Back goes back. F11 again leaves it.
 
+11. **Continue watching** (top of Home): VLC reports where you are every 5 seconds; close VLC and the
+   movie or episode shows up here with a progress bar and "N min left". **Play** anywhere resumes
+   5 seconds before that point; **Start over** (or ⋮ → *Play from the start*) starts from 0. Watching
+   to the last 7% (or last 2 minutes) clears it. For shows, the next episode you have appears here
+   too. Only VLC reports its position: mpv and other players always start from the beginning.
+12. **⋮ menu** on every download: *Watch now* (pauses the other downloads until this one's file is
+   done, then they resume by themselves), *Play from the start*, *Show in folder*, *Keep*, *Copy
+   release name*, and **⛔ Bad release: block and replace…**: pick what's wrong (fake, bad quality,
+   audio out of sync, other); the release goes on the blocklist (never picked or listed again), the
+   next-best release is started and the bad one is deleted. On a movie page, **⛔ Block** under the
+   best release skips it before downloading. ⚙ Settings → *Blocked releases* lists them, with
+   **Unblock**.
+13. **Download order**: in the Library, drag downloads (⠿) to reorder them. This sets qBittorrent's
+   queue order, which only matters if *Torrent queueing* is on in qBittorrent (Options → BitTorrent);
+   *Watch now* works either way.
+14. **Dead downloads**: a download with no seeds and no progress for 15 minutes (⚙ Settings, 0 = off)
+   is replaced automatically by the next-best release (the dead one is blocked and deleted). A note
+   in the Library says what happened. If nothing else matches your preferences, it's kept.
+15. **Next episode**: playing an episode downloads the next one (if it has aired). If the current one
+   is still downloading, the next one waits (queued, stopped) so it doesn't slow down what you're
+   watching, and starts when the current file is done.
+16. **Follow a show** (🔕 Follow on the show page): the app checks TMDB every 6 hours while it's open
+   (first check 30 seconds after start) and the 🔔 in the top bar shows new episodes. In-app only, no
+   Windows notification. *Download new episodes automatically* starts them with your preferences.
+   **Unfollow** (show page or 🔔 panel) stops the checks and removes that show's alerts.
+17. **Languages per show**: on a show page, *For this show: Audio / Subtitles* overrides your default
+   languages for every episode of that show (release choice and VLC tracks). The first download from
+   a show saves the languages you used, so later episodes keep them even if you change your defaults.
+18. **⧉ Mini window** (top bar): a small always-on-top window with download progress, "ready in" and
+   ▶ Play. Click ⧉ again (or close it) to hide it.
+19. **🩺 Health check** (⚙ Settings): checks qBittorrent, search plugins, Python, TMDB, OpenSubtitles,
+   VLC and disk space, with what to do for each problem.
+
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
   complete. The app checks while it's open, so a download that finishes while it's closed is stopped
   at next start.
 - *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
   **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
+- *When less than N GB are free, delete watched downloads early* (0 = off, the default): oldest
+  watched first, only as many as needed, never **Keep**-protected ones, and for shows only when every
+  episode in the download was played.
+- The Library has a **disk meter**: library, watched downloads that can go, and free space, with
+  **🧹 Free up X GB** to delete all watched (not kept) downloads now.
 - *Start qBittorrent automatically* (on by default).
 - New in 0.6.1: if you were still on the old defaults (Balanced / any HDR), the app switches you once
   to *Fastest to start* and *Prefer SDR*. Change them back in the preferences bar if you prefer.
@@ -229,7 +267,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.6.3` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.7.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -270,6 +308,18 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Watched → 📊 Stats shows hours, genres, directors; a year chip shows its recap
 - [ ] 📺 (or F11) → full screen, arrows move the yellow highlight, Enter opens, Esc goes back
 - [ ] Portable zip: unzip, run, a `data` folder appears next to the exe
+- [ ] 0.7.0: play a movie in VLC, close it after a few minutes → Home shows it under *Continue
+      watching*; Play resumes there; ⋮ → *Play from the start* starts at 0
+- [ ] ⋮ → *Bad release* → *Audio out of sync* → another release starts, the old one is deleted, and
+      it's listed in Settings → *Blocked releases*
+- [ ] Two downloads running → ⋮ → *Watch now* on one → the other shows *Queued* and starts once the
+      first file is done
+- [ ] Play an episode that's still downloading → the next episode appears *Queued*
+- [ ] 🔕 Follow on a running show → 🔔 → *Check now* (nothing new yet); Unfollow removes it
+- [ ] Show page → *For this show: Audio* = Italian → a new episode download picks an Italian release
+- [ ] ⧉ opens the mini window on top; ⧉ again closes it
+- [ ] ⚙ Settings → 🩺 Health check: every line green, or a fix hint
+- [ ] Library disk meter shows library / watched / free; 🧹 Free up asks before deleting
 
 ### Troubleshooting
 

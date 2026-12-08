@@ -132,6 +132,9 @@ pub struct TorrentInfo {
     pub num_seeds: i64,
     #[serde(default)]
     pub added_on: i64,
+    /// queue position (1 = first); 0 or -1 when qBittorrent's queueing is off
+    #[serde(default)]
+    pub priority: i64,
 }
 
 impl TorrentInfo {
@@ -442,6 +445,20 @@ impl QbitClient {
             return Self::expect_ok(resp).await.map(|_| ());
         }
         Self::expect_ok(resp).await.map(|_| ())
+    }
+
+    /// Move these torrents to the top of qBittorrent's queue, keeping their
+    /// order ("a|b|c": a first). 409 = queueing is off in qBittorrent.
+    pub async fn top_prio(&self, hashes: &[String]) -> Result<bool> {
+        // topPrio on each, last first, so the first ends up on top
+        for h in hashes.iter().rev() {
+            let resp = self.authed(|| self.post("torrents/topPrio").form(&[("hashes", h.as_str())])).await?;
+            if resp.status() == StatusCode::CONFLICT {
+                return Ok(false);
+            }
+            Self::expect_ok(resp).await?;
+        }
+        Ok(true)
     }
 
     pub async fn stop(&self, hash: &str) -> Result<()> {

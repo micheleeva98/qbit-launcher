@@ -17,6 +17,10 @@ export interface Settings {
   osUsername: string;
   stopSeeding: boolean;
   deleteAfterDays: number;
+  /** delete watched downloads early when less than this many GB are free; 0 = off */
+  cleanupMinFreeGb: number;
+  /** replace a download with no seeds and no progress for this many minutes; 0 = off */
+  rescueAfterMin: number;
   autoStartQbt: boolean;
   setupDone: boolean;
   /** TV: start downloading the next episode when you play one */
@@ -85,6 +89,16 @@ export interface TmdbItem {
   similar: MovieHit[];
   /** TV only */
   seasons: SeasonInfo[];
+  /** TV only: latest aired episode and the next scheduled one */
+  lastAired?: AiredEpisode | null;
+  nextAir?: AiredEpisode | null;
+}
+
+export interface AiredEpisode {
+  season: number;
+  episode: number;
+  name: string;
+  airDate: string | null;
 }
 
 export interface NamedRef {
@@ -161,11 +175,32 @@ export interface DownloadMeta {
   watchedEpisodes?: string[];
   /** season pack used for single episodes: only these ("S01E05") download */
   wantedEpisodes?: string[];
+  /** file name in the torrent -> where playback stopped */
+  positions?: Record<string, PlayPosition>;
+  /** waits (stopped) until this download's current file is done */
+  queuedAfter?: string | null;
+}
+
+export interface PlayPosition {
+  /** seconds */
+  sec: number;
+  /** seconds, 0 = unknown */
+  len: number;
+  /** unix seconds */
+  at: number;
 }
 
 export interface PlayResult {
   player: "vlc" | "mpv" | "default";
   languageForced: boolean;
+  /** resumed from here (seconds) */
+  resumedAt: number | null;
+}
+
+export interface HealthItem {
+  id: "qbittorrent" | "plugins" | "python" | "tmdb" | "opensubtitles" | "player" | "disk";
+  status: "ok" | "warn" | "error" | "off";
+  detail: string;
 }
 
 export interface Player {
@@ -192,6 +227,8 @@ export interface DownloadStatus {
   eta: number;
   size: number;
   numSeeds: number;
+  /** qBittorrent queue position (1 = first; 0 or less = queueing off) */
+  queuePos: number;
   paused: boolean;
   complete: boolean;
   meta: DownloadMeta | null;
@@ -294,10 +331,13 @@ export const api = {
     invoke<MovieHit[]>("tmdb_search_movies", { query, year: year ?? null }),
   tmdbMovie: (id: number) => invoke<TmdbItem>("tmdb_movie", { id }),
   tmdbCheck: (key: string, language: string) => invoke<void>("tmdb_check", { key, language }),
-  startDownload: (url: string, downloader: string | null, meta: DownloadMeta) =>
-    invoke<string>("start_download", { url, downloader, meta }),
+  /** after: wait (stopped) until that download's current file is done */
+  startDownload: (url: string, downloader: string | null, meta: DownloadMeta, after?: string | null) =>
+    invoke<string>("start_download", { url, downloader, meta, after: after ?? null }),
   listDownloads: () => invoke<DownloadStatus[]>("list_downloads"),
-  playDownload: (hash: string, file?: number) => invoke<PlayResult>("play_download", { hash, file: file ?? null }),
+  /** resumes where you stopped unless fromStart */
+  playDownload: (hash: string, file?: number, fromStart = false) =>
+    invoke<PlayResult>("play_download", { hash, file: file ?? null, fromStart }),
   tmdbSearchTv: (query: string, year?: number) => invoke<MovieHit[]>("tmdb_search_tv", { query, year: year ?? null }),
   tmdbTv: (id: number) => invoke<TmdbItem>("tmdb_tv", { id }),
   tmdbSeason: (id: number, season: number) => invoke<Episode[]>("tmdb_season", { id, season }),
@@ -323,7 +363,25 @@ export const api = {
     invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes }),
   setupStatus: () => invoke<SetupStatus>("setup_status"),
   startQbittorrent: () => invoke<string>("start_qbittorrent"),
+  getStore: <T,>(name: "follows" | "blocklist" | "show_prefs") => invoke<T | null>("get_store", { name }),
+  saveStore: (name: "follows" | "blocklist" | "show_prefs", data: unknown) => invoke<void>("save_store", { name, data }),
+  tmdbTvFresh: (id: number) => invoke<TmdbItem>("tmdb_tv_fresh", { id }),
+  /** false: qBittorrent's torrent queueing is off */
+  queueOrder: (hashes: string[]) => invoke<boolean>("queue_order", { hashes }),
+  watchNow: (hash: string) => invoke<void>("watch_now", { hash }),
+  healthCheck: () => invoke<HealthItem[]>("health_check"),
+  /** true = opened */
+  toggleMini: () => invoke<boolean>("toggle_mini"),
 };
+
+/** "1:02:05" / "42:10" */
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
 
 export function formatSpeed(bps: number): string {
   return `${formatSize(bps)}/s`;

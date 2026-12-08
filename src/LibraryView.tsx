@@ -1,6 +1,8 @@
 import { formatRuntime } from "./MovieView";
-import { createContext, useContext, useState } from "react";
-import { epKey } from "./api";
+import { createContext, DragEvent, useContext, useEffect, useRef, useState } from "react";
+import { epKey, formatClock, PlayPosition } from "./api";
+import { BlockReason } from "./useBlocklist";
+import { isStalled, useRescueCtx } from "./rescue";
 import type { Prefs } from "./rank";
 import { queueNextEpisode } from "./tv";
 import { api, formatSize, formatSpeed } from "./api";
@@ -112,17 +114,9 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
           {freeSpace != null ? ` · ${t("{s} free", { s: formatSize(freeSpace) })}` : ""}
         </span>
       </div>
-      {freeSpace != null && freeSpace < 10e9 && (
-        <div className="warn">{t("Low disk space: {s} free on qBittorrent's download drive.", { s: formatSize(freeSpace) })}</div>
-      )}
-      {show("downloading") && (
-        <section>
-          <h2>{t("Downloading")}</h2>
-          {by("downloading").map((d) => (
-            <DownloadCard key={d.hash} d={d} highlight={d.hash === highlight} />
-          ))}
-        </section>
-      )}
+      <DiskMeter items={items} freeSpace={freeSpace} />
+      <RescueNotes />
+      {show("downloading") && <DownloadingQueue list={by("downloading")} highlight={highlight} />}
       {show("ready") && (
         <section>
           <h2>{t("Ready to watch")}</h2>
@@ -166,23 +160,30 @@ export function usePlay(d: DownloadView) {
   const lib = useContext(LibCtx);
   const fb = useFeedbackCtx();
   const { items } = useDownloadsCtx();
-  const play = run(async () => {
-    const r = await api.playDownload(d.hash);
+  const start = (fromStart: boolean) => run(async () => {
+    const r = await api.playDownload(d.hash, undefined, fromStart);
     if (r.player === "default" && wantsLang)
       setInfo(t("Opened in your default player, which picks its own audio track. Install VLC so the launcher can choose the language."));
+    else if (r.resumedAt != null) setInfo(t("Resumed at {t}. “Play from the start” is in the ⋮ menu.", { t: formatClock(r.resumedAt) }));
     // TV: remember the episode, and fetch the next one in the background.
     const m = d.meta;
     const ep = d.episodes?.find((e) => e.index === d.mainFile?.index);
     if (m?.media === "tv" && m.tmdbId && ep) {
       fb.setEpisodes({ id: m.tmdbId, title: m.title, posterUrl: m.posterUrl, year: m.year }, [epKey(ep.season, ep.episode)], true);
-      if (lib.autoNext && lib.prefs && m.episode != null) {
-        queueNextEpisode(m, ep.season, ep.episode, lib.prefs, items)
+      if (lib.autoNext && lib.prefs) {
+        queueNextEpisode(m, ep.season, ep.episode, lib.prefs, items, d.complete ? null : d.hash)
           .then((msg) => msg && setInfo(msg))
           .catch(() => {});
       }
     }
   });
-  return { err, info, play, run };
+  return { err, info, play: start(false), playFromStart: start(true), run };
+}
+
+/** Saved playback position of the file Play opens. */
+export function positionOf(d: DownloadView): PlayPosition | null {
+  const name = d.mainFile?.name;
+  return (name && d.meta?.positions?.[name]) || null;
 }
 
 function SubLine({ d }: { d: DownloadView }) {
@@ -231,8 +232,9 @@ function RemoveLinks({ d, run, size = "sm" }: { d: DownloadView; run: (f: () => 
 }
 
 function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterDays: number; highlight: boolean }) {
-  const { err, info, play, run } = usePlay(d);
+  const { err, info, play, playFromStart, run } = usePlay(d);
   const title = displayTitle(d);
+  const pos = positionOf(d);
   const w = d.meta?.watchedAt;
   const daysLeft = w && deleteAfterDays > 0 ? Math.max(0, Math.ceil((w + deleteAfterDays * 86400 - Date.now() / 1000) / 86400)) : null;
   const nav = useNav();
@@ -250,6 +252,7 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
           {d.meta?.runtime ? <span className="small">{t("ends ~{t}", { t: endsAt(d.meta.runtime) })}</span> : null}
         </span>
         {!d.complete && <div className="tile-bar" style={{ width: `${pct}%` }} />}
+        {d.complete && pos && pos.len > 0 && <div className="tile-bar watched-bar" style={{ width: `${(pos.sec / pos.len) * 100}%` }} />}
       </button>
       <div className="tile-title" title={title}>{title}</div>
       <div className="muted small">
@@ -258,36 +261,35 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
       <SubLine d={d} />
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
+      {pos && <div className="muted small">{t("Stopped at {t}", { t: formatClock(pos.sec) })}</div>}
       <div className="tile-actions">
-        <button className="ghost xs" title={t("Show in folder")} disabled={!d.mainFile?.path} onClick={run(() => api.showInFolder(d.hash))}>
-          <span className="ic">📂</span>
-        </button>
         {d.meta?.media === "tv" && d.meta.tmdbId && (
           <button className="ghost xs" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
         )}
-        {w && deleteAfterDays > 0 && (
-          <button className={`ghost xs ${d.meta?.keep ? "on" : ""}`} title={t("Keep: never delete automatically")} onClick={run(() => api.setKeep(d.hash, !d.meta?.keep))}>
-            <span className="ic">📌</span>
-            {d.meta?.keep ? t("Unkeep") : t("Keep")}
-          </button>
-        )}
+        {w && d.meta?.keep && <span className="muted small" title={t("Keep: never delete automatically")}>📌</span>}
         <RemoveLinks d={d} run={run} size="xs" />
+        <MoreMenu d={d} run={run} playFromStart={pos ? playFromStart : null} canKeep={!!w && deleteAfterDays > 0} />
       </div>
     </div>
   );
 }
 
 export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highlight: boolean; compact?: boolean }) {
-  const { err, info, play, run } = usePlay(d);
+  const { err, info, play, playFromStart, run } = usePlay(d);
   const nav = useNav();
+  const rescue = useRescueCtx();
+  const replacing = rescue.busy.includes(d.hash);
+  const pos = positionOf(d);
   const m = d.mainFile;
   const title = displayTitle(d);
   const ready = d.ready?.ready ?? false;
   const failed = d.state === "error" || d.state === "missingFiles";
 
   let status: string;
-  if (failed) status = t("qBittorrent error ({s})", { s: d.state });
+  if (replacing) status = t("Finding another release…");
+  else if (failed) status = t("qBittorrent error ({s})", { s: d.state });
   else if (d.complete) status = t("Downloaded");
+  else if (d.meta?.queuedAfter) status = t("Queued: starts when the download in progress is done");
   else if (d.paused) status = t("Paused");
   else if (!m) status = t("Getting torrent info from peers…");
   else if (ready) status = t("Ready to play");
@@ -317,6 +319,8 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
           {d.ready?.runtimeGuessed && !d.complete && ` · ${t("runtime unknown, assumed 2 h")}`}
         </div>
         <div className="muted small release-name" title={d.meta?.releaseName ?? d.name}>{d.meta?.releaseName ?? d.name}</div>
+        {isStalled(d) && !replacing && <div className="small warn-text">{t("No seeds and no progress. If it stays like this, another release is picked automatically (Settings).")}</div>}
+        {pos && <div className="muted small">{t("Stopped at {t}", { t: formatClock(pos.sec) })}</div>}
         <SubLine d={d} />
         {err && <div className="error small">{err}</div>}
         {info && <div className="muted small">{info}</div>}
@@ -333,16 +337,205 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
             ) : (
               <button className="ghost sm" onClick={run(() => api.pauseDownload(d.hash))}><span className="ic">⏸</span>{t("Pause")}</button>
             ))}
-          <button className="ghost sm" disabled={!m?.path} onClick={run(() => api.showInFolder(d.hash))}>
-            <span className="ic">📂</span>
-            {t("Show in folder")}
-          </button>
           {!compact && d.meta?.media === "tv" && d.meta.tmdbId && (
             <button className="ghost sm" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
           )}
           <RemoveLinks d={d} run={run} />
+          <MoreMenu d={d} run={run} playFromStart={pos ? playFromStart : null} canKeep={false} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** ⋮ menu: less common actions for a download. */
+export function MoreMenu({
+  d,
+  run,
+  playFromStart,
+  canKeep,
+}: {
+  d: DownloadView;
+  run: (f: () => Promise<unknown>) => () => void;
+  playFromStart: (() => void) | null;
+  canKeep: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [bad, setBad] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const rescue = useRescueCtx();
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) {
+        setOpen(false);
+        setBad(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const act = (f: () => void) => () => {
+    setOpen(false);
+    setBad(false);
+    f();
+  };
+  const REASONS: [BlockReason, string][] = [
+    ["fake", t("Fake or wrong movie")],
+    ["quality", t("Bad video or audio quality")],
+    ["sync", t("Audio out of sync")],
+    ["other", t("Other problem")],
+  ];
+  return (
+    <div className="more" ref={ref}>
+      <button className="ghost xs more-btn" title={t("More actions")} onClick={() => setOpen(!open)}>⋮</button>
+      {open && (
+        <div className="more-menu">
+          {!bad ? (
+            <>
+              {playFromStart && <button onClick={act(playFromStart)}>⏮ {t("Play from the start")}</button>}
+              {!d.complete && (
+                <button onClick={act(run(() => api.watchNow(d.hash)))} title={t("Pause the other downloads until this one is done")}>
+                  ⚡ {t("Watch now: download this first")}
+                </button>
+              )}
+              <button disabled={!d.mainFile?.path} onClick={act(run(() => api.showInFolder(d.hash)))}>📂 {t("Show in folder")}</button>
+              {canKeep && (
+                <button onClick={act(run(() => api.setKeep(d.hash, !d.meta?.keep)))}>
+                  📌 {d.meta?.keep ? t("Unkeep (delete automatically again)") : t("Keep: never delete automatically")}
+                </button>
+              )}
+              <button onClick={act(() => navigator.clipboard?.writeText(d.meta?.releaseName || d.name).catch(() => {}))}>📋 {t("Copy release name")}</button>
+              <button className="danger-text" onClick={() => setBad(true)}>⛔ {t("Bad release: block and replace…")}</button>
+            </>
+          ) : (
+            <>
+              <div className="more-head small muted">{t("What's wrong? The release is never picked again, and the next-best one replaces it.")}</div>
+              {REASONS.map(([r, label]) => (
+                <button key={r} onClick={act(() => rescue.replace(d, r))}>{label}</button>
+              ))}
+              <button className="muted" onClick={() => setBad(false)}>← {t("Back")}</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Downloads in progress, in qBittorrent's queue order; drag to reorder. */
+function DownloadingQueue({ list, highlight }: { list: DownloadView[]; highlight: string | null }) {
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const queued = list.some((d) => d.queuePos > 0);
+  const byQueue = [...list].sort((a, b) => (queued ? (a.queuePos > 0 ? a.queuePos : 1e9) - (b.queuePos > 0 ? b.queuePos : 1e9) : 0));
+  const shown = order ? (order.map((h) => byQueue.find((d) => d.hash === h)).filter(Boolean) as DownloadView[]).concat(byQueue.filter((d) => !order.includes(d.hash))) : byQueue;
+  // qBittorrent's order caught up: drop the local one
+  useEffect(() => {
+    if (order && queued && byQueue.map((d) => d.hash).join() === order.filter((h) => byQueue.some((d) => d.hash === h)).join()) setOrder(null);
+  }, [list]);
+  const over = (e: DragEvent, hash: string) => {
+    e.preventDefault();
+    if (!dragging || dragging === hash) return;
+    const cur = shown.map((d) => d.hash).filter((h) => h !== dragging);
+    cur.splice(cur.indexOf(hash), 0, dragging);
+    setOrder(cur);
+  };
+  const drop = async () => {
+    setDragging(null);
+    if (!order) return;
+    try {
+      const ok = await api.queueOrder(order);
+      setHint(ok ? null : t("The order only matters with “Torrent queueing” on in qBittorrent (Options → BitTorrent). “Watch now” in the ⋮ menu works without it."));
+    } catch (e) {
+      setHint(String(e));
+    }
+  };
+  return (
+    <section>
+      <h2>
+        {t("Downloading")}
+        {shown.length > 1 && <span className="muted small"> · {t("drag to change the order")}</span>}
+      </h2>
+      {hint && <div className="muted small">{hint}</div>}
+      {shown.map((d) => (
+        <div
+          key={d.hash}
+          className={`drag-row ${dragging === d.hash ? "dragging" : ""}`}
+          draggable={shown.length > 1}
+          onDragStart={() => setDragging(d.hash)}
+          onDragOver={(e) => over(e, d.hash)}
+          onDragEnd={drop}
+        >
+          {shown.length > 1 && <span className="drag-handle" title={t("Drag to change the order")}>⠿</span>}
+          <DownloadCard d={d} highlight={d.hash === highlight} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Library size vs free space, and what cleanup can free. */
+function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: number | null }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lib = items.reduce((s, d) => s + (d.mainFile?.size ?? d.size), 0);
+  // watched, not kept, nothing left to watch
+  const done = items.filter((d) => {
+    const m = d.meta;
+    if (!m?.watchedAt || m.keep || !d.completeAll) return false;
+    if (m.media !== "tv") return true;
+    return (d.episodes ?? []).every((e) => (m.watchedEpisodes ?? []).includes(epKey(e.season, e.episode)));
+  });
+  const doneSize = done.reduce((s, d) => s + d.size, 0);
+  if (freeSpace == null && !lib) return null;
+  const total = lib + (freeSpace ?? 0);
+  const pct = (x: number) => `${total > 0 ? (x / total) * 100 : 0}%`;
+  async function clean() {
+    setBusy(true);
+    for (const d of done) await api.removeDownload(d.hash, true).catch(() => {});
+    setBusy(false);
+    setConfirm(false);
+  }
+  return (
+    <div className={`disk ${freeSpace != null && freeSpace < 10e9 ? "low" : ""}`}>
+      <div className="disk-bar" title={t("Library and free space on qBittorrent's download drive")}>
+        <span className="disk-lib" style={{ width: pct(lib - doneSize) }} />
+        <span className="disk-done" style={{ width: pct(doneSize) }} />
+      </div>
+      <div className="small disk-legend">
+        <span><i className="dot lib" /> {t("Library {s}", { s: formatSize(lib - doneSize) })}</span>
+        {doneSize > 0 && <span><i className="dot done" /> {t("Watched, can go {s}", { s: formatSize(doneSize) })}</span>}
+        {freeSpace != null && <span><i className="dot free" /> {t("Free {s}", { s: formatSize(freeSpace) })}</span>}
+        {done.length > 0 &&
+          (!confirm ? (
+            <button className="ghost xs" onClick={() => setConfirm(true)}>🧹 {t("Free up {s}", { s: formatSize(doneSize) })}</button>
+          ) : (
+            <span className="confirm">
+              {tn(done.length, "Delete {n} watched download?", "Delete {n} watched downloads?")}{" "}
+              <button className="danger-solid xs" disabled={busy} onClick={clean}>{busy ? "…" : t("Delete files")}</button>
+              <button className="ghost xs" onClick={() => setConfirm(false)}>{t("Cancel")}</button>
+            </span>
+          ))}
+      </div>
+      {freeSpace != null && freeSpace < 10e9 && (
+        <div className="warn">{t("Low disk space: {s} free on qBittorrent's download drive.", { s: formatSize(freeSpace) })}</div>
+      )}
+    </div>
+  );
+}
+
+function RescueNotes() {
+  const { notes, dismiss } = useRescueCtx();
+  if (!notes.length) return null;
+  return (
+    <div className="rescue-notes">
+      {notes.map((n) => (
+        <div key={n.hash + n.at} className="notice-inline small">
+          <b>{n.title}</b>: {n.text} <button className="ghost xs" onClick={() => dismiss(n.hash)}>✕</button>
+        </div>
+      ))}
     </div>
   );
 }

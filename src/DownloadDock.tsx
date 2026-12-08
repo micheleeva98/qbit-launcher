@@ -43,6 +43,7 @@ function DockItem({ d }: { d: DownloadView }) {
   const pct = (m ? m.progress : d.progress) * 100;
   let status: string;
   if (ready) status = t("Ready to play");
+  else if (d.meta?.queuedAfter) status = t("Queued");
   else if (d.paused) status = t("Paused");
   else if (!m) status = t("Getting torrent info…");
   else if (d.ready?.etaSec != null) status = t("ready in ~{t}", { t: formatDuration(d.ready.etaSec) });

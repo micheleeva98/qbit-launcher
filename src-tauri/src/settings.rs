@@ -32,6 +32,12 @@ pub struct Settings {
     pub stop_seeding: bool,
     /// Delete movie + files this many days after first Play; 0 = never
     pub delete_after_days: u32,
+    /// When qBittorrent's disk has less than this many GB free, delete
+    /// watched (not kept) downloads early, oldest first; 0 = off
+    pub cleanup_min_free_gb: u32,
+    /// A download with no seeds and no progress for this many minutes is
+    /// replaced by the next-best release; 0 = off
+    pub rescue_after_min: u32,
     /// Start qBittorrent if it isn't reachable
     pub auto_start_qbt: bool,
     pub setup_done: bool,
@@ -99,6 +105,8 @@ impl Default for Settings {
             os_username: String::new(),
             stop_seeding: true,
             delete_after_days: 30,
+            cleanup_min_free_gb: 0,
+            rescue_after_min: 15,
             auto_start_qbt: true,
             setup_done: false,
             auto_next_episode: true,

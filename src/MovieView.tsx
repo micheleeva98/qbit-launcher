@@ -5,6 +5,7 @@ import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
 import { advancedLabel } from "./PrefsBar";
 import { useReleaseSearch } from "./useReleaseSearch";
+import { useBlocklistCtx } from "./useBlocklist";
 import { useDownloadsCtx } from "./useDownloads";
 import { DownloadCard } from "./LibraryView";
 import { useWatchlistCtx } from "./useWatchlist";
@@ -232,6 +233,7 @@ function BestRelease({
   onStarted: (hash: string) => void;
 }) {
   const { freeSpace, items } = useDownloadsCtx();
+  const blocklist = useBlocklistCtx();
   // Already downloading/downloaded this movie: show it here with Play, and only search on request.
   const have = items.filter((d) => d.meta?.tmdbId === movie.id && d.meta?.media !== "tv");
   const [justStarted, setJustStarted] = useState<string | null>(null);
@@ -254,9 +256,10 @@ function BestRelease({
         { title: movie.title, originalTitle: movie.originalTitle, altTitles: movie.altTitles, year: movie.year, runtime: movie.runtime },
         prefs,
       ),
-    [search.results, movie, prefs],
+    [search.results, movie, prefs, blocklist.version],
   );
   const best = out.ranked[0];
+  const block = (r: Ranked) => blocklist.block({ name: r.fileName, reason: "other", title: movie.title, tmdbId: movie.id });
 
   async function start(r: Ranked) {
     setStarting(r.fileUrl);
@@ -330,7 +333,12 @@ function BestRelease({
               {best.mbps ? ` · ~${best.mbps.toFixed(1)} Mbps (${t("est.")})` : ""} · {tn(best.nbSeeders, "{n} seed", "{n} seeds")}
               {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
             </div>
-            <div className="release-name muted small" title={best.fileName}>{best.fileName}</div>
+            <div className="release-name muted small" title={best.fileName}>
+              {best.fileName}{" "}
+              <button className="link small" title={t("Known bad (fake, broken, out of sync)? Never pick it again")} onClick={() => block(best)}>
+                ⛔ {t("Block")}
+              </button>
+            </div>
           </div>
           <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
             <span className="play-cta-icon">▶</span>
