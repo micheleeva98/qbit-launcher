@@ -3,18 +3,30 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { api, DownloadStatus } from "./api";
 import { estimateReady, ReadyEstimate, smooth } from "./ready";
 
+export type SubState = { state: "fetching" } | { state: "ok"; info: string } | { state: "error"; error: string };
+
 export interface DownloadView extends DownloadStatus {
   speed: number;
   ready: ReadyEstimate | null;
+  sub?: SubState;
 }
 
 export interface DownloadsCtx {
   items: DownloadView[];
   error: string | null;
+  /** bytes free on qBittorrent's download disk (null = unknown) */
+  freeSpace: number | null;
   refresh: () => void;
+  retrySubtitle: (hash: string) => void;
 }
 
-export const DownloadsContext = createContext<DownloadsCtx>({ items: [], error: null, refresh: () => {} });
+export const DownloadsContext = createContext<DownloadsCtx>({
+  items: [],
+  error: null,
+  freeSpace: null,
+  refresh: () => {},
+  retrySubtitle: () => {},
+});
 export const useDownloadsCtx = () => useContext(DownloadsContext);
 
 const POLL_MS = 1500;
@@ -30,9 +42,29 @@ async function notify(title: string, body: string) {
 }
 
 /** Polls the launcher's downloads, smooths speeds, estimates readiness, notifies once when ready. */
-export function useDownloads(enabled: boolean): DownloadsCtx {
+export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): DownloadsCtx {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [freeSpace, setFreeSpace] = useState<number | null>(null);
+  const [subs, setSubs] = useState<Record<string, SubState>>({});
+  const subsRef = useRef(subs);
+  subsRef.current = subs;
+  const subsConfigured = useRef(subtitlesConfigured);
+  subsConfigured.current = subtitlesConfigured;
+  const lastSpace = useRef(0);
+
+  async function getSubtitle(hash: string) {
+    setSubs((x) => ({ ...x, [hash]: { state: "fetching" } }));
+    try {
+      const f = await api.fetchSubtitle(hash);
+      const info = `Subtitles from OpenSubtitles${f.hashMatch ? " (exact match for this file)" : `, made for “${f.release}”`}${
+        f.remaining != null ? ` · ${f.remaining} downloads left today` : ""
+      }`;
+      setSubs((x) => ({ ...x, [hash]: { state: "ok", info } }));
+    } catch (e) {
+      setSubs((x) => ({ ...x, [hash]: { state: "error", error: String(e) } }));
+    }
+  }
   const speeds = useRef(new Map<string, number>());
   const notified = useRef(new Set<string>());
   const first = useRef(true);
@@ -67,8 +99,20 @@ export function useDownloads(enabled: boolean): DownloadsCtx {
         notified.current.add(v.hash);
       }
       first.current = false;
+      // Subtitles: once the movie is playable (both ends are on disk, so the
+      // file hash works), fetch them once if the user asked for a language.
+      for (const v of views) {
+        const want = v.meta?.subtitleLanguage && v.meta.subtitleLanguage !== "none";
+        if (want && subsConfigured.current && v.ready?.ready && !v.meta?.subtitlePath && !subsRef.current[v.hash]) {
+          getSubtitle(v.hash);
+        }
+      }
       setItems(views);
       setError(null);
+      if (Date.now() - lastSpace.current > 30_000) {
+        lastSpace.current = Date.now();
+        api.freeSpace().then(setFreeSpace).catch(() => {});
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -88,5 +132,11 @@ export function useDownloads(enabled: boolean): DownloadsCtx {
     return () => window.clearTimeout(timer.current);
   }, [enabled]);
 
-  return { items, error, refresh: () => poll() };
+  const withSubs = items.map((v) => {
+    const st = subs[v.hash];
+    if (st) return { ...v, sub: st };
+    if (v.meta?.subtitlePath) return { ...v, sub: { state: "ok", info: "Subtitles downloaded" } as SubState };
+    return v;
+  });
+  return { items: withSubs, error, freeSpace, refresh: () => poll(), retrySubtitle: (h) => getSubtitle(h) };
 }

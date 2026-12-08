@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, SearchResult, TmdbItem } from "./api";
 import { normTitle } from "./rank";
 
@@ -13,61 +13,67 @@ export interface ReleaseSearch {
   queries: string[];
 }
 
-/** Runs qBittorrent searches for a movie (localized + original title, with year). */
-export function useReleaseSearch(movie: TmdbItem | null): ReleaseSearch {
-  const [state, setState] = useState<ReleaseSearch>({ results: [], running: false, error: null, queries: [] });
-  const epoch = useRef(0);
-
-  useEffect(() => {
-    if (!movie) return;
-    const my = ++epoch.current;
-    const alive = () => epoch.current === my;
-    const year = movie.year ? ` ${movie.year}` : "";
-    const queries: string[] = [];
-    const seen = new Set<string>();
-    for (const t of [movie.originalTitle, movie.title]) {
-      // Plugins search by keywords: drop punctuation like ":" and "-".
-      const q = t.replace(/[:\-–—,!?.]/g, " ").replace(/\s+/g, " ").trim();
-      if (q && !seen.has(normTitle(q))) {
-        seen.add(normTitle(q));
-        queries.push(q + year);
-      }
+/** Queries for a movie: original and localized title (punctuation removed) + year. */
+export function queriesFor(movie: { title: string; originalTitle: string; year: number | null }): string[] {
+  const year = movie.year ? ` ${movie.year}` : "";
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of [movie.originalTitle, movie.title]) {
+    const q = t.replace(/[:\-–—,!?.]/g, " ").replace(/\s+/g, " ").trim();
+    if (q && !seen.has(normTitle(q))) {
+      seen.add(normTitle(q));
+      out.push(q + year);
     }
-    setState({ results: [], running: true, error: null, queries });
+  }
+  return out;
+}
 
-    const ids: number[] = [];
+export interface SearchHandle {
+  done: Promise<SearchResult[]>;
+  cancel: () => void;
+}
+
+/** Run qBittorrent searches; `onResults` gets each new batch. Always cleans up its jobs. */
+export function searchReleases(
+  queries: string[],
+  onResults: (batch: SearchResult[]) => void = () => {},
+  maxMs = MAX_MS,
+): SearchHandle {
+  let cancelled = false;
+  let timer: number | undefined;
+  const ids: number[] = [];
+  const all: SearchResult[] = [];
+  const cleanup = () => {
+    for (const id of ids) api.searchStop(id).then(() => api.searchDelete(id)).catch(() => {});
+  };
+  const done = new Promise<SearchResult[]>((resolve, reject) => {
     const offsets = new Map<number, number>();
-    const done = new Set<number>();
+    const finished = new Set<number>();
     const started = Date.now();
-    let timer: number | undefined;
-
-    async function tick() {
+    const tick = async () => {
       for (const id of ids) {
-        if (done.has(id)) continue;
+        if (finished.has(id) || cancelled) continue;
         try {
           const r = await api.searchResults(id, offsets.get(id) ?? 0, PAGE);
-          if (!alive()) return;
-          if (r.results.length) setState((s) => ({ ...s, results: [...s.results, ...r.results] }));
+          if (cancelled) break;
+          if (r.results.length) {
+            all.push(...r.results);
+            onResults(r.results);
+          }
           const next = (offsets.get(id) ?? 0) + r.results.length;
           offsets.set(id, next);
-          if (r.status === "Stopped" && next >= r.total) done.add(id);
+          if (r.status === "Stopped" && next >= r.total) finished.add(id);
         } catch {
-          done.add(id);
+          finished.add(id);
         }
       }
-      if (!alive()) return;
-      if (done.size === ids.length || Date.now() - started > MAX_MS) {
-        setState((s) => ({ ...s, running: false }));
+      if (cancelled || finished.size === ids.length || Date.now() - started > maxMs) {
         cleanup();
+        resolve(all);
         return;
       }
       timer = window.setTimeout(tick, POLL_MS);
-    }
-
-    function cleanup() {
-      for (const id of ids) api.searchStop(id).then(() => api.searchDelete(id)).catch(() => {});
-    }
-
+    };
     (async () => {
       const errors: string[] = [];
       for (const q of queries) {
@@ -77,18 +83,37 @@ export function useReleaseSearch(movie: TmdbItem | null): ReleaseSearch {
           errors.push(String(e));
         }
       }
-      if (!alive()) return cleanup();
-      if (!ids.length) {
-        setState((s) => ({ ...s, running: false, error: errors[0] ?? "Search failed" }));
-        return;
-      }
+      if (cancelled) return cleanup();
+      if (!ids.length) return reject(new Error(errors[0] ?? "Search failed"));
       tick();
     })();
-
-    return () => {
-      epoch.current++;
+  });
+  return {
+    done,
+    cancel: () => {
+      cancelled = true;
       if (timer) window.clearTimeout(timer);
       cleanup();
+    },
+  };
+}
+
+/** Runs qBittorrent searches for a movie (localized + original title, with year). */
+export function useReleaseSearch(movie: TmdbItem | null): ReleaseSearch {
+  const [state, setState] = useState<ReleaseSearch>({ results: [], running: false, error: null, queries: [] });
+
+  useEffect(() => {
+    if (!movie) return;
+    const queries = queriesFor(movie);
+    let alive = true;
+    setState({ results: [], running: true, error: null, queries });
+    const h = searchReleases(queries, (batch) => alive && setState((s) => ({ ...s, results: [...s.results, ...batch] })));
+    h.done
+      .then(() => alive && setState((s) => ({ ...s, running: false })))
+      .catch((e) => alive && setState((s) => ({ ...s, running: false, error: e instanceof Error ? e.message : String(e) })));
+    return () => {
+      alive = false;
+      h.cancel();
     };
   }, [movie?.id]);
 

@@ -13,6 +13,36 @@ export interface Settings {
   savePath: string;
   category: string;
   prefs: Prefs;
+  osApiKey: string;
+  osUsername: string;
+  stopSeeding: boolean;
+  deleteAfterDays: number;
+  autoStartQbt: boolean;
+  setupDone: boolean;
+}
+
+export interface SubtitleFetched {
+  path: string;
+  release: string;
+  hashMatch: boolean;
+  remaining: number | null;
+}
+
+export interface SetupStatus {
+  qbittorrentPath: string | null;
+  pythonPath: string | null;
+  player: Player | null;
+}
+
+export interface WatchItem {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  addedAt: number;
+  lastChecked?: number;
+  /** best release found by the last check */
+  found?: { name: string; seeds: number; size: number; at: number } | null;
 }
 
 export interface StoredSettings extends Settings {
@@ -61,6 +91,10 @@ export interface DownloadMeta {
   focused?: boolean;
   audioLanguage?: string;
   subtitleLanguage?: string;
+  watchedAt?: number | null;
+  keep?: boolean;
+  seedStopped?: boolean;
+  subtitlePath?: string | null;
 }
 
 export interface PlayResult {
@@ -161,6 +195,18 @@ export const api = {
   pauseDownload: (hash: string) => invoke<void>("pause_download", { hash }),
   resumeDownload: (hash: string) => invoke<void>("resume_download", { hash }),
   removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
+  setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
+  freeSpace: () => invoke<number | null>("free_space"),
+  fetchSubtitle: (hash: string) => invoke<SubtitleFetched>("fetch_subtitle", { hash }),
+  opensubsCheck: (apiKey: string, username: string, password: string) =>
+    invoke<void>("opensubs_check", { apiKey, username, password }),
+  opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),
+  getWatchlist: () => invoke<WatchItem[]>("get_watchlist"),
+  saveWatchlist: (items: WatchItem[]) => invoke<void>("save_watchlist", { items }),
+  tmdbDiscover: (from: string | null, to: string, minVotes: number) =>
+    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes }),
+  setupStatus: () => invoke<SetupStatus>("setup_status"),
+  startQbittorrent: () => invoke<string>("start_qbittorrent"),
 };
 
 export function formatSpeed(bps: number): string {

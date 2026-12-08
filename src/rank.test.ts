@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SearchResult } from "./api";
-import { matchesMovie, normTitle, Prefs, rankReleases } from "./rank";
+import { DEFAULT_ADVANCED, matchesMovie, normTitle, Prefs, rankReleases } from "./rank";
 import { parseRelease } from "./parse";
 
 const dune = { title: "Dune - Parte due", originalTitle: "Dune: Part Two", altTitles: ["Dune: Parte Due", "Dune 2"], year: 2024, runtime: 167 };
-const prefs: Prefs = { audioLanguage: "any", subtitleLanguage: "none", resolution: "1080p", sizeMode: "balanced", maxSizeGb: 0 };
+const prefs: Prefs = { audioLanguage: "any", subtitleLanguage: "none", resolution: "1080p", sizeMode: "balanced", maxSizeGb: 0, ...DEFAULT_ADVANCED };
 
 const r = (fileName: string, gb: number, seeds: number): SearchResult => ({
   fileName,
@@ -94,5 +94,43 @@ describe("rankReleases", () => {
   it("estimates bitrate from runtime", () => {
     const x = rankReleases(RESULTS, dune, prefs).ranked.find((y) => y.fileName === RESULTS[1].fileName)!;
     expect(x.mbps).toBeCloseTo((5.2e9 * 8) / (167 * 60) / 1e6, 2);
+  });
+});
+
+describe("advanced filters", () => {
+  const mk = (fileName: string, nbSeeders = 50) => ({ fileName, fileSize: 6e9, nbSeeders, nbLeechers: 1, fileUrl: fileName, descrLink: "", siteUrl: "", engineName: "x" });
+  const R = [
+    mk("Dune.Part.Two.2024.1080p.BluRay.x264.DTS-HD.MA.7.1-A"),
+    mk("Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.Atmos.HDR10.x265.10bit-B"),
+    mk("Dune.Part.Two.2024.1080p.WEB-DL.DV.H.265-C"),
+    mk("Dune.Part.Two.2024.1080p.WEBRip.AAC.2.0.x264-D", 3),
+  ];
+  const run = (over: Partial<Prefs>) => rankReleases(R as never, { title: "Dune: Part Two", originalTitle: "Dune: Part Two", altTitles: [], year: 2024, runtime: 166 }, { ...prefs, ...over });
+  const groups = (over: Partial<Prefs>) => run(over).ranked.map((r) => r.fileName.slice(-1)).sort().join("");
+
+  it("filters by HDR, codec, source, audio, bit depth, seeds", () => {
+    expect(groups({ dynamicRange: "sdr" })).toBe("AD");
+    expect(groups({ dynamicRange: "hdr" })).toBe("B");
+    expect(groups({ dynamicRange: "dv" })).toBe("C");
+    expect(groups({ codec: "HEVC" })).toBe("BC");
+    expect(groups({ source: "bluray" })).toBe("A");
+    expect(groups({ source: "webdl" })).toBe("BC");
+    expect(groups({ audioFormat: "surround" })).toBe("AB");
+    expect(groups({ audioFormat: "lossless" })).toBe("A");
+    expect(groups({ audioFormat: "atmos" })).toBe("B");
+    expect(groups({ bitDepth: "10" })).toBe("B");
+    expect(groups({ minSeeds: 10 })).toBe("ABC");
+  });
+
+  it("suggests dropping the advanced filter that blocks everything", () => {
+    const out = run({ codec: "AV1" });
+    expect(out.ranked).toHaveLength(0);
+    expect(out.blockers[0]).toEqual({ pref: "codec", wouldMatch: 4 });
+  });
+
+  it("ranks Dolby-Vision-only releases down unless asked for", () => {
+    const order = run({}).ranked.map((r) => r.fileName.slice(-1));
+    expect(order.indexOf("C")).toBeGreaterThan(order.indexOf("B"));
+    expect(run({}).ranked.find((r) => r.fileName.endsWith("C"))!.reasons.join()).toMatch(/Dolby Vision only/);
   });
 });

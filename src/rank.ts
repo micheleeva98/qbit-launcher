@@ -16,7 +16,30 @@ export interface Prefs {
   sizeMode: string;
   /** GB, 0 = no limit */
   maxSizeGb: number;
+  // ---- advanced (hard filters; a release whose name doesn't say is excluded,
+  // except for SDR and 8-bit, which are what an untagged release usually is)
+  /** "any" | "sdr" | "hdr" (HDR10/HDR10+, DV hybrids ok) | "dv" */
+  dynamicRange: string;
+  /** "any" | "AVC" | "HEVC" | "AV1" */
+  codec: string;
+  /** "any" | "remux" | "bluray" (incl. remux) | "webdl" | "web" (any web) */
+  source: string;
+  /** "any" | "surround" (5.1+) | "lossless" | "atmos" */
+  audioFormat: string;
+  /** "any" | "10" | "8" */
+  bitDepth: string;
+  /** 0 = any (at least 1) */
+  minSeeds: number;
 }
+
+export const DEFAULT_ADVANCED = {
+  dynamicRange: "any",
+  codec: "any",
+  source: "any",
+  audioFormat: "any",
+  bitDepth: "any",
+  minSeeds: 0,
+} satisfies Partial<Prefs>;
 
 export interface MovieRef {
   title: string;
@@ -36,7 +59,8 @@ export interface Ranked extends SearchResult {
   mbps: number | null;
 }
 
-export type Blocker = "audioLanguage" | "resolution" | "maxSizeGb";
+export type Blocker = "audioLanguage" | "resolution" | "maxSizeGb" | AdvancedKey;
+export type AdvancedKey = keyof typeof DEFAULT_ADVANCED;
 
 export interface RankOutput {
   /** releases that match the movie and all preferences, best first */
@@ -101,6 +125,38 @@ function passesSize(r: SearchResult, prefs: Prefs) {
   return !prefs.maxSizeGb || r.fileSize <= 0 || r.fileSize <= prefs.maxSizeGb * 1e9;
 }
 
+const LOSSLESS = ["TrueHD", "DTS-HD", "FLAC"];
+const isDvOnly = (p: Parsed) => p.hdr.includes("DV") && !p.hdr.some((h) => h !== "DV");
+
+export function passesAdvanced(k: AdvancedKey, r: SearchResult, p: Parsed, prefs: Prefs): boolean {
+  const v = prefs[k] ?? DEFAULT_ADVANCED[k];
+  if (v === "any" || v === 0) return true;
+  switch (k) {
+    case "dynamicRange":
+      if (v === "sdr") return p.hdr.length === 0;
+      if (v === "hdr") return p.hdr.some((h) => h !== "DV");
+      return p.hdr.includes("DV");
+    case "codec":
+      return p.codec === v;
+    case "source":
+      if (v === "remux") return p.source === "Remux";
+      if (v === "bluray") return p.source === "BluRay" || p.source === "Remux";
+      if (v === "webdl") return p.source === "WEB-DL";
+      return p.source === "WEB-DL" || p.source === "WEBRip" || p.source === "WEB";
+    case "audioFormat":
+      if (v === "atmos") return p.audio.includes("Atmos");
+      if (v === "lossless") return p.audio.some((a) => LOSSLESS.includes(a));
+      return (
+        (!!p.channels && Number(p.channels[0]) >= 5) ||
+        p.audio.some((a) => a === "Atmos" || LOSSLESS.includes(a) || a === "DTS")
+      );
+    case "bitDepth":
+      return v === "10" ? p.tenBit : !p.tenBit;
+    case "minSeeds":
+      return r.nbSeeders >= (v as number);
+  }
+}
+
 const TARGET_MBPS: Record<string, number> = { "2160p": 16, "1080p": 6, "720p": 3, SD: 1.5 };
 const SOURCE_SCORE: Record<string, number> = { Remux: 8, BluRay: 8, "WEB-DL": 7, WEB: 5, WEBRip: 4, HDTV: 0, DVD: -4 };
 
@@ -156,6 +212,12 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
     }
   }
   if (!p.year) s -= 5; // weaker title match
+  // Dolby Vision without an HDR10 layer (profile 5) often shows purple/green
+  // colours in VLC and on non-DV screens: avoid unless asked for.
+  if (isDvOnly(p) && prefs.dynamicRange !== "dv") {
+    s -= 15;
+    reasons.push("Dolby Vision only: colours may be wrong in VLC");
+  }
 
   return { score: s, reasons, mbps };
 }
@@ -181,6 +243,9 @@ export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Pr
     audioLanguage: (x) => passesAudio(x.p, prefs),
     resolution: (x) => passesRes(x.p, prefs),
     maxSizeGb: (x) => passesSize(x.r, prefs),
+    ...(Object.fromEntries(
+      (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (x: { r: SearchResult; p: Parsed }) => passesAdvanced(k, x.r, x.p, prefs)]),
+    ) as Record<AdvancedKey, (x: { r: SearchResult; p: Parsed }) => boolean>),
   };
   const keys = Object.keys(checks) as Blocker[];
   const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
@@ -208,6 +273,8 @@ export function describe(r: Ranked): string {
     p.codec,
     p.source,
     p.hdr.length ? p.hdr.join("/") : undefined,
+    p.tenBit ? "10-bit" : undefined,
+    p.audio.length ? p.audio.join("/") + (p.channels ? ` ${p.channels}` : "") : p.channels,
   ];
   return bits.filter(Boolean).join(" · ");
 }

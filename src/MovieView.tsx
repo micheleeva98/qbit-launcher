@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatSize, MovieHit, open, TmdbItem } from "./api";
 import { LANGUAGE_NAMES } from "./parse";
-import { Blocker, describe, Prefs, rankReleases, Ranked } from "./rank";
+import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
+import { advancedLabel } from "./PrefsBar";
 import { useReleaseSearch } from "./useReleaseSearch";
+import { useDownloadsCtx } from "./useDownloads";
+import { useWatchlistCtx } from "./useWatchlist";
+import TrailerModal from "./TrailerModal";
+
+export type Target = { kind: "query"; q: string } | { kind: "id"; id: number };
 
 export default function MovieView({
-  query,
+  target,
   prefs,
   onPrefs,
   hasTmdbKey,
   onOpenSettings,
   onStarted,
 }: {
-  query: string;
+  target: Target;
   prefs: Prefs;
   onPrefs: (p: Prefs) => void;
   hasTmdbKey: boolean;
@@ -24,12 +30,18 @@ export default function MovieView({
   const [movie, setMovie] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const query = target.kind === "query" ? target.q : "";
   useEffect(() => {
     setHits(null);
     setMovie(null);
     setSelectedId(null);
     setError(null);
     if (!hasTmdbKey) return;
+    if (target.kind === "id") {
+      setHits([]);
+      setSelectedId(target.id);
+      return;
+    }
     const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
     const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
     api
@@ -39,7 +51,7 @@ export default function MovieView({
         if (h.length) setSelectedId(h[0].id);
       })
       .catch((e) => setError(`TMDB search failed: ${e}`));
-  }, [query, hasTmdbKey]);
+  }, [target, hasTmdbKey]);
 
   useEffect(() => {
     if (selectedId === null) return;
@@ -56,7 +68,7 @@ export default function MovieView({
     );
   if (error) return <div className="notice error">{error}</div>;
   if (hits === null) return <div className="notice muted">Looking up “{query}” on TMDB…</div>;
-  if (!hits.length) return <div className="notice">TMDB has no movie called “{query}”. Check the spelling, or try the original title.</div>;
+  if (!hits.length && target.kind === "query") return <div className="notice">TMDB has no movie called “{query}”. Check the spelling, or try the original title.</div>;
 
   return (
     <div className="movie-page">
@@ -84,6 +96,9 @@ export default function MovieView({
 }
 
 function Hero({ movie: t }: { movie: TmdbItem }) {
+  const wl = useWatchlistCtx();
+  const onList = wl.has(t.id);
+  const [trailer, setTrailer] = useState(false);
   return (
     <div className="hero" style={t.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${t.backdropUrl})` } : undefined}>
       {t.posterUrl && <img className="poster" src={t.posterUrl} alt="" />}
@@ -100,11 +115,16 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
         <p className="overview">{t.overview || <span className="muted">No plot available.</span>}</p>
         <div className="links">
           {t.trailerKey && (
-            <button className="secondary" onClick={() => open(`https://www.youtube.com/watch?v=${t.trailerKey}`)}>▶ Trailer</button>
+            <button className="secondary" onClick={() => setTrailer(true)}>▶ Trailer</button>
           )}
+          <button className="secondary" onClick={() => (onList ? wl.remove(t.id) : wl.add(t))}>
+            {onList ? "✓ On watchlist" : "+ Watchlist"}
+          </button>
           <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
           {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
+          <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>
         </div>
+        {trailer && t.trailerKey && <TrailerModal videoKey={t.trailerKey} onClose={() => setTrailer(false)} />}
       </div>
     </div>
   );
@@ -114,11 +134,16 @@ const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
   audioLanguage: (p) => `${LANGUAGE_NAMES[p.audioLanguage] ?? p.audioLanguage} audio`,
   resolution: (p) => `max ${p.resolution}`,
   maxSizeGb: (p) => `max ${p.maxSizeGb} GB`,
+  ...(Object.fromEntries((Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (p: Prefs) => advancedLabel(k, p)])) as Record<
+    AdvancedKey,
+    (p: Prefs) => string
+  >),
 };
 const RELAX: Record<Blocker, Partial<Prefs>> = {
   audioLanguage: { audioLanguage: "any" },
   resolution: { resolution: "any" },
   maxSizeGb: { maxSizeGb: 0 },
+  ...(Object.fromEntries(Object.entries(DEFAULT_ADVANCED).map(([k, v]) => [k, { [k]: v }])) as Record<AdvancedKey, Partial<Prefs>>),
 };
 
 function BestRelease({
@@ -133,6 +158,7 @@ function BestRelease({
   onStarted: (hash: string) => void;
 }) {
   const search = useReleaseSearch(movie);
+  const { freeSpace } = useDownloadsCtx();
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -201,7 +227,14 @@ function BestRelease({
             {starting === best.fileUrl ? "Starting…" : "Download & play"}
           </button>
         </div>
-      ) : search.running ? (
+      ) : null}
+      {best && freeSpace != null && best.fileSize > 0 && best.fileSize + 2e9 > freeSpace ? (
+        <div className="warn">
+          Not enough disk space: this release is {formatSize(best.fileSize)}, only {formatSize(freeSpace)} free on
+          qBittorrent's download drive. Free some space or set a lower Max GB.
+        </div>
+      ) : null}
+      {best ? null : search.running ? (
         <div className="muted">Waiting for results…</div>
       ) : out.matchedCount === 0 ? (
         <div className="notice-inline">

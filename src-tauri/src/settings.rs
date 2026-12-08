@@ -24,6 +24,17 @@ pub struct Settings {
     pub category: String,
     // Release preferences (used to pick the best release)
     pub prefs: Prefs,
+    // OpenSubtitles (password in Credential Manager)
+    pub os_api_key: String,
+    pub os_username: String,
+    // Housekeeping
+    /// Stop seeding launcher downloads once complete
+    pub stop_seeding: bool,
+    /// Delete movie + files this many days after first Play; 0 = never
+    pub delete_after_days: u32,
+    /// Start qBittorrent if it isn't reachable
+    pub auto_start_qbt: bool,
+    pub setup_done: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +50,13 @@ pub struct Prefs {
     pub size_mode: String,
     /// GB, 0 = no limit
     pub max_size_gb: f64,
+    // Advanced filters; see src/rank.ts for the meaning of each value.
+    pub dynamic_range: String,
+    pub codec: String,
+    pub source: String,
+    pub audio_format: String,
+    pub bit_depth: String,
+    pub min_seeds: u32,
 }
 
 impl Default for Prefs {
@@ -49,6 +67,12 @@ impl Default for Prefs {
             resolution: "1080p".into(),
             size_mode: "balanced".into(),
             max_size_gb: 0.0,
+            dynamic_range: "any".into(),
+            codec: "any".into(),
+            source: "any".into(),
+            audio_format: "any".into(),
+            bit_depth: "any".into(),
+            min_seeds: 0,
         }
     }
 }
@@ -64,6 +88,12 @@ impl Default for Settings {
             save_path: String::new(),
             category: String::new(),
             prefs: Prefs::default(),
+            os_api_key: String::new(),
+            os_username: String::new(),
+            stop_seeding: true,
+            delete_after_days: 30,
+            auto_start_qbt: true,
+            setup_done: false,
         }
     }
 }
@@ -104,5 +134,21 @@ pub fn store_password(s: &Settings, pw: &str) {
 pub fn forget_password(s: &Settings) {
     if let Some(e) = entry(s) {
         let _ = e.delete_credential();
+    }
+}
+
+const OS_SERVICE: &str = "qbit-launcher-opensubtitles";
+
+fn os_entry(username: &str) -> Option<keyring::Entry> {
+    keyring::Entry::new(OS_SERVICE, username).ok()
+}
+
+pub fn os_password(username: &str) -> Option<String> {
+    os_entry(username)?.get_password().ok()
+}
+
+pub fn store_os_password(username: &str, pw: &str) {
+    if let Some(e) = os_entry(username) {
+        let _ = e.set_password(pw);
     }
 }

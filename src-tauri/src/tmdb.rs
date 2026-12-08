@@ -160,6 +160,23 @@ struct Details {
     alternative_titles: AltTitles,
 }
 
+fn hits(page: MovieSearchPage, n: usize) -> Vec<MovieHit> {
+    page.results
+        .into_iter()
+        .take(n)
+        .map(|h| MovieHit {
+            id: h.id,
+            year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
+            title: h.title,
+            original_title: h.original_title,
+            poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
+            overview: h.overview,
+            popularity: h.popularity,
+            vote_count: h.vote_count,
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 pub struct Tmdb {
     http: Client,
@@ -221,21 +238,26 @@ impl Tmdb {
             rb = rb.query(&[("year", y.to_string())]);
         }
         let page: MovieSearchPage = self.json(rb).await?;
-        Ok(page
-            .results
-            .into_iter()
-            .take(10)
-            .map(|h| MovieHit {
-                id: h.id,
-                year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
-                title: h.title,
-                original_title: h.original_title,
-                poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
-                overview: h.overview,
-                popularity: h.popularity,
-                vote_count: h.vote_count,
-            })
-            .collect())
+        Ok(hits(page, 10))
+    }
+
+    /// Movies already out digitally or on disc (TMDB release types 4 and 5)
+    /// in `region`, between the given dates (YYYY-MM-DD), most popular first.
+    pub async fn discover_released(&self, region: &str, from: Option<&str>, to: &str, min_votes: u32) -> Result<Vec<MovieHit>> {
+        let mut rb = self.get("discover/movie").query(&[
+            ("language", self.language.as_str()),
+            ("region", region),
+            ("with_release_type", "4|5"),
+            ("release_date.lte", to),
+            ("sort_by", "popularity.desc"),
+            ("include_adult", "false"),
+            ("vote_count.gte", &min_votes.to_string()),
+        ]);
+        if let Some(f) = from {
+            rb = rb.query(&[("release_date.gte", f)]);
+        }
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(hits(page, 20))
     }
 
     pub async fn movie(&self, id: i64) -> Result<TmdbItem> {
@@ -360,6 +382,24 @@ mod tests {
         assert_eq!(hits[1].year, None);
         let m = c.movie(693134).await.unwrap();
         assert_eq!(m.alt_titles, vec!["Dune: Parte Due", "Dune 2"]);
+    }
+
+    #[tokio::test]
+    async fn discover_filters_release_types() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/discover/movie"))
+            .and(query_param("with_release_type", "4|5"))
+            .and(query_param("region", "IT"))
+            .and(query_param("release_date.lte", "2026-12-08"))
+            .and(query_param("release_date.gte", "2026-09-08"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"id":1,"title":"A","release_date":"2026-10-01","poster_path":"/a.jpg"}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let r = client(&server, "k").discover_released("IT", Some("2026-09-08"), "2026-12-08", 0).await.unwrap();
+        assert_eq!(r[0].title, "A");
     }
 
     #[test]

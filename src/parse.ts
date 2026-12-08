@@ -23,6 +23,8 @@ export interface Parsed {
   hdr: Hdr[];
   tenBit: boolean;
   audio: string[];
+  /** audio channel layout like "5.1", when named */
+  channels?: string;
   /** audio languages, ISO 639-1 codes */
   languages: string[];
   /** subtitle languages, ISO 639-1 codes */
@@ -73,6 +75,8 @@ const HDRS: Rule<Hdr>[] = [
   { value: "HDR10+", re: /(?<![a-z0-9])(?:hdr10\+|hdr10plus)/i },
   { value: "HDR", re: rx("hdr|hdr10") },
 ];
+
+const CHANNELS_RE = /(?<![0-9.])([2578])[ .]([01])(?![0-9])/;
 
 const AUDIO: Rule<string>[] = [
   { value: "Atmos", re: rx("atmos") },
@@ -255,6 +259,7 @@ export function parseRelease(raw: string): Parsed {
     hdr: dedupeHdr(all(HDRS, name)),
     tenBit: /(?<![0-9])10[ .-]?bit/i.test(name),
     audio: dedupeAudio(all(AUDIO, name)),
+    channels: CHANNELS_RE.exec(name)?.slice(1, 3).join("."),
     languages,
     subtitles: [...subtitles],
     multi: MULTI_RE.test(withoutSubs) || languages.length > 1,

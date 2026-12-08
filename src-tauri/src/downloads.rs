@@ -27,6 +27,13 @@ pub struct DownloadMeta {
     /// Preferences at download time, used to pick tracks on Play.
     pub audio_language: Option<String>,
     pub subtitle_language: Option<String>,
+    /// unix time of the first Play
+    pub watched_at: Option<i64>,
+    /// never auto-delete
+    pub keep: bool,
+    pub seed_stopped: bool,
+    /// downloaded subtitle file
+    pub subtitle_path: Option<String>,
 }
 
 pub type MetaStore = HashMap<String, DownloadMeta>;
