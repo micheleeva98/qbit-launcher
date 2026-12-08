@@ -229,14 +229,14 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.6.3` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.6.4` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
 ### 9. Test checklist
 
 - [ ] First start → setup wizard; all steps ✓ except the optional ones you skipped; Finish → Home
-- [ ] Home shows two rows of posters; clicking one opens the movie page
+- [ ] Home shows two rows of posters; clicking one opens the movie page; on the next start the rows appear at once (last results) and refresh in the background
 - [ ] After watching or downloading a movie, *Recommended for you* fills; ✓ Seen / ✕ remove a movie from
       every row; Library → Your ratings → Undo brings it back
 - [ ] Watch a first part (e.g. Dune 2021) → *Continue the series* offers the next one

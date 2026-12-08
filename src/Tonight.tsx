@@ -1,5 +1,5 @@
-import { useContext, useRef, useState } from "react";
-import { api, formatSize, MovieHit, TmdbItem } from "./api";
+import { useContext, useEffect, useRef, useState } from "react";
+import { api, formatSize, MovieHit, SearchResult, TmdbItem } from "./api";
 import { t, tn } from "./i18n";
 import { endsAt, LibCtx } from "./LibraryView";
 import { formatRuntime } from "./MovieView";
@@ -7,7 +7,7 @@ import { useNav } from "./nav";
 import { describe, Prefs, rankReleases, Ranked } from "./rank";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
-import { queriesFor, searchReleases } from "./useReleaseSearch";
+import { queriesFor, SearchHandle, searchReleases } from "./useReleaseSearch";
 
 // Moods map to TMDB genre ids (any of them).
 const MOODS: { key: string; label: string; genres: number[] }[] = [
@@ -24,6 +24,14 @@ const MOODS: { key: string; label: string; genres: number[] }[] = [
 const RUNTIMES = [90, 105, 120, 150, 0];
 const WANT = 3;
 const CANDIDATES = 9;
+/** a release needs this many seeders to count as quick to start */
+const MIN_SEEDS = 5;
+/** stop searching early once the best release has this many seeders… */
+const GOOD_SEEDS = 20;
+/** …but give the plugins at least this long to answer */
+const EARLY_MS = 4_000;
+/** hard cap per movie (was 30 s) */
+const SEARCH_MS = 15_000;
 
 interface Pick {
   movie: TmdbItem;
@@ -49,6 +57,7 @@ export default function Tonight() {
   async function find() {
     if (!prefs) return;
     const id = ++run.current;
+    stopAll();
     setBusy(true);
     setPicks([]);
     setChecked(0);
@@ -58,36 +67,95 @@ export default function Tonight() {
       const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
       const skip = (m: MovieHit) => owned.has(m.id) || fb.hidden(m.id) || fb.isSeen(m.id);
       const pages = await Promise.all([1, 2].map((p) => api.tmdbTonight(genres, maxMin || null, p).catch(() => null)));
+      if (run.current !== id) return;
       const all = pages.flatMap((p) => p?.results ?? []);
       const pool = all.filter((m, i) => !skip(m) && all.findIndex((x) => x.id === m.id) === i);
       // A bit of variety: shuffle the most popular few dozen.
-      const cands = shuffle(pool.slice(0, 30)).slice(0, CANDIDATES);
-      if (!cands.length) throw new Error(t("No movie matches. Try another mood or more time."));
+      const queue = shuffle(pool.slice(0, 30)).slice(0, CANDIDATES);
+      if (!queue.length) throw new Error(t("No movie matches. Try another mood or more time."));
       const fast: Prefs = { ...prefs, sizeMode: "fastest" };
+      // Non-English audio also needs the localized title (dubbed releases use it).
+      const bothTitles = prefs.audioLanguage !== "any" && prefs.audioLanguage !== "en";
       const found: Pick[] = [];
-      // Two at a time: qBittorrent allows only a few searches at once.
-      for (let i = 0; i < cands.length && found.length < WANT; i += 2) {
-        const batch = await Promise.all(cands.slice(i, i + 2).map((c) => check(c.id, fast)));
-        if (run.current !== id) return;
-        setChecked((n) => n + batch.length);
-        for (const p of batch) if (p && found.length < WANT) found.push(p);
-        setPicks([...found].sort((a, b) => b.best.nbSeeders - a.best.nbSeeders));
-      }
+      // Parallel workers, each checking one movie at a time. qBittorrent runs
+      // at most 5 searches at once, so stay at 3-4 to leave room for yours.
+      const worker = async () => {
+        while (found.length < WANT && run.current === id) {
+          const c = queue.shift();
+          if (!c) return;
+          const p = await check(c.id, fast, bothTitles, id);
+          if (run.current !== id) return;
+          setChecked((n) => n + 1);
+          if (p && found.length < WANT) {
+            found.push(p);
+            setPicks([...found].sort((a, b) => b.best.nbSeeders - a.best.nbSeeders));
+            if (found.length === WANT) stopAll(); // no need to finish the others
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: bothTitles ? 2 : 3 }, worker));
+      if (run.current !== id) return;
       if (!found.length) setError(t("No quick-to-start release found for these. Try again or another mood."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (run.current === id) setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (run.current === id) setBusy(false);
     }
   }
 
-  async function check(id: number, fast: Prefs): Promise<Pick | null> {
+  /** Searches running for the current "Find", so closing or re-running stops them. */
+  const searches = useRef(new Set<() => void>());
+  function stopAll() {
+    for (const abort of [...searches.current]) abort();
+    searches.current.clear();
+  }
+  useEffect(() => stopAll, []);
+
+  /**
+   * Is there a quick-to-start release? Stops as soon as one is clearly good
+   * enough instead of waiting for every plugin (the slow ones time out).
+   */
+  async function check(tmdbId: number, fast: Prefs, bothTitles: boolean, runId: number): Promise<Pick | null> {
     try {
-      const movie = await api.tmdbMovie(id);
+      const movie = await api.tmdbMovie(tmdbId);
       if (maxMin && movie.runtime && movie.runtime > maxMin) return null;
-      const results = await searchReleases(queriesFor(movie), undefined, 30_000).done;
-      const best = rankReleases(results, movie, fast).ranked[0];
-      return best && best.nbSeeders >= 5 ? { movie, best } : null;
+      if (run.current !== runId) return null;
+      const queries = queriesFor(movie);
+      const results: SearchResult[] = [];
+      const started = Date.now();
+      return await new Promise<Pick | null>((resolve) => {
+        let settled = false;
+        let h: SearchHandle | undefined;
+        const settle = (p: Pick | null) => {
+          if (settled) return;
+          settled = true;
+          searches.current.delete(abort);
+          h?.cancel();
+          resolve(p);
+        };
+        const abort = () => settle(null);
+        const finish = (all: SearchResult[]) => {
+          const best = rankReleases(all, movie, fast).ranked[0];
+          settle(best && best.nbSeeders >= MIN_SEEDS ? { movie, best } : null);
+        };
+        searches.current.add(abort);
+        h = searchReleases(
+          bothTitles ? queries : queries.slice(0, 1),
+          (batch) => {
+            results.push(...batch);
+            if (Date.now() - started < EARLY_MS) return;
+            const best = rankReleases(results, movie, fast).ranked[0];
+            if (best && best.nbSeeders >= GOOD_SEEDS) finish(results);
+          },
+          SEARCH_MS,
+        );
+        // Re-check at EARLY_MS even if no new batch arrives right then.
+        window.setTimeout(() => {
+          const best = rankReleases(results, movie, fast).ranked[0];
+          if (best && best.nbSeeders >= GOOD_SEEDS) finish(results);
+        }, EARLY_MS + 100);
+        h.done.then(finish, () => finish(results));
+      });
     } catch {
       return null;
     }
@@ -132,7 +200,17 @@ export default function Tonight() {
     <section className="tonight">
       <div className="tonight-head">
         <h2>🍿 {t("Tonight")}</h2>
-        <button className="ghost sm" onClick={() => setOpen(false)}>{t("Close")}</button>
+        <button
+          className="ghost sm"
+          onClick={() => {
+            run.current++;
+            stopAll();
+            setBusy(false);
+            setOpen(false);
+          }}
+        >
+          {t("Close")}
+        </button>
       </div>
       <div className="chips">
         {MOODS.map((m) => (

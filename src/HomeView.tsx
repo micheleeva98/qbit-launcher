@@ -8,6 +8,7 @@ import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
+import { useStored } from "./stored";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -26,12 +27,14 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const nav = useNav();
   const downloads = useDownloadsCtx();
   const watchlist = useWatchlistCtx();
-  const [rows, setRows] = useState<(MovieHit[] | null)[]>(ROWS.map(() => null));
-  const [recs, setRecs] = useState<Recommendation[] | null>(null);
-  const [next, setNext] = useState<NextPart[]>([]);
-  const [genres, setGenres] = useState<NamedRef[]>([]);
-  const [shows, setShows] = useState<(MovieHit & { next: string })[]>([]);
-  const [genreRows, setGenreRows] = useState<{ genre: NamedRef; items: MovieHit[] }[]>([]);
+  // Every row starts from what it showed last time and refreshes in the background.
+  const [rows, setRows] = useStored<(MovieHit[] | null)[]>("home.rows", ROWS.map(() => null));
+  const [recs, setRecs] = useStored<Recommendation[] | null>("home.recs", null);
+  const [recsError, setRecsError] = useState<string | null>(null);
+  const [next, setNext] = useStored<NextPart[]>("home.next", []);
+  const [genres, setGenres] = useStored<NamedRef[]>("home.genres", []);
+  const [shows, setShows] = useStored<(MovieHit & { next: string })[]>("home.shows", []);
+  const [genreRows, setGenreRows] = useStored<{ genre: NamedRef; items: MovieHit[] }[]>("home.genreRows", []);
   const fb = useFeedbackCtx();
   const feedback = fb.data;
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +97,20 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       setRecs([]);
       return;
     }
-    api.tmdbRecommend(seeds, exclude, 20).then(setRecs).catch((e) => setError(String(e)));
+    let cancelled = false;
+    setRecsError(null);
+    api
+      .tmdbRecommend(seeds, exclude, 20)
+      .then((r) => !cancelled && setRecs(r))
+      .catch((e) => {
+        if (cancelled) return;
+        setRecsError(String(e));
+        // Keep last time's row if there is one; otherwise stop "Loading…".
+        setRecs((cur) => cur ?? []);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [hasTmdbKey, seedKey, !!feedback]);
 
   // "Because you like <genre>": your top genres, best first, popular
@@ -197,9 +213,11 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       <section>
         <h2>{t("Recommended for you")}</h2>
+        {recsError && <div className="error small">{recsError}</div>}
         {recs === null ? (
           <div className="muted small">{t("Loading…")}</div>
         ) : recs.length === 0 ? (
+          recsError ? null :
           <div className="muted small">
             {t("Watch, download or add movies to your watchlist and recommendations will show up here.")}
           </div>

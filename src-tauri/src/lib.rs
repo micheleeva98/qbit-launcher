@@ -319,31 +319,48 @@ async fn tmdb_collection_next(
     owned: Vec<i64>,
     today: String,
 ) -> CmdResult<Vec<NextPart>> {
+    use futures_util::future::join_all;
     let (t, lang) = tmdb_client(&app, &state).await?;
     let owned: std::collections::HashSet<i64> = owned.into_iter().chain(watched.iter().copied()).collect();
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for id in watched.into_iter().take(30) {
-        let Ok(m) = cached_movie(&t, &lang, &state, id).await else { continue };
-        let Some(cid) = m.collection_id else { continue };
-        if !seen.insert(cid) {
-            continue;
+    // Details of every watched movie at once (cached), then each distinct
+    // collection at once: this used to be up to 60 calls one after another.
+    let st = &state;
+    let movies = join_all(watched.iter().take(30).map(|&id| {
+        let (t, lang) = (t.clone(), lang.clone());
+        async move { cached_movie(&t, &lang, st, id).await.ok() }
+    }))
+    .await;
+    let mut cids = Vec::new();
+    for m in movies.into_iter().flatten() {
+        if let Some(cid) = m.collection_id {
+            if !cids.contains(&cid) {
+                cids.push(cid);
+            }
         }
-        let Ok(c) = t.collection(cid).await else { continue };
+    }
+    let collections = join_all(cids.iter().map(|&cid| {
+        let t = t.clone();
+        async move { t.collection(cid).await.ok() }
+    }))
+    .await;
+    let mut wanted = Vec::new();
+    for c in collections.into_iter().flatten() {
         // last part you have watched/own, then the first later one you don't
         let Some(last) = c.parts.iter().rposition(|(p, _)| owned.contains(&p.id)) else { continue };
         let after = c.parts[last].0.title.clone();
-        for (p, date) in &c.parts[last + 1..] {
-            if owned.contains(&p.id) {
-                continue;
+        if let Some((p, date)) = c.parts[last + 1..].iter().find(|(p, _)| !owned.contains(&p.id)) {
+            if date.as_deref().is_some_and(|d| d <= today.as_str()) {
+                wanted.push(NextPart { hit: p.clone(), collection_name: c.name.clone(), after });
             }
-            let out_now = date.as_deref().is_some_and(|d| d <= today.as_str());
-            if out_now && cached_released(&t, &state, p.id, &today).await {
-                out.push(NextPart { hit: p.clone(), collection_name: c.name.clone(), after: after.clone() });
-            }
-            break; // only the immediate next part
         }
     }
+    let released = join_all(wanted.iter().map(|n| {
+        let (t, today) = (t.clone(), today.clone());
+        let id = n.hit.id;
+        async move { cached_released(&t, st, id, &today).await }
+    }))
+    .await;
+    let out: Vec<NextPart> = wanted.into_iter().zip(released).filter(|(_, ok)| *ok).map(|(n, _)| n).collect();
     Ok(out)
 }
 
@@ -891,13 +908,19 @@ async fn tmdb_recommend(
     }
     let lists: Vec<(tmdb::Seed, Vec<MovieHit>)> =
         seeds.into_iter().filter_map(|s| recs.get(&s.id).cloned().map(|v| (s, v))).collect();
+    if lists.is_empty() && !missing.is_empty() {
+        // Every TMDB call failed: say so instead of showing an empty row.
+        return Err("Couldn't load recommendations from TMDB, try again in a moment".into());
+    }
 
     let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
     let candidates = tmdb::aggregate(&lists, &exclude);
 
-    // Check release types for the best candidates only, in batches, until we have enough.
+    // Check release types for the best candidates only, in batches, until we
+    // have enough. The first batch is big enough to usually fill the row in
+    // one round trip (the shared limiter keeps TMDB happy).
     let mut out = Vec::new();
-    for chunk in candidates.chunks(8) {
+    for chunk in candidates.chunks(limit.max(8) + 10) {
         let known: HashMap<i64, bool> = {
             let c = state.released_cache.lock().await;
             chunk.iter().filter_map(|r| c.get(&r.hit.id).map(|&b| (r.hit.id, b))).collect()
