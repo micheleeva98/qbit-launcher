@@ -200,3 +200,4 @@ label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 14p
 .ratings h3 { margin: 6px 0 4px; font-size: 13px; color: var(--muted); }
 .rating-row { display: flex; gap: 12px; align-items: baseline; padding: 2px 0; }
 .rate .link { font-size: 12px; }
+.update-bar { display: flex; gap: 14px; align-items: center; padding: 8px 16px; background: #14264a; border-bottom: 1px solid #2a4a8a; }

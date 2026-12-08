@@ -11,6 +11,7 @@ import PrefsBar from "./PrefsBar";
 import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
+import UpdateBanner from "./UpdateBanner";
 import { DownloadsContext, useDownloads } from "./useDownloads";
 import { useWatchlist, WatchlistContext } from "./useWatchlist";
 import { FeedbackContext, useFeedback } from "./useFeedback";
@@ -159,6 +160,7 @@ export default function App() {
               {tab("settings", "⚙", "Settings")}
             </nav>
           </header>
+          <UpdateBanner />
 
           {view === "home" && target && (target.kind === "query" || target.kind === "id") && (
             <PrefsBar prefs={settings.prefs} onChange={savePrefs} />

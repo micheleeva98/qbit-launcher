@@ -21,7 +21,7 @@ Pick one:
 
 - **From a build (any branch/PR):** GitHub → this repo → **Actions** → **build** → latest green run →
   *Artifacts* → `qbit-launcher-windows` (a zip with `qBit Launcher_x.y.z_x64-setup.exe` and an `.msi`).
-- **From a release:** push a tag like `v0.4.0` on `main`; the **release** workflow publishes a GitHub
+- **From a release:** push a tag like `v0.5.0` on `main`; the **release** workflow publishes a GitHub
   Release with both installers attached.
 
 Run the `-setup.exe`. It installs per user (no admin). It is unsigned, so SmartScreen warns:
@@ -89,9 +89,20 @@ Next launches connect automatically, and **start qBittorrent for you** if it isn
 
 ### 7. Using it
 
-**Home**: two rows from TMDB, *New on digital & Blu-ray* (last 90 days) and *Popular on digital &
-Blu-ray* (last 3 years), for your TMDB language's country. Only movies with a digital or physical
-release date are listed, so a proper release (not a cinema cam) should exist. Click a poster to open it.
+**Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
+release, not a cinema cam, should exist):
+- **Genre chips** at the top open *Browse* (most popular first, *Load more*).
+- **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
+  you don't have yet.
+- **Recommended for you**: TMDB's recommendations for the movies you watched (weight 1), downloaded
+  (0.7), put on the watchlist (0.5) or liked (1), each counting half as much every 90 days; movies
+  you rejected push their recommendations down. "like X" says which movie it came from.
+- *New on digital & Blu-ray* (last 90 days) and *Popular on digital & Blu-ray* (last 3 years), for
+  your TMDB language's country.
+
+Every suggestion has **✓ Seen** (watched elsewhere: never suggested again, counts as watched for
+recommendations), **✕ / 👎** (not interested: hidden, and its similar movies are pushed down) and,
+on recommendations, **👍** (more like this). Library → *Your ratings* lists them all with **Undo**.
 
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
    cap, size (Smallest / Balanced / Best quality), max GB. **Advanced ▾** adds strict filters: HDR
@@ -105,12 +116,15 @@ release date are listed, so a proper release (not a cinema cam) should exist. Cl
 3. The launcher searches your plugins with the title (localized and original, plus year) and shows
    **Best release for you**, with why it was picked. **Download & play** starts it.
    "Show other releases" lists the rest if you disagree.
-4. The movie page also has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
+4. The movie page also shows the age rating for your country (else the US one), runtime, director /
+   writers / composer and cast (click a name for their filmography), genre and keyword chips (click to
+   browse), *Similar movies*, *Part of … collection*, and **Already watched**. It has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
    stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
 5. **Library** tab:
    - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
      **Play anyway** is always there if you want to try earlier.
-   - *Ready to watch*: poster grid; click to play. A Windows notification is shown once when a
+   - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
+     click to play. A Windows notification is shown once when a
      movie becomes ready.
    - *Continue watching*: movies you've started, with "deleted in N days".
    - If you chose a subtitle language and set up OpenSubtitles, the subtitle is downloaded as soon as
@@ -145,10 +159,32 @@ without gaps from the start. Using the movie's length from TMDB (2 h assumed if 
 your current speed, it's *ready* when the rest should arrive before playback reaches it, with at
 least 90 seconds buffered. It's an estimate: if speed drops, VLC may pause to buffer.
 
-### 8. Test checklist
+### 8. Updates
+
+Installed apps check for a new version at start and every 12 hours, and show a blue bar:
+**Install and restart**. Needs, once:
+1. The repo is **public** (Settings → General → Danger Zone → Change visibility). The app downloads
+   `latest.json` and the installer from this repo's Releases without any login.
+2. The secret **TAURI_SIGNING_PRIVATE_KEY** (repo → Settings → Secrets and variables → Actions → New
+   repository secret) holds the private half of the key whose public half is `plugins.updater.pubkey`
+   in `src-tauri/tauri.conf.json`. The app refuses updates not signed with it. Keep a copy somewhere
+   safe: if it's lost, installed apps can't update anymore and everyone must reinstall by hand once.
+
+To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
+`src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
+*Choose a tag* → type `v0.5.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
+15 minutes). Installed apps see the update once those files are attached.
+
+### 9. Test checklist
 
 - [ ] First start → setup wizard; all steps ✓ except the optional ones you skipped; Finish → Home
 - [ ] Home shows two rows of posters; clicking one opens the movie page
+- [ ] After watching or downloading a movie, *Recommended for you* fills; ✓ Seen / ✕ remove a movie from
+      every row; Library → Your ratings → Undo brings it back
+- [ ] Watch a first part (e.g. Dune 2021) → *Continue the series* offers the next one
+- [ ] Movie page: click the director → filmography; click a genre → Browse; Similar movies row
+- [ ] (after a second release) the update bar appears and Install and restart updates the app
 - [ ] Close qBittorrent, restart the launcher → qBittorrent starts and the launcher connects (up to ~25 s)
 - [ ] Search "Dune" → Dune: Part Two selected, poster/plot shown, other Dunes under "Not this one?"
 - [ ] ▶ Trailer plays inside the app (or the fallback link opens YouTube); Letterboxd link opens the film
@@ -226,7 +262,9 @@ mock server).
 - `src/parse.ts`: release-name parser
 - `src/rank.ts`: movie matching + best-release ranking
 - `src/ready.ts`: ready-to-play estimate
-- `src/useReleaseSearch.ts`, `src/useDownloads.ts`, `src/useWatchlist.ts`: search, download polling
-  (+ subtitles, notifications), watchlist checks
+- `src/useReleaseSearch.ts`, `src/useDownloads.ts`, `src/useWatchlist.ts`, `src/useFeedback.ts`: search,
+  download polling (+ subtitles, notifications), watchlist checks, seen/liked/not-interested ratings
+- `src/nav.ts`: Home-tab navigation (movie, person, browse) with Back
 - `src/HomeView.tsx`, `MovieView.tsx`, `LibraryView.tsx`, `WatchlistView.tsx`, `PrefsBar.tsx`,
-  `SettingsScreen.tsx`, `SetupWizard.tsx`, `ConnectScreen.tsx`, `TrailerModal.tsx`: UI
+  `SettingsScreen.tsx`, `SetupWizard.tsx`, `ConnectScreen.tsx`, `TrailerModal.tsx`, `PersonView.tsx`,
+  `BrowseView.tsx`, `Posters.tsx`, `UpdateBanner.tsx`: UI
