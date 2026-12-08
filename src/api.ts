@@ -21,6 +21,8 @@ export interface Settings {
   setupDone: boolean;
   /** TV: start downloading the next episode when you play one */
   autoNextEpisode: boolean;
+  /** "en", "it" or "" = system */
+  uiLanguage: string;
 }
 
 export interface SubtitleFetched {
@@ -28,6 +30,9 @@ export interface SubtitleFetched {
   release: string;
   hashMatch: boolean;
   remaining: number | null;
+  fileId: number;
+  rank: number;
+  total: number;
 }
 
 export interface SetupStatus {
@@ -260,6 +265,8 @@ export const api = {
     invoke<NextPart[]>("tmdb_collection_next", { watched, owned, today: today() }),
   tmdbPerson: (id: number) => invoke<Person>("tmdb_person", { id }),
   tmdbGenres: () => invoke<NamedRef[]>("tmdb_genres"),
+  tmdbTonight: (genres: number[], maxRuntime: number | null, page = 1) =>
+    invoke<BrowsePage>("tmdb_tonight", { genres: genres.join("|"), maxRuntime, today: today(), page }),
   tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
     invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
   tmdbGenreAffinity: (seeds: { id: number; title: string; weight: number }[]) =>
@@ -298,6 +305,9 @@ export const api = {
   setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
   freeSpace: () => invoke<number | null>("free_space"),
   fetchSubtitle: (hash: string, file?: number) => invoke<SubtitleFetched>("fetch_subtitle", { hash, file: file ?? null }),
+  isPortable: () => invoke<boolean>("is_portable"),
+  nextSubtitle: (hash: string, file?: number) =>
+    invoke<SubtitleFetched & { reloaded: boolean }>("next_subtitle", { hash, file: file ?? null }),
   opensubsCheck: (apiKey: string, username: string, password: string) =>
     invoke<void>("opensubs_check", { apiKey, username, password }),
   opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),

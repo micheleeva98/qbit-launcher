@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useRef } from "react";
 import { open } from "./api";
 
@@ -51,8 +52,8 @@ export default function TrailerModal({ videoKey, onClose }: { videoKey: string; 
           allowFullScreen
         />
         <div className="modal-bar small">
-          <button className="link" onClick={() => { open(watchUrl); onClose(); }}>Not playing? Open on YouTube</button>
-          <button className="link" onClick={onClose}>Close ✕</button>
+          <button className="link" onClick={() => { open(watchUrl); onClose(); }}>{t("Not playing? Open on YouTube")}</button>
+          <button className="ghost sm" onClick={onClose}>{t("Close")} ✕</button>
         </div>
       </div>
     </div>

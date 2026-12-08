@@ -76,8 +76,15 @@ describe("rankReleases", () => {
   });
 
   it("best quality with 'any' resolution prefers the remux", () => {
-    const best = rankReleases(RESULTS, dune, { ...prefs, resolution: "any", sizeMode: "best" }).ranked[0];
+    const best = rankReleases(RESULTS, dune, { ...prefs, resolution: "any", sizeMode: "best", dynamicRange: "any" }).ranked[0];
     expect(best.p.source).toBe("Remux");
+  });
+
+  it("prefer SDR ranks HDR down without excluding it", () => {
+    const hdrOnly = [RESULTS[0]];
+    expect(rankReleases(hdrOnly, dune, { ...prefs, resolution: "any" }).ranked.length).toBe(1);
+    const best = rankReleases(RESULTS, dune, { ...prefs, resolution: "any", sizeMode: "best" }).ranked[0];
+    expect(best.p.hdr.length).toBe(0);
   });
 
   it("small prefers the smallest decent file", () => {

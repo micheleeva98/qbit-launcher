@@ -126,6 +126,10 @@ pub struct Fetched {
     pub hash_match: bool,
     /// downloads left today, as reported by OpenSubtitles
     pub remaining: Option<i64>,
+    pub file_id: i64,
+    /// 1-based position of this subtitle among the matches, and how many there are
+    pub rank: usize,
+    pub total: usize,
 }
 
 pub struct OpenSubs {
@@ -265,10 +269,21 @@ impl OpenSubs {
 
     /// Search, pick the best, download it next to the video as
     /// "<video name>.<lang>.srt".
-    pub async fn fetch(&self, tmdb_id: i64, episode: Option<(i32, i32)>, language: &str, video: &Path, release: &str) -> Result<Fetched> {
+    /// `skip`: subtitles already tried (file ids); the best one not in it is
+    /// taken, or the best overall once all were tried.
+    pub async fn fetch(
+        &self,
+        tmdb_id: i64,
+        episode: Option<(i32, i32)>,
+        language: &str,
+        video: &Path,
+        release: &str,
+        skip: &[i64],
+    ) -> Result<Fetched> {
         let hash = movie_hash(video).ok();
         let cands = self.search(tmdb_id, episode, language, hash.as_deref(), release).await?;
-        let best = cands.first().ok_or_else(|| OsError::NoneFound(language.to_string()))?;
+        let pos = cands.iter().position(|c| !skip.contains(&c.file_id)).unwrap_or(0);
+        let best = cands.get(pos).ok_or_else(|| OsError::NoneFound(language.to_string()))?;
         let (token, base) = self.login().await?;
         let resp = self
             .req(reqwest::Method::POST, &base, "download")
@@ -292,6 +307,9 @@ impl OpenSubs {
             release: best.release.clone(),
             hash_match: best.hash_match,
             remaining: d.remaining,
+            file_id: best.file_id,
+            rank: pos + 1,
+            total: cands.len(),
         })
     }
 }
@@ -405,10 +423,48 @@ mod tests {
         let video = dir.join("Dune.mkv.!qB");
         std::fs::write(&video, vec![0u8; 200_000]).unwrap();
         let os = OpenSubs::with_base(&base, "KEY", "u", "p").unwrap();
-        let f = os.fetch(693134, None, "it", &video, "Dune.Part.Two.2024.1080p.WEB-DL.x265").await.unwrap();
+        let f = os.fetch(693134, None, "it", &video, "Dune.Part.Two.2024.1080p.WEB-DL.x265", &[]).await.unwrap();
         assert!(f.path.ends_with("Dune.it.srt"));
         assert_eq!(f.remaining, Some(19));
         assert!(std::fs::read_to_string(&f.path).unwrap().contains("Ciao"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn next_subtitle_skips_tried_ones() {
+        let server = MockServer::start().await;
+        let base = format!("{}/api/v1/", server.uri());
+        Mock::given(method("GET"))
+            .and(path("/api/v1/subtitles"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"data":[{"attributes":{"language":"it","download_count":50,"release":"Dune.Part.Two.2024.1080p.WEB-DL","files":[{"file_id":1}]}},{"attributes":{"language":"it","download_count":5,"release":"Dune.Part.Two.2024.720p","files":[{"file_id":2}]}}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"token":"TOK"}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/download"))
+            .and(body_json(serde_json::json!({"file_id":2})))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(r#"{{"link":"{}/two.srt"}}"#, server.uri())))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/two.srt"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("second"))
+            .mount(&server)
+            .await;
+        let dir = std::env::temp_dir().join(format!("qbl-osn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Dune.mkv");
+        std::fs::write(&video, vec![0u8; 200_000]).unwrap();
+        let os = OpenSubs::with_base(&base, "KEY", "u", "p").unwrap();
+        let f = os.fetch(693134, None, "it", &video, "Dune.Part.Two.2024.1080p.WEB-DL", &[1]).await.unwrap();
+        assert_eq!((f.file_id, f.rank, f.total), (2, 2, 2));
+        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), "second");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -429,7 +485,7 @@ mod tests {
             .await;
         let os = OpenSubs::with_base(&base, "KEY", "u", "p").unwrap();
         let dir = std::env::temp_dir();
-        assert!(matches!(os.fetch(1, None, "ko", &dir.join("nope.mkv"), "x").await, Err(OsError::NoneFound(_))));
+        assert!(matches!(os.fetch(1, None, "ko", &dir.join("nope.mkv"), "x", &[]).await, Err(OsError::NoneFound(_))));
         assert!(matches!(os.login().await, Err(OsError::Unauthorized)));
         assert!(matches!(OpenSubs::with_base(&base, "", "u", "p"), Err(OsError::NotConfigured)));
     }

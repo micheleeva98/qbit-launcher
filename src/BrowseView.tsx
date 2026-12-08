@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { api, MovieHit, NamedRef } from "./api";
 import { useNav } from "./nav";
@@ -42,7 +43,7 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
   const title = [genre?.name, keyword && `“${keyword.name}”`].filter(Boolean).join(" · ");
   return (
     <div className="discover">
-      <h1 className="browse-title">{title || "Browse"}</h1>
+      <h1 className="browse-title">{title || t("Browse")}</h1>
       <div className="chips">
         {genres.map((g) => (
           <button key={g.id} className={`chip ${g.id === genre?.id ? "on" : ""}`} onClick={() => nav.go({ kind: "browse", genre: g, keyword })}>
@@ -50,22 +51,22 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
           </button>
         ))}
         {keyword && (
-          <button className="chip on" onClick={() => nav.go({ kind: "browse", genre })} title="Remove keyword">
+          <button className="chip on" onClick={() => nav.go({ kind: "browse", genre })} title={t("Remove keyword")}>
             {keyword.name} ✕
           </button>
         )}
       </div>
-      <p className="muted small">Most popular first. Only movies already out on digital or Blu-ray.</p>
+      <p className="muted small">{t("Most popular first. Only movies already out on digital or Blu-ray.")}</p>
       {error && <div className="error">{error}</div>}
       <div className="poster-grid">
         {items.map((m) => (
           <Poster key={m.id} m={m} />
         ))}
       </div>
-      {!loading && !error && items.length === 0 && <div className="muted">No movies found.</div>}
+      {!loading && !error && items.length === 0 && <div className="muted">{t("No movies found.")}</div>}
       {page < pages && (
         <button className="secondary load-more" disabled={loading} onClick={() => load(page + 1)}>
-          {loading ? "Loading…" : "Load more"}
+          {loading ? t("Loading…") : t("Load more")}
         </button>
       )}
     </div>

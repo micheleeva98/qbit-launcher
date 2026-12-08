@@ -1,3 +1,4 @@
+import { t, tn } from "./i18n";
 // Picks the best release for a movie given the user's preferences.
 // Everything here works from release names + seeds + size, so it is a
 // heuristic: names can lie or omit things (subtitles especially).
@@ -33,7 +34,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_ADVANCED = {
-  dynamicRange: "any",
+  dynamicRange: "prefer-sdr",
   codec: "any",
   source: "any",
   audioFormat: "any",
@@ -132,7 +133,7 @@ const isDvOnly = (p: Parsed) => p.hdr.includes("DV") && !p.hdr.some((h) => h !==
 
 export function passesAdvanced(k: AdvancedKey, r: SearchResult, p: Parsed, prefs: Prefs): boolean {
   const v = prefs[k] ?? DEFAULT_ADVANCED[k];
-  if (v === "any" || v === 0) return true;
+  if (v === "any" || v === 0 || v === "prefer-sdr") return true;
   switch (k) {
     case "dynamicRange":
       if (v === "sdr") return p.hdr.length === 0;
@@ -169,7 +170,7 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
   // Seeds decide whether streaming is even possible.
   const seeds = Math.max(0, r.nbSeeders);
   s += 30 * Math.log10(1 + seeds);
-  if (seeds < 5) reasons.push(`only ${seeds} seed${seeds === 1 ? "" : "s"}: may be slow`);
+  if (seeds < 5) reasons.push(tn(seeds, "only {n} seed: may be slow", "only {n} seeds: may be slow"));
 
   // Resolution
   const rr = p.resolution ? RES_RANK[p.resolution] : 0;
@@ -178,7 +179,7 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
   } else {
     const diff = RES_RANK[prefs.resolution] - rr;
     s += p.resolution ? [25, 5, -10, -20][Math.min(diff, 3)] : -12;
-    if (diff > 0 && p.resolution) reasons.push(`${p.resolution} (below your ${prefs.resolution})`);
+    if (diff > 0 && p.resolution) reasons.push(t("{r} (below your {c})", { r: p.resolution, c: prefs.resolution }));
   }
 
   if (p.source) s += SOURCE_SCORE[p.source] ?? 0;
@@ -211,21 +212,26 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
 
   // Languages
   if (prefs.audioLanguage !== "any" && p.languages.includes(prefs.audioLanguage))
-    reasons.unshift(`${LANGUAGE_NAMES[prefs.audioLanguage] ?? prefs.audioLanguage} audio`);
+    reasons.unshift(t("{l} audio", { l: t(LANGUAGE_NAMES[prefs.audioLanguage] ?? prefs.audioLanguage) }));
   if (prefs.subtitleLanguage !== "none") {
     if (p.subtitles.includes(prefs.subtitleLanguage)) {
       s += 10;
-      reasons.push(`${LANGUAGE_NAMES[prefs.subtitleLanguage] ?? prefs.subtitleLanguage} subtitles`);
+      reasons.push(t("{l} subtitles", { l: t(LANGUAGE_NAMES[prefs.subtitleLanguage] ?? prefs.subtitleLanguage) }));
     } else if (p.languages.includes(prefs.subtitleLanguage)) {
       s += 4; // audio already in that language
     }
   }
   if (!p.year) s -= 5; // weaker title match
+  // "Prefer SDR": names without an HDR/DV tag are SDR in practice; they look right on any screen.
+  if (prefs.dynamicRange === "prefer-sdr") {
+    if (p.hdr.length === 0) s += 8;
+    else s -= 8;
+  }
   // Dolby Vision without an HDR10 layer (profile 5) often shows purple/green
   // colours in VLC and on non-DV screens: avoid unless asked for.
   if (isDvOnly(p) && prefs.dynamicRange !== "dv") {
     s -= 15;
-    reasons.push("Dolby Vision only: colours may be wrong in VLC");
+    reasons.push(t("Dolby Vision only: colours may be wrong in VLC"));
   }
 
   return { score: s, reasons, mbps };

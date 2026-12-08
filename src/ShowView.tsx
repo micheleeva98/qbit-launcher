@@ -1,3 +1,6 @@
+import { t, tn } from "./i18n";
+import { formatDuration } from "./ready";
+import { DownloadCard } from "./LibraryView";
 import { useEffect, useMemo, useState } from "react";
 import { api, Episode, epKey, formatSize, TmdbItem } from "./api";
 import { BLOCKER_LABEL, Hero, RELAX } from "./MovieView";
@@ -54,7 +57,7 @@ export default function ShowView({
   const lib = useMemo(() => libraryEpisodes(items, id), [items, id]);
   const watched = new Set(fb.watchedEpisodes(id));
   if (error) return <div className="notice error">{error}</div>;
-  if (!show) return <div className="notice muted">Loading…</div>;
+  if (!show) return <div className="notice muted">{t("Loading…")}</div>;
   const ref = { id: show.id, title: show.title, posterUrl: show.posterUrl, year: show.year };
   const today = new Date().toISOString().slice(0, 10);
 
@@ -71,17 +74,30 @@ export default function ShowView({
   }
 
   const seasonInfo = show.seasons.find((s) => s.number === season);
+  const started = (hash: string) => {
+    setPanel(null);
+    onStarted(hash);
+  };
+  // Season packs / episodes being fetched before qBittorrent knows the files.
+  const active = items.filter((d) => d.meta?.media === "tv" && d.meta.tmdbId === id && !d.complete && !d.episodes?.length);
   const seasonKeys = (episodes ?? []).map((e) => epKey(e.season, e.episode));
   const allWatched = seasonKeys.length > 0 && seasonKeys.every((k) => watched.has(k));
 
   return (
     <>
       <Hero movie={show} />
+      {active.length > 0 && (
+        <section className="best now">
+          {active.map((d) => (
+            <DownloadCard key={d.hash} d={d} highlight={false} compact />
+          ))}
+        </section>
+      )}
       <section className="movie-section">
         <div className="season-tabs">
           {show.seasons.map((s) => (
             <button key={s.number} className={`chip ${s.number === season ? "on" : ""}`} onClick={() => setSeason(s.number)}>
-              {s.number === 0 ? "Specials" : `Season ${s.number}`}
+              {s.number === 0 ? t("Specials") : t("Season {n}", { n: s.number })}
               <span className="chip-count">
                 {seasonKeyCount(watched, s.number)}/{s.episodeCount}
               </span>
@@ -90,24 +106,25 @@ export default function ShowView({
         </div>
         {seasonInfo && (
           <div className="season-head">
-            <h2>{seasonInfo.number === 0 ? "Specials" : seasonInfo.name || `Season ${seasonInfo.number}`}</h2>
+            <h2>{seasonInfo.number === 0 ? t("Specials") : seasonInfo.name || t("Season {n}", { n: seasonInfo.number })}</h2>
             <span className="muted small">
-              {seasonInfo.episodeCount} episodes{seasonInfo.airDate ? ` · from ${seasonInfo.airDate.slice(0, 4)}` : ""}
+              {tn(seasonInfo.episodeCount, "{n} episode", "{n} episodes")}
+              {seasonInfo.airDate ? ` · ${t("from {y}", { y: seasonInfo.airDate.slice(0, 4) })}` : ""}
             </span>
-            <button className="link small" onClick={() => fb.setEpisodes(ref, seasonKeys, !allWatched)}>
-              {allWatched ? "Mark season unwatched" : "Mark season watched"}
+            <button className="ghost sm" onClick={() => fb.setEpisodes(ref, seasonKeys, !allWatched)}>
+              {allWatched ? t("Mark season unwatched") : `✓ ${t("Mark season watched")}`}
             </button>
             <button className="secondary" onClick={() => setPanel(panel === "season" ? null : "season")}>
-              ⬇ Whole season
+              ⬇ {t("Whole season")}
             </button>
           </div>
         )}
         {panel === "season" && season !== null && (
-          <EpisodeRelease show={show} season={season} episode={null} count={seasonInfo?.episodeCount ?? 0} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+          <EpisodeRelease show={show} season={season} episode={null} count={seasonInfo?.episodeCount ?? 0} prefs={prefs} onPrefs={onPrefs} onStarted={started} />
         )}
         {playErr && <div className="error">{playErr}</div>}
         {episodes === null ? (
-          <div className="muted small">Loading episodes…</div>
+          <div className="muted small">{t("Loading episodes…")}</div>
         ) : (
           <div className="episodes">
             {episodes.map((e) => {
@@ -122,31 +139,38 @@ export default function ShowView({
                     <div className="ep-info">
                       <div className="ep-title">
                         <span className="muted">{e.episode}.</span> {e.name}
-                        {seen && <span className="ok small"> ✓ watched</span>}
+                        {seen && <span className="ok small"> ✓ {t("watched")}</span>}
                       </div>
                       <div className="muted small">
                         {[e.airDate, e.runtime ? `${e.runtime} min` : null].filter(Boolean).join(" · ")}
-                        {!aired && " · not aired yet"}
+                        {!aired && ` · ${t("not aired yet")}`}
                       </div>
                       {e.overview && <div className="ep-overview small">{e.overview}</div>}
                     </div>
                     <div className="ep-actions">
                       {have?.playable ? (
-                        <button className="play-cta small-cta" onClick={() => play(k)}>▶ Play</button>
+                        <button className="play-cta small-cta" onClick={() => play(k)}>▶ {t("Play")}</button>
                       ) : have ? (
-                        <span className="muted small">Downloading {Math.round(have.progress * 100)}%</span>
+                        <span className="ep-progress">
+                          <span className="dock-bar"><span style={{ width: `${have.progress * 100}%` }} /></span>
+                          <span className="muted small">
+                            {Math.round(have.progress * 100)}%
+                            {have.etaSec != null ? ` · ${t("ready in ~{t}", { t: formatDuration(have.etaSec) })}` : ""}
+                          </span>
+                          <button className="ghost xs" onClick={() => play(k)}>{t("Play anyway")}</button>
+                        </span>
                       ) : aired ? (
                         <button className="secondary" onClick={() => setPanel(panel === e.episode ? null : e.episode)}>
-                          {panel === e.episode ? "Close" : "⬇ Find"}
+                          {panel === e.episode ? t("Close") : `⬇ ${t("Find")}`}
                         </button>
                       ) : null}
-                      <button className="link small" onClick={() => fb.setEpisodes(ref, [k], !seen)}>
-                        {seen ? "Unwatch" : "Mark watched"}
+                      <button className="ghost xs" onClick={() => fb.setEpisodes(ref, [k], !seen)}>
+                        {seen ? t("Unwatch") : `✓ ${t("Mark watched")}`}
                       </button>
                     </div>
                   </div>
                   {panel === e.episode && (
-                    <EpisodeRelease show={show} season={e.season} episode={e.episode} count={episodes.length} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+                    <EpisodeRelease show={show} season={e.season} episode={e.episode} count={episodes.length} prefs={prefs} onPrefs={onPrefs} onStarted={started} />
                   )}
                 </div>
               );
@@ -225,25 +249,29 @@ function EpisodeRelease({
 
   const single = out.singles[0];
   const pack = out.packs[0];
-  const label = episode === null ? `Season ${season}` : epKey(season, episode);
+  const label = episode === null ? t("Season {n}", { n: season }) : epKey(season, episode);
   return (
     <div className="ep-release">
       <div className="muted small">
-        {running ? `Searching your plugins for ${label}… ${results.length} results` : `${results.length} results, ${out.matchedCount} match ${label}`}
+        {running
+          ? t("Searching your plugins for {l}… {n} results", { l: label, n: results.length })
+          : t("{n} results, {m} match {l}", { n: results.length, m: out.matchedCount, l: label })}
       </div>
       {error && <div className="error small">{error}</div>}
       {single && (
-        <ReleaseRow r={single} label={`Episode ${episode}`} primary busy={starting === single.fileUrl} onStart={() => start(single, false)} />
+        <ReleaseRow r={single} label={t("Episode {n}", { n: episode ?? 0 })} primary busy={starting === single.fileUrl} onStart={() => start(single, false)} />
       )}
       {pack && (
-        <ReleaseRow r={pack} label={`Whole season ${season}`} primary={!single} busy={starting === pack.fileUrl} onStart={() => start(pack, true)} />
+        <ReleaseRow r={pack} label={t("Whole season {n}", { n: season })} primary={!single} busy={starting === pack.fileUrl} onStart={() => start(pack, true)} />
       )}
       {!running && !single && !pack && (
         <div className="notice-inline">
-          {out.matchedCount ? `${out.matchedCount} releases found, none match your preferences.` : "No release found by your plugins."}
+          {out.matchedCount
+            ? t("{n} releases found, none match your preferences.", { n: out.matchedCount })
+            : t("No release found by your plugins.")}
           {out.blockers.map((b) => (
             <button key={b.pref} className="secondary relax" onClick={() => onPrefs({ ...prefs, ...RELAX[b.pref] })}>
-              Drop “{BLOCKER_LABEL[b.pref](prefs)}” → {b.wouldMatch}
+              {t("Drop “{p}”", { p: BLOCKER_LABEL[b.pref](prefs) })} → {b.wouldMatch}
             </button>
           ))}
         </div>
@@ -257,16 +285,16 @@ function ReleaseRow({ r, label, primary, busy, onStart }: { r: Ranked; label: st
     <div className={`best-card ${primary ? "" : "secondary-card"}`}>
       <div className="best-main">
         <div className="best-desc">
-          {label}: {describe(r) || "Unknown format"}
+          {label}: {describe(r) || t("Unknown format")}
         </div>
         <div className="muted small">
-          {formatSize(r.fileSize)} · {r.nbSeeders} seeds{r.reasons.length ? ` · ${r.reasons.join(" · ")}` : ""}
+          {formatSize(r.fileSize)} · {tn(r.nbSeeders, "{n} seed", "{n} seeds")}{r.reasons.length ? ` · ${r.reasons.join(" · ")}` : ""}
         </div>
         <div className="release-name muted small" title={r.fileName}>{r.fileName}</div>
       </div>
       <button className={primary ? "play-cta" : "secondary"} disabled={busy} onClick={onStart}>
         {primary && <span className="play-cta-icon">▶</span>}
-        <span>{busy ? "Starting…" : primary ? "Download & play" : "Download season"}</span>
+        <span>{busy ? t("Starting…") : primary ? t("Download & play") : t("Download season")}</span>
       </button>
     </div>
   );

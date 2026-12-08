@@ -722,6 +722,30 @@ impl Tmdb {
         Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
     }
 
+    /// "Tonight" picks: well-rated movies out on digital/Blu-ray, in any of
+    /// `genres` ("28|12", empty = all), no longer than `max_runtime` minutes.
+    pub async fn tonight(&self, genres: &str, max_runtime: Option<u32>, today: &str, page: u32) -> Result<BrowsePage> {
+        let mut rb = self.get("discover/movie").query(&[
+            ("language", self.language.as_str()),
+            ("with_release_type", "4|5"),
+            ("release_date.lte", today),
+            ("sort_by", "popularity.desc"),
+            ("include_adult", "false"),
+            ("vote_count.gte", "300"),
+            ("vote_average.gte", "6.3"),
+            ("with_runtime.gte", "60"),
+            ("page", &page.max(1).to_string()),
+        ]);
+        if !genres.is_empty() {
+            rb = rb.query(&[("with_genres", genres)]);
+        }
+        if let Some(m) = max_runtime {
+            rb = rb.query(&[("with_runtime.lte", m.to_string())]);
+        }
+        let p: PagedHits = self.json(rb).await?;
+        Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
+    }
+
     pub async fn search_tv(&self, query: &str, year: Option<i32>) -> Result<Vec<MovieHit>> {
         let mut rb = self
             .get("search/tv")

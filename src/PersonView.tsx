@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { api, Person } from "./api";
 import { Poster } from "./Posters";
@@ -13,7 +14,7 @@ export default function PersonView({ id }: { id: number }) {
   }, [id]);
 
   if (error) return <div className="notice error">{error}</div>;
-  if (!p) return <div className="notice muted">Loading…</div>;
+  if (!p) return <div className="notice muted">{t("Loading…")}</div>;
   const isCrew = (role: string) => /\b(Director|Writer|Screenplay|Producer|Novel|Composer|Photography|Editor|Story)\b/.test(role);
   const movies = p.movies.filter((m) => filter === "all" || (filter === "crew" ? isCrew(m.role) : !isCrew(m.role) || m.role.includes(",")));
   const life = [p.birthday, p.deathday].filter(Boolean).join(" – ");
@@ -32,10 +33,10 @@ export default function PersonView({ id }: { id: number }) {
         </div>
       </div>
       <div className="person-filter">
-        <h2>Movies ({movies.length})</h2>
+        <h2>{t("Movies")} ({movies.length})</h2>
         {(["all", "acting", "crew"] as const).map((f) => (
           <button key={f} className={`chip ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}>
-            {f === "all" ? "All" : f === "acting" ? "Acting" : "Directing / writing"}
+            {f === "all" ? t("All") : f === "acting" ? t("Acting") : t("Directing / writing")}
           </button>
         ))}
       </div>

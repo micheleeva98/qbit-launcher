@@ -27,6 +27,8 @@ struct AppState {
     released_cache: Mutex<HashMap<i64, bool>>,
     /// hash (or "tag:<unique tag>" while qBittorrent is still adding) -> movie info
     downloads: Mutex<Option<MetaStore>>,
+    /// the player we last started: (hash, file, process)
+    playing: Mutex<Option<(String, Option<i64>, player::Launched)>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -248,6 +250,19 @@ async fn tmdb_browse(
 ) -> CmdResult<tmdb::BrowsePage> {
     let (t, _) = tmdb_client(&app, &state).await?;
     t.browse(genre, keyword, &today, page).await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_tonight(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    genres: String,
+    max_runtime: Option<u32>,
+    today: String,
+    page: u32,
+) -> CmdResult<tmdb::BrowsePage> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.tonight(&genres, max_runtime, &today, page).await.map_err(err)
 }
 
 #[derive(Serialize)]
@@ -567,12 +582,18 @@ async fn play_download(app: AppHandle, state: State<'_, AppState>, hash: String,
     })
     .await;
     if let Some(p) = player::detect() {
-        player::launch(&p, &path, &audio, &subs, sub_file.as_deref()).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        let l = player::launch(&p, &path, &audio, &subs, sub_file.as_deref(), None).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        *state.playing.lock().await = Some((hash.clone(), file, l));
         let kind = if p.kind == player::Kind::Vlc { "vlc" } else { "mpv" };
         return Ok(PlayResult { player: kind.into(), language_forced: audio != "any" || subs != "none" });
     }
     tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Couldn't open {path}: {e}"))?;
     Ok(PlayResult { player: "default".into(), language_forced: false })
+}
+
+#[tauri::command]
+fn is_portable() -> bool {
+    settings::portable_dir().is_some()
 }
 
 #[tauri::command]
@@ -671,18 +692,86 @@ async fn fetch_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String
         None
     };
     let f = os
-        .fetch(tmdb_id, episode, &lang, std::path::Path::new(&path), &meta.release_name)
+        .fetch(tmdb_id, episode, &lang, std::path::Path::new(&path), &meta.release_name, &[])
         .await
         .map_err(err)?;
-    if episode.is_none() {
-        with_store(&app, &state, |s| {
-            if let Some(m) = s.get_mut(&hash) {
+    with_store(&app, &state, |s| {
+        if let Some(m) = s.get_mut(&hash) {
+            if episode.is_none() {
                 m.subtitle_path = Some(f.path.clone());
             }
-        })
-        .await;
-    }
+            m.subtitle_tried.insert(path.clone(), vec![f.file_id]);
+        }
+    })
+    .await;
     Ok(f)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NextSubtitle {
+    #[serde(flatten)]
+    fetched: opensubs::Fetched,
+    /// the player was restarted at the same position with the new subtitle
+    reloaded: bool,
+}
+
+/// Subtitle out of sync: download the next-best match (one not tried yet for
+/// this file) over the current one and, if our VLC is playing it, restart VLC
+/// at the same position with the new subtitle.
+#[tauri::command]
+async fn next_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String, file: Option<i64>) -> CmdResult<NextSubtitle> {
+    let meta = with_store(&app, &state, |s| s.get(&hash).cloned()).await.ok_or("Not a launcher download")?;
+    let lang = meta.subtitle_language.clone().filter(|l| l != "none").ok_or("No subtitle language chosen for this download")?;
+    let tmdb_id = meta.tmdb_id.ok_or("No TMDB id for this download")?;
+    let (path, _, name) = file_path(&state, &hash, file).await?;
+    let os = opensubs_client(&app, &state).await?;
+    let episode = if meta.is_tv() {
+        Some(downloads::parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(&name)).ok_or("Can't tell which episode this file is")?)
+    } else {
+        None
+    };
+    let mut tried = meta.subtitle_tried.get(&path).cloned().unwrap_or_default();
+    let f = os
+        .fetch(tmdb_id, episode, &lang, std::path::Path::new(&path), &meta.release_name, &tried)
+        .await
+        .map_err(err)?;
+    if f.rank == 1 {
+        tried.clear(); // went round: start over
+    }
+    tried.push(f.file_id);
+    with_store(&app, &state, |s| {
+        if let Some(m) = s.get_mut(&hash) {
+            m.subtitle_tried.insert(path.clone(), tried);
+            if episode.is_none() {
+                m.subtitle_path = Some(f.path.clone());
+            }
+        }
+    })
+    .await;
+
+    // Reload in the player at the same point.
+    let mut playing = state.playing.lock().await;
+    let mut reloaded = false;
+    if let Some((h, fi, l)) = playing.as_mut() {
+        let alive = matches!(l.child.try_wait(), Ok(None));
+        if alive && *h == hash && *fi == file {
+            let pos = match &l.control {
+                Some((port, pw)) => player::vlc_time(*port, pw).await,
+                None => None,
+            };
+            if let (Some(pos), Some(p)) = (pos, player::detect()) {
+                let audio = meta.audio_language.clone().unwrap_or_else(|| "any".into());
+                let _ = l.child.kill();
+                let _ = l.child.wait();
+                let start = (pos - 3.0).max(0.0);
+                let nl = player::launch(&p, &path, &audio, &lang, Some(&f.path), Some(start)).map_err(err)?;
+                *playing = Some((hash.clone(), file, nl));
+                reloaded = true;
+            }
+        }
+    }
+    Ok(NextSubtitle { fetched: f, reloaded })
 }
 
 /// Check an OpenSubtitles key + login, and store the password if it works.
@@ -703,9 +792,7 @@ async fn opensubs_has_password(username: String) -> bool {
 // ---- watchlist / discover / setup -----------------------------------------
 
 fn watchlist_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    use tauri::Manager;
-    let dir = app.path().app_config_dir().ok()?;
-    std::fs::create_dir_all(&dir).ok()?;
+    let dir = crate::settings::config_dir(app).ok()?;
     Some(dir.join("watchlist.json"))
 }
 
@@ -828,9 +915,7 @@ fn save_feedback(app: AppHandle, data: serde_json::Value) -> CmdResult<()> {
 }
 
 fn config_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
-    use tauri::Manager;
-    let dir = app.path().app_config_dir().ok()?;
-    std::fs::create_dir_all(&dir).ok()?;
+    let dir = crate::settings::config_dir(app).ok()?;
     Some(dir.join(name))
 }
 
@@ -862,6 +947,11 @@ fn start_qbittorrent() -> CmdResult<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Portable mode: keep the WebView's data next to the exe too.
+    if let Some(dir) = settings::portable_dir() {
+        // SAFETY: set before any thread or WebView starts.
+        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview")) };
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -891,6 +981,7 @@ pub fn run() {
             tmdb_person,
             tmdb_genres,
             tmdb_browse,
+            tmdb_tonight,
             get_feedback,
             save_feedback,
             start_download,
@@ -904,6 +995,8 @@ pub fn run() {
             set_keep,
             free_space,
             fetch_subtitle,
+            next_subtitle,
+            is_portable,
             opensubs_check,
             opensubs_has_password,
             get_watchlist,
