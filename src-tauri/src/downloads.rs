@@ -49,6 +49,35 @@ pub struct DownloadMeta {
     pub wanted_episodes: Vec<String>,
     /// video path -> OpenSubtitles file ids tried for it, current one last
     pub subtitle_tried: HashMap<String, Vec<i64>>,
+    /// Where playback stopped, per file (name inside the torrent). Removed
+    /// once the file is watched to the end.
+    pub positions: HashMap<String, Position>,
+    /// Added stopped; started once this download's current file is complete
+    /// (next episode fetched while you watch, without slowing the current one).
+    pub queued_after: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Position {
+    /// seconds
+    pub sec: f64,
+    /// length in seconds (0 = unknown)
+    pub len: f64,
+    /// unix time saved
+    pub at: i64,
+}
+
+/// Where to save a playback position. None: don't keep one (just started,
+/// or watched to the end: last 7% or last 2 minutes, i.e. the credits).
+pub fn position_to_keep(sec: f64, len: f64) -> Option<(f64, f64)> {
+    if sec < 60.0 {
+        return None;
+    }
+    if len > 0.0 && (sec >= len * 0.93 || len - sec < 120.0) {
+        return None;
+    }
+    Some((sec, len))
 }
 
 impl DownloadMeta {
@@ -94,6 +123,36 @@ pub fn parse_episode(name: &str) -> Option<(i32, i32)> {
         }
     }
     None
+}
+
+/// A download as seen by the low-disk-space cleanup.
+pub struct CleanupItem {
+    pub hash: String,
+    pub watched_at: Option<i64>,
+    pub keep: bool,
+    /// movie played, or every episode of a finished TV download played
+    pub fully_watched: bool,
+    pub size: i64,
+}
+
+/// Downloads to delete so that `free` gets back to at least `min_free`:
+/// watched, not kept, oldest watched first, only as many as needed.
+pub fn low_space_plan(items: &[CleanupItem], free: i64, min_free: i64) -> Vec<String> {
+    if free >= min_free {
+        return Vec::new();
+    }
+    let mut c: Vec<&CleanupItem> = items.iter().filter(|i| i.watched_at.is_some() && !i.keep && i.fully_watched).collect();
+    c.sort_by_key(|i| i.watched_at);
+    let mut freed = 0;
+    let mut out = Vec::new();
+    for i in c {
+        if free + freed >= min_free {
+            break;
+        }
+        freed += i.size.max(0);
+        out.push(i.hash.clone());
+    }
+    out
 }
 
 pub type MetaStore = HashMap<String, DownloadMeta>;
@@ -154,6 +213,8 @@ pub struct DownloadStatus {
     pub eta: i64,
     pub size: i64,
     pub num_seeds: i64,
+    /// qBittorrent queue position (1 = first; 0 or less = queueing off)
+    pub queue_pos: i64,
     pub paused: bool,
     pub complete: bool,
     /// whole torrent done (for TV packs: every episode)
@@ -328,6 +389,7 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         eta: t.eta,
         size: t.size,
         num_seeds: t.num_seeds,
+        queue_pos: t.priority,
         paused: s.starts_with("paused") || s.starts_with("stopped"),
         complete: main.as_ref().map(|m| m.progress >= 1.0).unwrap_or(t.progress >= 1.0),
         meta,
@@ -346,6 +408,30 @@ mod tests {
 
     fn file(i: i64, name: &str, size: i64, range: [i64; 2], progress: f64) -> TorrentFile {
         TorrentFile { index: Some(i), name: name.into(), size, progress, priority: 1, piece_range: range.to_vec() }
+    }
+
+    #[test]
+    fn low_space_deletes_oldest_watched_first() {
+        let it = |h: &str, w: Option<i64>, keep: bool, size: i64| CleanupItem { hash: h.into(), watched_at: w, keep, fully_watched: true, size };
+        let items = vec![
+            it("new", Some(300), false, 5),
+            it("old", Some(100), false, 5),
+            it("kept", Some(50), true, 50),
+            it("unwatched", None, false, 50),
+            it("mid", Some(200), false, 5),
+        ];
+        assert!(low_space_plan(&items, 20, 10).is_empty());
+        assert_eq!(low_space_plan(&items, 2, 10), vec!["old", "mid"]);
+        assert_eq!(low_space_plan(&items, 0, 1000), vec!["old", "mid", "new"]);
+    }
+
+    #[test]
+    fn keeps_position_only_mid_file() {
+        assert_eq!(position_to_keep(30.0, 6000.0), None);
+        assert_eq!(position_to_keep(600.0, 6000.0), Some((600.0, 6000.0)));
+        assert_eq!(position_to_keep(5700.0, 6000.0), None); // credits
+        assert_eq!(position_to_keep(2500.0, 2600.0), None); // last 2 min of an episode
+        assert_eq!(position_to_keep(900.0, 0.0), Some((900.0, 0.0)));
     }
 
     #[test]
@@ -457,6 +543,7 @@ mod tests {
             tags: "qbit-launcher".into(),
             num_seeds: 3,
             added_on: 0,
+            priority: 0,
         };
         let files = vec![file(0, "M/m.mkv", 900, [0, 8], 0.1), file(1, "M/sample.mkv", 100, [9, 9], 0.0)];
         let s = status(&t, &files, &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0], None);
@@ -488,6 +575,7 @@ mod tests {
             tags: String::new(),
             num_seeds: 0,
             added_on: 0,
+            priority: 0,
         };
         let p = resolve_path(&t, "M/m.mkv", false).unwrap();
         assert!(p.ends_with("m.mkv.!qB"));

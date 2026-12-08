@@ -60,6 +60,22 @@ pub struct TmdbItem {
     pub similar: Vec<MovieHit>,
     /// TV only: seasons (specials, season 0, last)
     pub seasons: Vec<SeasonInfo>,
+    /// TV only: the latest episode that has aired, and the next one scheduled
+    pub last_aired: Option<AiredEpisode>,
+    pub next_air: Option<AiredEpisode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiredEpisode {
+    #[serde(alias = "season_number")]
+    pub season: i32,
+    #[serde(alias = "episode_number")]
+    pub episode: i32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, alias = "air_date")]
+    pub air_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -319,6 +335,8 @@ struct Details {
     first_air_date: Option<String>,
     #[serde(default)]
     episode_run_time: Vec<i64>,
+    last_episode_to_air: Option<AiredEpisode>,
+    next_episode_to_air: Option<AiredEpisode>,
     belongs_to_collection: Option<CollectionRef>,
     // both
     #[serde(default)]
@@ -881,6 +899,8 @@ impl Tmdb {
                 s
             },
             runtime: if is_tv { d.episode_run_time.first().copied() } else { d.runtime },
+            last_aired: d.last_episode_to_air,
+            next_air: d.next_episode_to_air,
             trailer_key,
             imdb_id: d.imdb_id.or(d.external_ids.imdb_id),
             tmdb_url: format!("https://www.themoviedb.org/{kind}/{id}"),

@@ -1,11 +1,15 @@
 import { t, tn } from "./i18n";
 import { formatDuration } from "./ready";
-import { DownloadCard } from "./LibraryView";
-import { useEffect, useMemo, useState } from "react";
+import { DownloadCard, LibCtx } from "./LibraryView";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { LANGUAGE_NAMES } from "./parse";
+import { getShowLangs, setShowLangs, ShowLangs, withShowLangs } from "./showPrefs";
+import { useFollowsCtx } from "./useFollows";
+import { useBlocklistCtx } from "./useBlocklist";
 import { api, Episode, epKey, formatSize, TmdbItem } from "./api";
 import { BLOCKER_LABEL, Hero, RELAX } from "./MovieView";
 import { describe, episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
-import { libraryEpisodes, packWith, tvMeta } from "./tv";
+import { libraryEpisodes, packWith, queueNextEpisode, tvMeta } from "./tv";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
 import { searchReleases } from "./useReleaseSearch";
@@ -32,6 +36,18 @@ export default function ShowView({
   const { items, refresh } = useDownloadsCtx();
   const fb = useFeedbackCtx();
   const [playErr, setPlayErr] = useState<string | null>(null);
+  const [playInfo, setPlayInfo] = useState<string | null>(null);
+  const [langs, setLangs] = useState<ShowLangs>({});
+  const libCtx = useContext(LibCtx);
+  useEffect(() => {
+    setLangs({});
+    getShowLangs(id).then(setLangs);
+  }, [id]);
+  const showPrefs = withShowLangs(prefs, langs);
+  const saveLangs = (l: ShowLangs) => {
+    setLangs(l);
+    setShowLangs(id, l).catch(() => {});
+  };
 
   useEffect(() => {
     api
@@ -64,10 +80,20 @@ export default function ShowView({
   async function play(k: string) {
     const e = lib.get(k)!;
     setPlayErr(null);
+    setPlayInfo(null);
     try {
       await api.playDownload(e.hash, e.fileIndex);
       fb.setEpisodes(ref, [k], true);
       refresh();
+      // fetch the next episode in the background
+      const d = items.find((x) => x.hash === e.hash);
+      if (libCtx.autoNext && d?.meta) {
+        const [se, ep] = k.slice(1).split("E").map(Number);
+        const fileDone = (d.episodes ?? []).find((x) => x.index === e.fileIndex)?.progress === 1;
+        queueNextEpisode(d.meta, se, ep, prefs, items, fileDone ? null : d.hash)
+          .then((m) => m && setPlayInfo(m))
+          .catch(() => {});
+      }
     } catch (err) {
       setPlayErr(String(err));
     }
@@ -88,6 +114,9 @@ export default function ShowView({
   const seasonInfo = show.seasons.find((s) => s.number === season);
   const started = (hash: string) => {
     setPanel(null);
+    // remember the languages used for this show, for every later episode
+    if (!langs.audioLanguage && !langs.subtitleLanguage)
+      saveLangs({ audioLanguage: prefs.audioLanguage, subtitleLanguage: prefs.subtitleLanguage });
     onStarted(hash);
   };
   // Season packs / episodes being fetched before qBittorrent knows the files.
@@ -98,6 +127,7 @@ export default function ShowView({
   return (
     <>
       <Hero movie={show} />
+      <ShowBar show={show} langs={langs} prefs={prefs} onLangs={saveLangs} />
       {active.length > 0 && (
         <section className="best now">
           {active.map((d) => (
@@ -132,9 +162,10 @@ export default function ShowView({
           </div>
         )}
         {panel === "season" && season !== null && (
-          <EpisodeRelease show={show} season={season} episode={null} count={seasonInfo?.episodeCount ?? 0} prefs={prefs} onPrefs={onPrefs} onStarted={started} />
+          <EpisodeRelease show={show} season={season} episode={null} count={seasonInfo?.episodeCount ?? 0} prefs={showPrefs} onPrefs={onPrefs} onStarted={started} />
         )}
         {playErr && <div className="error">{playErr}</div>}
+        {playInfo && <div className="muted small">{playInfo}</div>}
         {episodes === null ? (
           <div className="muted small">{t("Loading episodes…")}</div>
         ) : (
@@ -194,7 +225,7 @@ export default function ShowView({
                     </div>
                   </div>
                   {panel === e.episode && (
-                    <EpisodeRelease show={show} season={e.season} episode={e.episode} count={episodes.length} prefs={prefs} onPrefs={onPrefs} onStarted={started} />
+                    <EpisodeRelease show={show} season={e.season} episode={e.episode} count={episodes.length} prefs={showPrefs} onPrefs={onPrefs} onStarted={started} />
                   )}
                 </div>
               );
@@ -203,6 +234,65 @@ export default function ShowView({
         )}
       </section>
     </>
+  );
+}
+
+const LANGS = Object.entries(LANGUAGE_NAMES);
+
+/** Follow (new episode alerts, optional auto-download) and this show's languages. */
+function ShowBar({ show, langs, prefs, onLangs }: { show: TmdbItem; langs: ShowLangs; prefs: Prefs; onLangs: (l: ShowLangs) => void }) {
+  const follows = useFollowsCtx();
+  const f = follows.shows.find((x) => x.id === show.id);
+  const name = (c: string) => t(LANGUAGE_NAMES[c] ?? c);
+  return (
+    <section className="show-bar">
+      <div className="show-follow">
+        {f ? (
+          <>
+            <button className="secondary sm on" title={t("Stop following: no more alerts for this show")} onClick={() => follows.unfollow(show.id)}>
+              🔔 {t("Following")}
+            </button>
+            <label className="check small">
+              <input type="checkbox" checked={f.autoDownload} onChange={(e) => follows.setAuto(show.id, e.target.checked)} />
+              {t("Download new episodes automatically")}
+            </label>
+          </>
+        ) : (
+          <button className="secondary sm" title={t("Get an alert in the app when a new episode airs")} onClick={() => follows.follow(show)}>
+            🔕 {t("Follow")}
+          </button>
+        )}
+        {show.nextAir && (
+          <span className="muted small">
+            {t("Next: {e}", { e: epKey(show.nextAir.season, show.nextAir.episode) })}
+            {show.nextAir.airDate ? ` · ${show.nextAir.airDate}` : ""}
+          </span>
+        )}
+      </div>
+      <div className="show-langs small">
+        <span className="muted">{t("For this show:")}</span>
+        <label>
+          {t("Audio")}
+          <select value={langs.audioLanguage ?? ""} onChange={(e) => onLangs({ ...langs, audioLanguage: e.target.value || undefined })}>
+            <option value="">{t("Default ({l})", { l: prefs.audioLanguage === "any" ? t("Any language") : name(prefs.audioLanguage) })}</option>
+            <option value="any">{t("Any language")}</option>
+            {LANGS.map(([c, n]) => (
+              <option key={c} value={c}>{t(n)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("Subtitles")}
+          <select value={langs.subtitleLanguage ?? ""} onChange={(e) => onLangs({ ...langs, subtitleLanguage: e.target.value || undefined })}>
+            <option value="">{t("Default ({l})", { l: prefs.subtitleLanguage === "none" ? t("None") : name(prefs.subtitleLanguage) })}</option>
+            <option value="none">{t("None")}</option>
+            {LANGS.map(([c, n]) => (
+              <option key={c} value={c}>{t(n)}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </section>
   );
 }
 
@@ -233,6 +323,7 @@ function EpisodeRelease({
   const [running, setRunning] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  const blockVersion = useBlocklistCtx().version;
 
   useEffect(() => {
     let alive = true;
@@ -256,7 +347,7 @@ function EpisodeRelease({
         prefs,
         count,
       ),
-    [results, prefs, season, episode],
+    [results, prefs, season, episode, blockVersion],
   );
 
   /** whole: the entire season pack; otherwise this episode (only its file, from a pack) */

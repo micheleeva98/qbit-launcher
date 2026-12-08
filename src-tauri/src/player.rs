@@ -61,6 +61,9 @@ pub fn args(kind: Kind, audio: &str, subs: &str, sub_file: Option<&str>) -> Vec<
             // A new VLC process, so the language options apply even if VLC
             // is already open (an existing instance ignores them).
             out.push("--no-one-instance".into());
+            // The launcher resumes where you stopped: VLC's own "continue
+            // playback?" prompt would ask a second time.
+            out.push("--qt-continue=0".into());
         }
         Kind::Mpv => {
             if !a.is_empty() {
@@ -161,6 +164,18 @@ pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Op
 
 /// VLC's current position in seconds, via its web interface.
 pub async fn vlc_time(port: u16, password: &str) -> Option<f64> {
+    vlc_status(port, password).await.map(|s| s.time)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VlcStatus {
+    pub time: f64,
+    pub length: f64,
+    /// "playing", "paused" or "stopped"
+    pub stopped: bool,
+}
+
+pub async fn vlc_status(port: u16, password: &str) -> Option<VlcStatus> {
     let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build().ok()?;
     let v: serde_json::Value = http
         .get(format!("http://127.0.0.1:{port}/requests/status.json"))
@@ -173,7 +188,11 @@ pub async fn vlc_time(port: u16, password: &str) -> Option<f64> {
         .json()
         .await
         .ok()?;
-    v.get("time").and_then(|t| t.as_f64())
+    Some(VlcStatus {
+        time: v.get("time").and_then(|t| t.as_f64())?,
+        length: v.get("length").and_then(|t| t.as_f64()).unwrap_or(0.0),
+        stopped: v.get("state").and_then(|t| t.as_str()) == Some("stopped"),
+    })
 }
 
 #[cfg(test)]
@@ -184,12 +203,12 @@ mod tests {
     fn vlc_args() {
         assert_eq!(
             args(Kind::Vlc, "it", "en", None),
-            vec!["--audio-language=it,ita", "--sub-language=en,eng", "--no-one-instance"]
+            vec!["--audio-language=it,ita", "--sub-language=en,eng", "--no-one-instance", "--qt-continue=0"]
         );
-        assert_eq!(args(Kind::Vlc, "any", "none", None), vec!["--no-one-instance"]);
+        assert_eq!(args(Kind::Vlc, "any", "none", None), vec!["--no-one-instance", "--qt-continue=0"]);
         assert_eq!(
             args(Kind::Vlc, "it", "en", Some("C:/m/Dune.en.srt")),
-            vec!["--audio-language=it,ita", "--sub-file=C:/m/Dune.en.srt", "--no-one-instance"]
+            vec!["--audio-language=it,ita", "--sub-file=C:/m/Dune.en.srt", "--no-one-instance", "--qt-continue=0"]
         );
     }
 

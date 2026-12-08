@@ -21,9 +21,14 @@ import WatchlistView from "./WatchlistView";
 import WatchedView from "./WatchedView";
 import { useTvMode } from "./tvmode";
 import { setUiLang, t } from "./i18n";
+import { BlocklistContext, useBlocklist } from "./useBlocklist";
+import { FollowsContext, useFollows } from "./useFollows";
+import { RescueContext, useRescue } from "./rescue";
+import AlertsButton from "./AlertsPanel";
+import HealthView from "./HealthView";
 import "./App.css";
 
-type View = "home" | "library" | "watchlist" | "watched" | "settings";
+type View = "home" | "library" | "watchlist" | "watched" | "settings" | "health";
 
 export default function App() {
   const [conn, setConn] = useState<Connected | null>(null);
@@ -40,6 +45,10 @@ export default function App() {
   const downloads = useDownloads(!!conn, !!(settings?.osApiKey && settings?.osUsername));
   const watchlist = useWatchlist(!!conn, settings);
   const feedback = useFeedback();
+  const blocklist = useBlocklist();
+  const follows = useFollows(!!conn, settings, downloads.items);
+  const rescue = useRescue(downloads.items, conn ? (settings?.rescueAfterMin ?? 0) : 0, settings?.prefs ?? null, blocklist);
+  const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");
   const toggleTv = () =>
@@ -159,6 +168,9 @@ export default function App() {
 
   return (
     <NavContext.Provider value={nav}>
+    <BlocklistContext.Provider value={blocklist}>
+    <FollowsContext.Provider value={follows}>
+    <RescueContext.Provider value={rescue}>
     <FeedbackContext.Provider value={feedback}>
     <DownloadsContext.Provider value={downloads}>
       <WatchlistContext.Provider value={watchlist}>
@@ -187,6 +199,14 @@ export default function App() {
                 </>,
               )}
               {tab("watched", <><span className="tab-icon">✓</span>{t("Watched")}</>)}
+              <AlertsButton onOpenShow={() => setView("home")} />
+              <button
+                className={`tab ${mini ? "on" : ""}`}
+                title={t("Mini window: download progress, always on top")}
+                onClick={() => api.toggleMini().then(setMini).catch(() => {})}
+              >
+                ⧉
+              </button>
               <button className={`tab ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={toggleTv}>
                 📺
               </button>
@@ -256,15 +276,20 @@ export default function App() {
                 onChangeConnection={disconnect}
                 onRunSetup={() => setWizard(true)}
                 onPreviewLang={setPreviewLang}
+                onHealth={() => setView("health")}
               />
             )}
+            {view === "health" && <HealthView onBack={() => setView("settings")} />}
           </main>
-          {view !== "library" && view !== "settings" && <DownloadDock onOpenLibrary={() => setView("library")} />}
+          {view !== "library" && view !== "settings" && view !== "health" && <DownloadDock onOpenLibrary={() => setView("library")} />}
         </div>
       </LibCtx.Provider>
       </WatchlistContext.Provider>
     </DownloadsContext.Provider>
     </FeedbackContext.Provider>
+    </RescueContext.Provider>
+    </FollowsContext.Provider>
+    </BlocklistContext.Provider>
     </NavContext.Provider>
   );
 }

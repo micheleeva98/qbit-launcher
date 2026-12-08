@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, open, Player, Settings } from "./api";
 import { systemLang, t } from "./i18n";
+import { useBlocklistCtx } from "./useBlocklist";
+
+const BLOCK_REASON: Record<string, string> = {
+  fake: "Fake or wrong movie",
+  quality: "Bad video or audio quality",
+  sync: "Audio out of sync",
+  stalled: "No seeds",
+  other: "Other problem",
+};
 
 const TMDB_LANGS = ["it-IT", "en-US", "en-GB", "fr-FR", "es-ES", "de-DE", "pt-BR", "ja-JP"];
 
@@ -13,6 +22,7 @@ export default function SettingsScreen({
   onChangeConnection,
   onRunSetup,
   onPreviewLang,
+  onHealth,
 }: {
   settings: Settings;
   connectedUrl: string;
@@ -23,7 +33,9 @@ export default function SettingsScreen({
   onRunSetup: () => void;
   /** show the UI in this language until saved/cancelled (null = stop previewing) */
   onPreviewLang: (l: string | null) => void;
+  onHealth: () => void;
 }) {
+  const blocklist = useBlocklistCtx();
   const [s, setS] = useState<Settings>(settings);
   const [tmdbStatus, setTmdbStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -86,6 +98,7 @@ export default function SettingsScreen({
       <div className="settings">
         <div className="settings-top">
           <h1>{t("Settings")}</h1>
+          <button className="ghost sm" onClick={onHealth}>🩺 {t("Health check")}</button>
           <button className="ghost sm" onClick={onBack}>← {t("Back")}</button>
         </div>
 
@@ -188,9 +201,27 @@ export default function SettingsScreen({
               onChange={(e) => set("deleteAfterDays", Math.max(0, Number(e.target.value) || 0))}
             />
           </label>
+          <label>
+            {t("When less than this many GB are free, delete watched downloads early, oldest first (0 = off; “Keep” overrides)")}
+            <input
+              type="number"
+              min={0}
+              value={s.cleanupMinFreeGb}
+              onChange={(e) => set("cleanupMinFreeGb", Math.max(0, Number(e.target.value) || 0))}
+            />
+          </label>
+          <label>
+            {t("Replace a download stuck with no seeds for this many minutes with the next-best release (0 = off)")}
+            <input
+              type="number"
+              min={0}
+              value={s.rescueAfterMin}
+              onChange={(e) => set("rescueAfterMin", Math.max(0, Number(e.target.value) || 0))}
+            />
+          </label>
           <label className="check">
             <input type="checkbox" checked={s.autoNextEpisode} onChange={(e) => set("autoNextEpisode", e.target.checked)} />
-            {t("TV: when you play an episode, start downloading the next one")}
+            {t("TV: when you play an episode, download the next one (after the current one finishes)")}
           </label>
           <label className="check">
             <input type="checkbox" checked={s.autoStartQbt} onChange={(e) => set("autoStartQbt", e.target.checked)} />
@@ -200,6 +231,21 @@ export default function SettingsScreen({
             <button className="ghost sm" onClick={onRunSetup}>{t("Run setup again…")}</button>
           </p>
           {portable && <p className="small muted">{t("Portable mode: settings and data are kept in the “data” folder next to the app.")}</p>}
+        </section>
+
+        <section>
+          <h2>{t("Blocked releases")}</h2>
+          {blocklist.items.length === 0 ? (
+            <p className="small muted">{t("None. Use ⋮ → “Bad release” on a download to block a fake or broken release.")}</p>
+          ) : (
+            [...blocklist.items].sort((a, b) => b.at - a.at).map((b) => (
+              <div key={b.name} className="rating-row small">
+                <span className="release-name" title={b.name}>{b.name}</span>
+                <span className="muted">{b.title} · {t(BLOCK_REASON[b.reason] ?? b.reason)}</span>
+                <button type="button" className="ghost xs" onClick={() => blocklist.unblock(b.name)}>{t("Unblock")}</button>
+              </div>
+            ))
+          )}
         </section>
 
         <section>

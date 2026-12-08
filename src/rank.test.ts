@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SearchResult } from "./api";
-import { DEFAULT_ADVANCED, episodeQueries, matchesMovie, normTitle, Prefs, rankEpisodeReleases, rankReleases } from "./rank";
+import { DEFAULT_ADVANCED, episodeQueries, matchesMovie, normTitle, Prefs, rankEpisodeReleases, rankReleases, setBlocked } from "./rank";
 import { parseRelease } from "./parse";
 
 const dune = { title: "Dune - Parte due", originalTitle: "Dune: Part Two", altTitles: ["Dune: Parte Due", "Dune 2"], year: 2024, runtime: 167 };
@@ -196,5 +196,20 @@ describe("fastest mode", () => {
     ];
     const movie = { title: "Dune: Part Two", originalTitle: "Dune: Part Two", altTitles: [], year: 2024, runtime: 166 };
     expect(rankReleases(R as never, movie, { ...prefs, sizeMode: "fastest" }).ranked[0].fileName).toMatch(/FAST$/);
+  });
+});
+
+describe("blocklist", () => {
+  it("never picks a blocked release, whatever its spelling", () => {
+    const before = rankReleases(RESULTS, dune, prefs).ranked[0].fileName;
+    setBlocked([before.replace(/\./g, " ").toUpperCase()]);
+    try {
+      const out = rankReleases(RESULTS, dune, prefs);
+      expect(out.ranked.some((x) => x.fileName === before)).toBe(false);
+      expect(out.ranked[0]).toBeDefined();
+    } finally {
+      setBlocked([]);
+    }
+    expect(rankReleases(RESULTS, dune, prefs).ranked[0].fileName).toBe(before);
   });
 });

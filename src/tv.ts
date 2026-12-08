@@ -4,6 +4,7 @@ import { t } from "./i18n";
 import { api, DownloadMeta, epKey, SearchResult, TmdbItem } from "./api";
 import { episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
 import { searchReleases } from "./useReleaseSearch";
+import { getShowLangs, withShowLangs } from "./showPrefs";
 import type { DownloadView } from "./useDownloads";
 
 export interface EpisodeInLibrary {
@@ -84,41 +85,73 @@ export async function nextEpisode(show: TmdbItem, season: number, episode: numbe
   return first && aired(first.airDate) ? { season: season + 1, episode: 1, count: nextSeason.length } : null;
 }
 
-/**
- * After an episode is played: find the next one and start it (from a season
- * pack already in the library, else the best release; from a pack only that
- * episode is downloaded). Returns a short
- * message for the UI, or null when nothing was needed.
- */
-export async function queueNextEpisode(meta: DownloadMeta, season: number, episode: number, prefs: Prefs, items: DownloadView[]): Promise<string | null> {
-  if (meta.media !== "tv" || !meta.tmdbId) return null;
-  const show = await api.tmdbTv(meta.tmdbId);
-  const next = await nextEpisode(show, season, episode);
-  if (!next) return null;
-  const key = epKey(next.season, next.episode);
-  const queued = items.some(
+/** The episode is already in the library or being downloaded. */
+export function haveEpisode(items: DownloadView[], showId: number, season: number, episode: number): boolean {
+  const key = epKey(season, episode);
+  return items.some(
     (d) =>
       d.meta?.media === "tv" &&
-      d.meta.tmdbId === show.id &&
-      ((d.meta.season === next.season && d.meta.episode === next.episode) || d.episodes?.some((e) => epKey(e.season, e.episode) === key)),
+      d.meta.tmdbId === showId &&
+      ((d.meta.season === season && d.meta.episode === episode) || d.episodes?.some((e) => epKey(e.season, e.episode) === key)),
   );
-  if (queued) return null;
+}
+
+/**
+ * Start one episode: from a season pack already in the library, else the
+ * best release (from a pack only that episode is downloaded). `after`: add it
+ * stopped, to start once that download's current file is done. Returns a
+ * short message for the UI.
+ */
+export async function downloadEpisode(
+  show: TmdbItem,
+  season: number,
+  episode: number,
+  prefs: Prefs,
+  items: DownloadView[],
+  after?: string | null,
+): Promise<string> {
+  const key = epKey(season, episode);
+  const langs = withShowLangs(prefs, await getShowLangs(show.id));
   const pack = packWith(items, show.id, key);
   if (pack) {
     await api.wantEpisode(pack.hash, key);
-    return t("Next episode {e} is downloading.", { e: key });
+    return t("{e} is downloading.", { e: key });
   }
-  const results: SearchResult[] = await searchReleases(episodeQueries(show, next.season, next.episode), undefined, 60_000).done;
+  const count = show.seasons.find((s) => s.number === season)?.episodeCount ?? (await api.tmdbSeason(show.id, season)).length;
+  const results: SearchResult[] = await searchReleases(episodeQueries(show, season, episode), undefined, 60_000).done;
   const out = rankEpisodeReleases(
     results,
     { title: show.title, originalTitle: show.originalTitle, altTitles: show.altTitles, year: show.year, runtime: show.runtime },
-    next.season,
-    next.episode,
-    prefs,
-    next.count,
+    season,
+    episode,
+    langs,
+    count,
   );
   const best = out.best[0];
-  if (!best) return t("Next episode {e}: no release found yet.", { e: key });
-  await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, next.season, next.episode, prefs, best.pack));
-  return t("Next episode {e} is downloading.", { e: key });
+  if (!best) return t("{e}: no release found yet.", { e: key });
+  await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, season, episode, langs, best.pack), after);
+  return after ? t("{e} will download right after the current episode.", { e: key }) : t("{e} is downloading.", { e: key });
+}
+
+/**
+ * After an episode is played: find the next one and start it. If the
+ * current download isn't finished, the next one waits for it, so it doesn't
+ * slow down what you're watching. Returns a short message, or null when
+ * nothing was needed.
+ */
+export async function queueNextEpisode(
+  meta: DownloadMeta,
+  season: number,
+  episode: number,
+  prefs: Prefs,
+  items: DownloadView[],
+  after?: string | null,
+): Promise<string | null> {
+  if (meta.media !== "tv" || !meta.tmdbId) return null;
+  const show = await api.tmdbTv(meta.tmdbId);
+  const next = await nextEpisode(show, season, episode);
+  if (!next || haveEpisode(items, show.id, next.season, next.episode)) return null;
+  // a pack already downloads in order: no need to wait
+  const fromPack = !!packWith(items, show.id, epKey(next.season, next.episode));
+  return t("Next episode: {m}", { m: await downloadEpisode(show, next.season, next.episode, prefs, items, fromPack ? null : after) });
 }

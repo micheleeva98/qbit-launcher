@@ -47,7 +47,8 @@ async function notify(title: string, body: string) {
 }
 
 /** Polls the launcher's downloads, smooths speeds, estimates readiness, notifies once when ready. */
-export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): DownloadsCtx {
+/** `quiet`: no notifications, subtitles or info lookups (the mini window). */
+export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, quiet = false): DownloadsCtx {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
@@ -144,7 +145,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       for (const v of views) {
         if (!v.ready?.ready) continue;
         // Don't notify for things that were already ready when the app opened.
-        if (!first.current && !notified.current.has(v.hash)) {
+        if (!quiet && !first.current && !notified.current.has(v.hash)) {
           const title = v.meta?.title ?? v.name;
           notify(t("{x} is ready to play", { x: title }), v.complete ? t("Download complete.") : t("Enough is buffered to start watching (estimate)."));
         }
@@ -162,6 +163,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         }
       }
       for (const v of views) {
+        if (quiet) break;
         if ((!v.meta?.posterUrl || !v.meta?.runtime) && !filling.current.has(v.hash)) fillInfo(v);
       }
       setItems(views);

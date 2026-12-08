@@ -8,6 +8,7 @@ import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
+import ContinueRow from "./ContinueRow";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -169,6 +170,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         ))}
       </div>
       {error && <div className="error">{error}</div>}
+      <ContinueRow />
       <Tonight />
 
       {shows.length > 0 && (

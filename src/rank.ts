@@ -237,6 +237,17 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
   return { score: s, reasons, mbps };
 }
 
+// ---- blocklist ----------------------------------------------------------------
+
+let blocked = new Set<string>();
+/** Release names compared without case, dots, dashes or spaces. */
+export const releaseKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/** Releases marked bad (fake, broken, out of sync): never picked or listed. */
+export function setBlocked(names: string[]) {
+  blocked = new Set(names.map(releaseKey));
+}
+export const isBlocked = (name: string) => blocked.has(releaseKey(name));
+
 export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Prefs): RankOutput {
   const titles = titleSet(movie);
   const seen = new Set<string>();
@@ -246,6 +257,10 @@ export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Pr
     const dedupe = `${r.fileName}|${r.fileSize}`;
     if (seen.has(dedupe)) continue;
     seen.add(dedupe);
+    if (isBlocked(r.fileName)) {
+      otherCount++;
+      continue;
+    }
     const p = parseRelease(r.fileName);
     if (!matchesMovie(p, movie, titles) || p.source === "CAM" || r.nbSeeders === 0) {
       otherCount++;
@@ -328,6 +343,7 @@ export function rankEpisodeReleases(
     const key = `${r.fileName}|${r.fileSize}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (isBlocked(r.fileName)) continue;
     const p = parseRelease(r.fileName);
     if (p.season !== season || p.source === "CAM" || r.nbSeeders === 0) continue;
     const n = normTitle(p.title);
