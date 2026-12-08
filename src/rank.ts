@@ -33,7 +33,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_ADVANCED = {
-  dynamicRange: "any",
+  dynamicRange: "prefer-sdr",
   codec: "any",
   source: "any",
   audioFormat: "any",
@@ -132,7 +132,7 @@ const isDvOnly = (p: Parsed) => p.hdr.includes("DV") && !p.hdr.some((h) => h !==
 
 export function passesAdvanced(k: AdvancedKey, r: SearchResult, p: Parsed, prefs: Prefs): boolean {
   const v = prefs[k] ?? DEFAULT_ADVANCED[k];
-  if (v === "any" || v === 0) return true;
+  if (v === "any" || v === 0 || v === "prefer-sdr") return true;
   switch (k) {
     case "dynamicRange":
       if (v === "sdr") return p.hdr.length === 0;
@@ -221,6 +221,11 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
     }
   }
   if (!p.year) s -= 5; // weaker title match
+  // "Prefer SDR": names without an HDR/DV tag are SDR in practice; they look right on any screen.
+  if (prefs.dynamicRange === "prefer-sdr") {
+    if (p.hdr.length === 0) s += 8;
+    else s -= 8;
+  }
   // Dolby Vision without an HDR10 layer (profile 5) often shows purple/green
   // colours in VLC and on non-DV screens: avoid unless asked for.
   if (isDvOnly(p) && prefs.dynamicRange !== "dv") {

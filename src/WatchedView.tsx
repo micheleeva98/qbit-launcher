@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { useNav } from "./nav";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
+import StatsView from "./StatsView";
+import { t } from "./i18n";
 
 type Source = "all" | "app" | "elsewhere";
 type RatingFilter = "any" | "liked" | "disliked" | "unrated";
@@ -19,8 +21,22 @@ interface Row {
   episodes?: number;
 }
 
-/** Every movie you watched: played from the library, or marked "Seen". */
+/** Watched list, and Stats. */
 export default function WatchedView() {
+  const [mode, setMode] = useState<"list" | "stats">("list");
+  return (
+    <>
+      <div className="seg">
+        <button className={mode === "list" ? "on" : ""} onClick={() => setMode("list")}>{t("Watched")}</button>
+        <button className={mode === "stats" ? "on" : ""} onClick={() => setMode("stats")}>📊 {t("Stats")}</button>
+      </div>
+      {mode === "list" ? <WatchedList /> : <StatsView />}
+    </>
+  );
+}
+
+/** Every movie you watched: played from the library, or marked "Seen". */
+function WatchedList() {
   const nav = useNav();
   const fb = useFeedbackCtx();
   const { items } = useDownloadsCtx();

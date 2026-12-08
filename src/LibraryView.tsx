@@ -8,11 +8,12 @@ import { formatDuration } from "./ready";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
 import { Rated, useFeedbackCtx } from "./useFeedback";
 import { useNav } from "./nav";
+import { t } from "./i18n";
 
 type Filter = "all" | "downloading" | "ready" | "watched";
 type Sort = "added" | "title" | "year" | "size";
 
-const LibCtx = createContext<{ autoNext: boolean; prefs: Prefs | null }>({ autoNext: false, prefs: null });
+export const LibCtx = createContext<{ autoNext: boolean; prefs: Prefs | null }>({ autoNext: false, prefs: null });
 
 /** "Show · S01E03" / "Show · Season 1" for TV, the title for movies. */
 export function displayTitle(d: DownloadView) {
@@ -153,7 +154,7 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
   );
 }
 
-function usePlay(d: DownloadView) {
+export function usePlay(d: DownloadView) {
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const wantsLang = (d.meta?.audioLanguage ?? "any") !== "any" || (d.meta?.subtitleLanguage ?? "none") !== "none";
@@ -185,27 +186,46 @@ function usePlay(d: DownloadView) {
 }
 
 function SubLine({ d }: { d: DownloadView }) {
-  const { retrySubtitle } = useDownloadsCtx();
+  const { retrySubtitle, nextSubtitle } = useDownloadsCtx();
   const lang = d.meta?.subtitleLanguage;
   if (!lang || lang === "none" || !d.sub) return null;
-  if (d.sub.state === "fetching") return <div className="muted small">Getting subtitles…</div>;
-  if (d.sub.state === "ok") return <div className="muted small">✓ {d.sub.info}</div>;
+  if (d.sub.state === "fetching") return <div className="muted small">{t("Getting subtitles…")}</div>;
+  if (d.sub.state === "ok")
+    return (
+      <div className="muted small sub-line">
+        ✓ {d.sub.info}{" "}
+        <button className="ghost xs" title={t("Subtitles out of sync? Download the next-best match and reload VLC at the same point")} onClick={() => nextSubtitle(d.hash)}>
+          <span className="ic">↻</span>
+          {t("Out of sync? Next subtitle")}
+        </button>
+      </div>
+    );
   return (
     <div className="small error">
-      Subtitles: {d.sub.error} <button className="link small" onClick={() => retrySubtitle(d.hash)}>retry</button>
+      {t("Subtitles:")} {d.sub.error}{" "}
+      <button className="ghost xs" onClick={() => retrySubtitle(d.hash)}>{t("Retry")}</button>
     </div>
   );
 }
 
-function RemoveLinks({ d, run }: { d: DownloadView; run: (f: () => Promise<unknown>) => () => void }) {
+function RemoveLinks({ d, run, size = "sm" }: { d: DownloadView; run: (f: () => Promise<unknown>) => () => void; size?: "sm" | "xs" }) {
   const [confirm, setConfirm] = useState(false);
   return !confirm ? (
-    <button className="link danger small" onClick={() => setConfirm(true)}>Remove…</button>
+    <button className={`ghost danger ${size}`} title={t("Remove from the library")} onClick={() => setConfirm(true)}>
+      <span className="ic">🗑</span>
+      {size === "sm" && t("Remove")}
+    </button>
   ) : (
     <span className="confirm small">
-      <button className="link" onClick={run(() => api.removeDownload(d.hash, false))}>Keep file</button>
-      <button className="link danger" onClick={run(() => api.removeDownload(d.hash, true))}>Delete file</button>
-      <button className="link" onClick={() => setConfirm(false)}>Cancel</button>
+      <span className="confirm-q">{t("Remove?")}</span>
+      <button className={`ghost ${size}`} title={t("Remove from the library, keep the video file")} onClick={run(() => api.removeDownload(d.hash, false))}>
+        {t("Keep file")}
+      </button>
+      <button className={`danger-solid ${size}`} onClick={run(() => api.removeDownload(d.hash, true))}>
+        <span className="ic">🗑</span>
+        {t("Delete file")}
+      </button>
+      <button className={`ghost ${size}`} onClick={() => setConfirm(false)}>{t("Cancel")}</button>
     </span>
   );
 }
@@ -239,20 +259,25 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
       <div className="tile-actions">
-        <button className="link small" disabled={!d.mainFile?.path} onClick={run(() => api.showInFolder(d.hash))}>Folder</button>
+        <button className="ghost xs" title={t("Show in folder")} disabled={!d.mainFile?.path} onClick={run(() => api.showInFolder(d.hash))}>
+          <span className="ic">📂</span>
+        </button>
         {d.meta?.media === "tv" && d.meta.tmdbId && (
-          <button className="link small" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>Episodes</button>
+          <button className="ghost xs" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
         )}
         {w && deleteAfterDays > 0 && (
-          <button className="link small" onClick={run(() => api.setKeep(d.hash, !d.meta?.keep))}>{d.meta?.keep ? "Unkeep" : "Keep"}</button>
+          <button className={`ghost xs ${d.meta?.keep ? "on" : ""}`} title={t("Keep: never delete automatically")} onClick={run(() => api.setKeep(d.hash, !d.meta?.keep))}>
+            <span className="ic">📌</span>
+            {d.meta?.keep ? t("Unkeep") : t("Keep")}
+          </button>
         )}
-        <RemoveLinks d={d} run={run} />
+        <RemoveLinks d={d} run={run} size="xs" />
       </div>
     </div>
   );
 }
 
-function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean }) {
+export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highlight: boolean; compact?: boolean }) {
   const { err, info, play, run } = usePlay(d);
   const nav = useNav();
   const m = d.mainFile;
@@ -274,7 +299,7 @@ function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean })
   const neededPct = m && d.ready && m.size > 0 ? Math.min(100, (d.ready.neededBytes / m.size) * 100) : 0;
 
   return (
-    <div className={`dl ${highlight ? "hl" : ""} ${ready ? "is-ready" : ""}`}>
+    <div className={`dl ${highlight ? "hl" : ""} ${ready ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`}>
       {d.meta?.posterUrl ? <img className="dl-poster" src={d.meta.posterUrl} alt="" /> : <div className="dl-poster noposter">🎬</div>}
       <div className="dl-body">
         <div className="dl-title">
@@ -296,19 +321,24 @@ function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean })
         {err && <div className="error small">{err}</div>}
         {info && <div className="muted small">{info}</div>}
         <div className="dl-actions">
-          <button className={ready ? "big" : "secondary"} disabled={!m} onClick={play}>
-            {ready ? "▶ Play" : "Play anyway"}
-          </button>
+          {ready || d.complete ? (
+            <button className="play-cta small-cta" disabled={!m} onClick={play}>▶ Play</button>
+          ) : (
+            <button className="secondary" disabled={!m} onClick={play}>Play anyway</button>
+          )}
           {d.meta?.runtime ? <span className="muted small">ends ~{endsAt(d.meta.runtime)}</span> : null}
           {!d.complete &&
             (d.paused ? (
-              <button className="secondary" onClick={run(() => api.resumeDownload(d.hash))}>Resume</button>
+              <button className="ghost sm" onClick={run(() => api.resumeDownload(d.hash))}><span className="ic">⏵</span>{t("Resume")}</button>
             ) : (
-              <button className="secondary" onClick={run(() => api.pauseDownload(d.hash))}>Pause</button>
+              <button className="ghost sm" onClick={run(() => api.pauseDownload(d.hash))}><span className="ic">⏸</span>{t("Pause")}</button>
             ))}
-          <button className="link" disabled={!m?.path} onClick={run(() => api.showInFolder(d.hash))}>Show in folder</button>
-          {d.meta?.media === "tv" && d.meta.tmdbId && (
-            <button className="link" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>Episodes</button>
+          <button className="ghost sm" disabled={!m?.path} onClick={run(() => api.showInFolder(d.hash))}>
+            <span className="ic">📂</span>
+            {t("Show in folder")}
+          </button>
+          {!compact && d.meta?.media === "tv" && d.meta.tmdbId && (
+            <button className="ghost sm" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
           )}
           <RemoveLinks d={d} run={run} />
         </div>

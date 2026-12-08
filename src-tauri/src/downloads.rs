@@ -6,7 +6,7 @@ use crate::qbit::{TorrentFile, TorrentInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 pub const TAG: &str = "qbit-launcher";
 
@@ -43,6 +43,8 @@ pub struct DownloadMeta {
     pub episode: Option<i32>,
     /// episodes played, as "S01E03"
     pub watched_episodes: Vec<String>,
+    /// video path -> OpenSubtitles file ids tried for it, current one last
+    pub subtitle_tried: HashMap<String, Vec<i64>>,
 }
 
 impl DownloadMeta {
@@ -93,8 +95,7 @@ pub fn parse_episode(name: &str) -> Option<(i32, i32)> {
 pub type MetaStore = HashMap<String, DownloadMeta>;
 
 fn store_path(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app.path().app_config_dir().ok()?;
-    std::fs::create_dir_all(&dir).ok()?;
+    let dir = crate::settings::config_dir(app).ok()?;
     Some(dir.join("downloads.json"))
 }
 

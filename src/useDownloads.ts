@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
@@ -19,6 +20,8 @@ export interface DownloadsCtx {
   freeSpace: number | null;
   refresh: () => void;
   retrySubtitle: (hash: string) => void;
+  /** subtitle out of sync: get the next-best one (and reload VLC) */
+  nextSubtitle: (hash: string) => void;
 }
 
 export const DownloadsContext = createContext<DownloadsCtx>({
@@ -27,6 +30,7 @@ export const DownloadsContext = createContext<DownloadsCtx>({
   freeSpace: null,
   refresh: () => {},
   retrySubtitle: () => {},
+  nextSubtitle: () => {},
 });
 export const useDownloadsCtx = () => useContext(DownloadsContext);
 
@@ -55,14 +59,16 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   const lastSpace = useRef(0);
 
   // keyed by hash (movies) or hash#fileIndex (TV episodes)
-  async function getSubtitle(hash: string, file?: number) {
+  async function getSubtitle(hash: string, file?: number, next = false) {
     const key = file === undefined ? hash : `${hash}#${file}`;
     setSubs((x) => ({ ...x, [key]: { state: "fetching" } }));
     try {
-      const f = await api.fetchSubtitle(hash, file);
-      const info = `Subtitles from OpenSubtitles${f.hashMatch ? " (exact match for this file)" : `, made for “${f.release}”`}${
-        f.remaining != null ? ` · ${f.remaining} downloads left today` : ""
-      }`;
+      const f = next ? await api.nextSubtitle(hash, file) : await api.fetchSubtitle(hash, file);
+      let info =
+        (f.hashMatch ? t("Subtitles from OpenSubtitles (exact match for this file)") : t("Subtitles from OpenSubtitles, made for “{r}”", { r: f.release })) +
+        (f.total > 1 ? ` · ${t("{i} of {n}", { i: f.rank, n: f.total })}` : "") +
+        (f.remaining != null ? ` · ${t("{n} downloads left today", { n: f.remaining })}` : "");
+      if (next && "reloaded" in f) info += ` · ${f.reloaded ? t("VLC reloaded at the same point") : t("Press Play again to use it")}`;
       setSubs((x) => ({ ...x, [key]: { state: "ok", info } }));
     } catch (e) {
       setSubs((x) => ({ ...x, [key]: { state: "error", error: String(e) } }));
@@ -172,11 +178,19 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   const withSubs = items.map((v) => {
     const st = subs[v.meta?.media === "tv" && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash];
     if (st) return { ...v, sub: st };
-    if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: "Subtitles downloaded" } as SubState };
+    if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: t("Subtitles downloaded") } as SubState };
     return v;
   });
-  return { items: withSubs, error, freeSpace, refresh: () => poll(), retrySubtitle: (h) => {
-      const v = items.find((x) => x.hash === h);
-      getSubtitle(h, v?.meta?.media === "tv" ? v.mainFile?.index : undefined);
-    } };
+  const subFor = (h: string, next: boolean) => {
+    const v = items.find((x) => x.hash === h);
+    getSubtitle(h, v?.meta?.media === "tv" ? v.mainFile?.index : undefined, next);
+  };
+  return {
+    items: withSubs,
+    error,
+    freeSpace,
+    refresh: () => poll(),
+    retrySubtitle: (h) => subFor(h, false),
+    nextSubtitle: (h) => subFor(h, true),
+  };
 }

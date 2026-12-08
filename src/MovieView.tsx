@@ -5,6 +5,7 @@ import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, 
 import { advancedLabel } from "./PrefsBar";
 import { useReleaseSearch } from "./useReleaseSearch";
 import { useDownloadsCtx } from "./useDownloads";
+import { DownloadCard } from "./LibraryView";
 import { useWatchlistCtx } from "./useWatchlist";
 import TrailerModal from "./TrailerModal";
 import ShowView from "./ShowView";
@@ -229,8 +230,18 @@ function BestRelease({
   onPrefs: (p: Prefs) => void;
   onStarted: (hash: string) => void;
 }) {
-  const search = useReleaseSearch(movie);
-  const { freeSpace } = useDownloadsCtx();
+  const { freeSpace, items } = useDownloadsCtx();
+  // Already downloading/downloaded this movie: show it here with Play, and only search on request.
+  const have = items.filter((d) => d.meta?.tmdbId === movie.id && d.meta?.media !== "tv");
+  const [justStarted, setJustStarted] = useState<string | null>(null);
+  const [another, setAnother] = useState(false);
+  const pending = justStarted && !items.some((d) => d.hash === justStarted);
+  const searching = (!have.length && !pending) || another;
+  const search = useReleaseSearch(searching ? movie : null);
+  useEffect(() => {
+    setAnother(false);
+    setJustStarted(null);
+  }, [movie.id]);
   const [showAll, setShowAll] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -262,6 +273,9 @@ function BestRelease({
         subtitleLanguage: prefs.subtitleLanguage,
         certification: movie.certification,
       });
+      setJustStarted(hash);
+      setAnother(false);
+      setShowAll(false);
       onStarted(hash);
     } catch (e) {
       setStartError(String(e));
@@ -275,10 +289,31 @@ function BestRelease({
     ? `Searching your plugins… ${unique} results so far`
     : `${unique} results, ${out.matchedCount} are this movie`;
 
+  const nowPlaying = (have.length || pending) && (
+    <section className="best now">
+      <div className="best-head">
+        <h2>{have.some((d) => !d.complete) || pending ? "Downloading" : "In your library"}</h2>
+        <span className="muted small">Play starts VLC as soon as enough is downloaded.</span>
+      </div>
+      {pending && !have.length && <div className="muted">Starting the download…</div>}
+      {have.map((d) => (
+        <DownloadCard key={d.hash} d={d} highlight={false} compact />
+      ))}
+      {!another && (
+        <button className="link small" onClick={() => setAnother(true)}>
+          Download a different release…
+        </button>
+      )}
+    </section>
+  );
+  if (!searching) return <>{nowPlaying}</>;
+
   return (
+    <>
+    {nowPlaying}
     <section className="best">
       <div className="best-head">
-        <h2>Best release for you</h2>
+        <h2>{have.length ? "Other releases" : "Best release for you"}</h2>
         <span className="muted small">{status}</span>
       </div>
 
@@ -364,6 +399,7 @@ function BestRelease({
         </table>
       )}
     </section>
+    </>
   );
 }
 

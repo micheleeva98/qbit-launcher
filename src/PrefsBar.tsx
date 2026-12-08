@@ -6,7 +6,7 @@ export const ADVANCED: { key: Exclude<AdvancedKey, "minSeeds">; label: string; o
   {
     key: "dynamicRange",
     label: "HDR",
-    options: [["any", "Any"], ["sdr", "SDR only"], ["hdr", "HDR10 / HDR10+"], ["dv", "Dolby Vision"]],
+    options: [["prefer-sdr", "Prefer SDR"], ["any", "Any"], ["sdr", "SDR only"], ["hdr", "HDR10 / HDR10+"], ["dv", "Dolby Vision"]],
   },
   { key: "codec", label: "Codec", options: [["any", "Any"], ["AVC", "H.264"], ["HEVC", "H.265 / HEVC"], ["AV1", "AV1"]] },
   {

@@ -116,8 +116,64 @@ pub fn detect() -> Option<Player> {
     None
 }
 
-pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Option<&str>) -> std::io::Result<()> {
-    std::process::Command::new(&player.path).args(args(player.kind, audio, subs, sub_file)).arg(file).spawn().map(|_| ())
+/// A player we started. For VLC, a password-protected web interface on
+/// 127.0.0.1 lets the launcher read the playback position (to reload with
+/// another subtitle at the same point).
+pub struct Launched {
+    pub child: std::process::Child,
+    pub control: Option<(u16, String)>,
+}
+
+fn free_port() -> Option<u16> {
+    std::net::TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok().map(|a| a.port())
+}
+
+fn token() -> String {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:x}{:x}", n, std::process::id() as u128 * 2654435761)
+}
+
+/// Start the player. `start_sec`: resume position.
+pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Option<&str>, start_sec: Option<f64>) -> std::io::Result<Launched> {
+    let mut cmd = std::process::Command::new(&player.path);
+    cmd.args(args(player.kind, audio, subs, sub_file));
+    let mut control = None;
+    match player.kind {
+        Kind::Vlc => {
+            if let Some(port) = free_port() {
+                let pw = token();
+                cmd.args(["--extraintf=http", "--http-host=127.0.0.1", &format!("--http-port={port}"), &format!("--http-password={pw}")]);
+                control = Some((port, pw));
+            }
+            if let Some(t) = start_sec {
+                cmd.arg(format!("--start-time={t:.0}"));
+            }
+        }
+        Kind::Mpv => {
+            if let Some(t) = start_sec {
+                cmd.arg(format!("--start={t:.0}"));
+            }
+        }
+    }
+    let child = cmd.arg(file).spawn()?;
+    Ok(Launched { child, control })
+}
+
+/// VLC's current position in seconds, via its web interface.
+pub async fn vlc_time(port: u16, password: &str) -> Option<f64> {
+    let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build().ok()?;
+    let v: serde_json::Value = http
+        .get(format!("http://127.0.0.1:{port}/requests/status.json"))
+        .basic_auth("", Some(password))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    v.get("time").and_then(|t| t.as_f64())
 }
 
 #[cfg(test)]

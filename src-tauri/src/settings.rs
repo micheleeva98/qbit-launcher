@@ -37,6 +37,11 @@ pub struct Settings {
     pub setup_done: bool,
     /// TV: when an episode is played, find and start the next one
     pub auto_next_episode: bool,
+    /// App language: "en", "it" or "" (= system language)
+    pub ui_language: String,
+    /// Bumped when defaults change, to move existing installs to the new ones once.
+    #[serde(default)]
+    pub defaults_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,7 +53,7 @@ pub struct Prefs {
     pub subtitle_language: String,
     /// "2160p" | "1080p" | "720p" | "any" (= highest allowed)
     pub resolution: String,
-    /// "small" | "balanced" | "best"
+    /// "small" | "balanced" | "best" | "fastest"
     pub size_mode: String,
     /// GB, 0 = no limit
     pub max_size_gb: f64,
@@ -67,9 +72,9 @@ impl Default for Prefs {
             audio_language: "any".into(),
             subtitle_language: "none".into(),
             resolution: "1080p".into(),
-            size_mode: "balanced".into(),
+            size_mode: "fastest".into(),
             max_size_gb: 0.0,
-            dynamic_range: "any".into(),
+            dynamic_range: "prefer-sdr".into(),
             codec: "any".into(),
             source: "any".into(),
             audio_format: "any".into(),
@@ -97,22 +102,63 @@ impl Default for Settings {
             auto_start_qbt: true,
             setup_done: false,
             auto_next_episode: true,
+            ui_language: String::new(),
+            defaults_version: DEFAULTS_VERSION,
         }
     }
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join("settings.json"))
+    Ok(config_dir(app)?.join("settings.json"))
 }
 
+/// Portable mode: a file named `portable` (or `portable.txt`) next to the .exe, or
+/// the `--portable` flag. Data then lives in a `data` folder next to the .exe.
+pub fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    let flag = std::env::args().any(|a| a == "--portable");
+    if flag || dir.join("portable").exists() || dir.join("portable.txt").exists() {
+        Some(dir.join("data"))
+    } else {
+        None
+    }
+}
+
+/// Where settings, metadata and feedback are stored.
+pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = match portable_dir() {
+        Some(d) => d,
+        None => app.path().app_config_dir().map_err(|e| e.to_string())?,
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// 1: size "fastest" and "prefer SDR" became the defaults (v0.6.1).
+const DEFAULTS_VERSION: u32 = 1;
+
 pub fn load(app: &AppHandle) -> Settings {
-    path(app)
+    let s: Settings = path(app)
         .ok()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    migrate(s)
+}
+
+/// Existing installs still on the old defaults move to the new ones, once.
+fn migrate(mut s: Settings) -> Settings {
+    if s.defaults_version < 1 {
+        if s.prefs.size_mode == "balanced" {
+            s.prefs.size_mode = "fastest".into();
+        }
+        if s.prefs.dynamic_range == "any" {
+            s.prefs.dynamic_range = "prefer-sdr".into();
+        }
+    }
+    s.defaults_version = DEFAULTS_VERSION;
+    s
 }
 
 pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
@@ -153,5 +199,28 @@ pub fn os_password(username: &str) -> Option<String> {
 pub fn store_os_password(username: &str, pw: &str) {
     if let Some(e) = os_entry(username) {
         let _ = e.set_password(pw);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_defaults_move_once_custom_values_stay() {
+        let old: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"balanced","dynamicRange":"any"}}"#).unwrap();
+        assert_eq!(old.defaults_version, 0);
+        let m = migrate(old);
+        assert_eq!(m.prefs.size_mode, "fastest");
+        assert_eq!(m.prefs.dynamic_range, "prefer-sdr");
+        let custom: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"best","dynamicRange":"hdr"}}"#).unwrap();
+        let m = migrate(custom);
+        assert_eq!(m.prefs.size_mode, "best");
+        assert_eq!(m.prefs.dynamic_range, "hdr");
+        // after migration, a user going back to "balanced" keeps it
+        let mut again = m.clone();
+        again.prefs.size_mode = "balanced".into();
+        assert_eq!(migrate(again).prefs.size_mode, "balanced");
+        assert_eq!(Settings::default().defaults_version, DEFAULTS_VERSION);
     }
 }

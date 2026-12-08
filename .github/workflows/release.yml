@@ -49,6 +49,11 @@ jobs:
           # No spaces in asset names (GitHub would rename them and break the update URL).
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/qBit-Launcher_${ver}_x64-setup.exe"
           cp src-tauri/target/release/bundle/msi/*.msi "out/qBit-Launcher_${ver}_x64.msi"
+          # Portable: the exe + a "portable" marker; data is kept in a "data" folder next to it.
+          mkdir -p "portable/qBit Launcher"
+          cp src-tauri/target/release/qbit-launcher.exe "portable/qBit Launcher/qBit Launcher.exe"
+          printf 'This file turns on portable mode: settings and data are stored in the "data" folder next to the app.\r\n' > "portable/qBit Launcher/portable"
+          (cd portable && 7z a -tzip "../out/qBit-Launcher_${ver}_x64-portable.zip" "qBit Launcher" >/dev/null)
           sig=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe.sig 2>/dev/null || true)
           if [ -n "$sig" ]; then
             url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/qBit-Launcher_${ver}_x64-setup.exe"
