@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateReady, formatDuration, smooth } from "./ready";
+import { estimateReady, formatDuration, smooth, windowMean } from "./ready";
 
 const GB = 1e9;
 // 4 GB, 100 min movie -> bitrate ~ 0.667 MB/s
@@ -13,19 +13,26 @@ describe("estimateReady", () => {
   it("fast download only needs the minimum buffer", () => {
     const bitrate = (4 * GB) / 6000;
     const e = estimateReady({ ...base, contiguousBytes: 0, speed: 5e6 });
-    expect(e.neededBytes).toBeCloseTo(bitrate * 90, -3);
+    expect(e.neededBytes).toBeCloseTo(bitrate * 60, -3);
     expect(e.ready).toBe(false);
-    expect(e.etaSec).toBeCloseTo((bitrate * 90) / 5e6, 1);
-    expect(estimateReady({ ...base, contiguousBytes: bitrate * 91, speed: 5e6 }).ready).toBe(true);
+    expect(e.etaSec).toBeCloseTo((bitrate * 60) / 5e6, 1);
+    expect(estimateReady({ ...base, contiguousBytes: bitrate * 61, speed: 5e6 }).ready).toBe(true);
   });
 
   it("slow download needs a big head start", () => {
-    // 0.4 MB/s * 0.75 safety = 0.3 MB/s; over 6000 s = 1.8 GB -> need 2.2 GB first
+    // 0.4 MB/s * 0.9 safety = 0.36 MB/s; over 6000 s = 2.16 GB -> need 1.84 GB first
     const e = estimateReady({ ...base, contiguousBytes: 1 * GB, speed: 4e5 });
-    expect(e.neededBytes).toBeCloseTo(2.2 * GB, -6);
+    expect(e.neededBytes).toBeCloseTo(1.84 * GB, -6);
     expect(e.ready).toBe(false);
-    expect(e.etaSec).toBeCloseTo((1.2 * GB) / 4e5, 0);
-    expect(estimateReady({ ...base, contiguousBytes: 2.3 * GB, speed: 4e5 }).ready).toBe(true);
+    expect(e.etaSec).toBeCloseTo((0.84 * GB) / 4e5, 0);
+    expect(estimateReady({ ...base, contiguousBytes: 1.85 * GB, speed: 4e5 }).ready).toBe(true);
+  });
+
+  it("counts out-of-order pieces, but still needs a contiguous start", () => {
+    expect(estimateReady({ ...base, contiguousBytes: 1 * GB, downloadedBytes: 1.9 * GB, speed: 4e5 }).ready).toBe(true);
+    const e = estimateReady({ ...base, contiguousBytes: 0, downloadedBytes: 3 * GB, speed: 4e5 });
+    expect(e.ready).toBe(false);
+    expect(e.etaSec).toBeGreaterThan(0);
   });
 
   it("not ready without the tail, and unknown ETA at zero speed", () => {
@@ -42,6 +49,10 @@ describe("helpers", () => {
   it("smooths and formats", () => {
     expect(smooth(undefined, 10)).toBe(10);
     expect(smooth(10, 20)).toBe(12.5);
+    const w: [number, number][] = [];
+    windowMean(w, 0, 100);
+    windowMean(w, 60, 200);
+    expect(windowMean(w, 150, 300)).toBe(250); // sample at t=0 dropped
     expect(formatDuration(30)).toBe("< 1 min");
     expect(formatDuration(600)).toBe("10 min");
     expect(formatDuration(5400)).toBe("1 h 30 min");

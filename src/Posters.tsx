@@ -13,18 +13,22 @@ export function SuggestionActions({ m, like }: { m: MovieHit; like?: boolean }) 
     return (
       <div className="rate seen-prompt">
         <span className="small">{t("Liked it?")}</span>
-        <button className="link" title={t("Liked it")} onClick={() => fb.like(m)}>👍</button>
-        <button className="link" title={t("Didn't like it")} onClick={() => fb.dislike(m)}>👎</button>
+        <span className="rate-group">
+          <button className="ghost xs" title={t("Liked it")} onClick={() => fb.like(m)}>👍</button>
+          <button className="ghost xs" title={t("Didn't like it")} onClick={() => fb.dislike(m)}>👎</button>
+        </span>
         <button className="link small" title={t("Undo Seen")} onClick={() => fb.unsee(m.id)}>{t("Undo")}</button>
       </div>
     );
   return (
     <div className="rate">
-      <button className="link" title={t("Already watched: stop suggesting it, and use it for recommendations")} onClick={() => fb.markSeen(m)}>✓ {t("Seen")}</button>
-      {like && <button className="link" title={t("More like this")} onClick={() => fb.like(m)}>👍</button>}
-      <button className="link" title={t("Not interested: hide it and steer away from similar movies")} onClick={() => fb.dislike(m)}>
-        {like ? "👎" : "✕"}
-      </button>
+      <button className="ghost xs seen-btn" title={t("Already watched: stop suggesting it, and use it for recommendations")} onClick={() => fb.markSeen(m)}>✓ {t("Seen")}</button>
+      <span className="rate-group">
+        {like && <button className="ghost xs" title={t("More like this")} onClick={() => fb.like(m)}>👍</button>}
+        <button className="ghost xs" title={t("Not interested: hide it and steer away from similar movies")} onClick={() => fb.dislike(m)}>
+          {like ? "👎" : "✕"}
+        </button>
+      </span>
     </div>
   );
 }
@@ -35,12 +39,13 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
     <div className="poster-cell">
       <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
         {m.posterUrl ? <img src={m.posterUrl} alt="" loading="lazy" /> : <div className="noposter">?</div>}
-        <span className="pt">{m.title}</span>
-        <span className="muted small">
-          {m.year ?? ""}
-          {sub ? ` · ${sub}` : ""}
+        <span className="pt" title={m.title}>{m.title}</span>
+        <span className="pc-meta">
+          {m.year ?? "—"}
+          {m.media === "tv" && <span className="pc-badge">TV</span>}
         </span>
       </button>
+      {sub && <div className="pc-why" title={sub}>{sub}</div>}
       {children}
     </div>
   );
