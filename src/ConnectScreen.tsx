@@ -1,0 +1,71 @@
+import { FormEvent, useEffect, useState } from "react";
+import { api, Connected } from "./api";
+
+export default function ConnectScreen({ onConnected }: { onConnected: (c: Connected) => void }) {
+  const [url, setUrl] = useState("http://localhost:8080");
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.loadSettings().then((s) => {
+      setUrl(s.url);
+      setUsername(s.username);
+      setRemember(s.rememberPassword);
+      setHasSaved(s.hasSavedPassword);
+    });
+  }, []);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const pw = password === "" && hasSaved ? null : password;
+      onConnected(await api.connect(url, username, pw, remember));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center">
+      <form className="card connect" onSubmit={submit}>
+        <h1>qBittorrent</h1>
+        <label>
+          Web UI address
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://localhost:8080" />
+        </label>
+        <label>
+          Username
+          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="empty if auth is bypassed" />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={hasSaved ? "saved" : ""}
+          />
+        </label>
+        <label className="row">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember password (Windows Credential Manager)
+        </label>
+        {error && <div className="error">{error}</div>}
+        <button type="submit" disabled={busy}>
+          {busy ? "Connecting…" : "Connect"}
+        </button>
+        <p className="muted small">
+          Enable it in qBittorrent: Tools → Options → Web UI. Searches use the plugins installed in qBittorrent.
+        </p>
+      </form>
+    </div>
+  );
+}
