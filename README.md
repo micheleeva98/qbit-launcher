@@ -1,12 +1,13 @@
 # qBit Launcher
 
-Movie launcher for Windows on top of your own qBittorrent. Type a movie title, set your
+Movie and TV launcher for Windows on top of your own qBittorrent. Type a movie or show title, set your
 audio language / subtitles / quality once, and it picks the best release found by the
 search plugins you installed in qBittorrent, downloads it in order (so you can start
 watching early), tells you when it's ready to play, and opens it in VLC in your language, with
 subtitles fetched from OpenSubtitles if you want them. A home page shows movies already out on
 digital/Blu-ray, a watchlist tells you when a good release appears, and finished movies stop
-seeding and are cleaned up after you watch them.
+seeding and are cleaned up after you watch them. TV shows work per episode or per season, and the
+next episode is queued for you.
 It hosts and indexes nothing itself.
 
 Stack: Tauri 2 (Rust backend, React + TypeScript frontend).
@@ -92,27 +93,35 @@ Next launches connect automatically, and **start qBittorrent for you** if it isn
 **Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
 release, not a cinema cam, should exist):
 - **Genre chips** at the top open *Browse* (most popular first, *Load more*).
+- **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
 - **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
   you don't have yet.
 - **Recommended for you**: TMDB's recommendations for the movies you watched (weight 1), downloaded
   (0.7), put on the watchlist (0.5) or liked (1), each counting half as much every 90 days; movies
   you rejected push their recommendations down. "like X" says which movie it came from.
-- *New on digital & Blu-ray* (last 90 days) and *Popular on digital & Blu-ray* (last 3 years), for
-  your TMDB language's country.
+- *New on digital & Blu-ray* (last 90 days).
+- **Because you like <genre>**: one row for each of your 4 favourite genres (from what you watched,
+  downloaded and liked; most-liked first).
+- *Popular on digital & Blu-ray* (last 3 years), for your TMDB language's country.
 
 Every suggestion has **✓ Seen** (watched elsewhere: never suggested again, counts as watched for
 recommendations), **✕ / 👎** (not interested: hidden, and its similar movies are pushed down) and,
-on recommendations, **👍** (more like this). Library → *Your ratings* lists them all with **Undo**.
+on recommendations, **👍** (more like this). After **✓ Seen** the card stays for 10 seconds and asks
+*Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
 
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
-   cap, size (Smallest / Balanced / Best quality), max GB. **Advanced ▾** adds strict filters: HDR
+   cap, size (Smallest / Balanced / Best quality / **Fastest to start**), max GB. *Fastest to start*
+favours the most seeded, smaller releases: it's an estimate from the seeder count, which plugins
+report but which isn't a measured speed. **Advanced ▾** adds strict filters: HDR
    (SDR only / HDR10 / Dolby Vision), codec (H.264 / H.265 / AV1), source (Remux / Blu-ray / WEB-DL /
    any web), audio format (5.1+ / lossless / Atmos), bit depth and minimum seeds. A release whose name
    doesn't mention the feature is skipped, so these can rule out everything: the app then offers to
    drop the filter that's in the way. Dolby-Vision-only releases are ranked down unless you ask for
    Dolby Vision, because VLC often shows them with purple/green colours.
 2. Type a movie title and press Enter. Add a year to pick a specific one (`Dune 1984`).
-   The top TMDB match is selected; "Not this one?" lets you switch.
+   The top TMDB match is selected; "Not this one?" lets you switch. Shows appear there too, tagged
+   **TV**. Audio = English also accepts releases with no language in the name (the usual convention
+   for English scene releases).
 3. The launcher searches your plugins with the title (localized and original, plus year) and shows
    **Best release for you**, with why it was picked. **Download & play** starts it.
    "Show other releases" lists the rest if you disagree.
@@ -120,7 +129,15 @@ on recommendations, **👍** (more like this). Library → *Your ratings* lists 
    writers / composer and cast (click a name for their filmography), genre and keyword chips (click to
    browse), *Similar movies*, *Part of … collection*, and **Already watched**. It has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
    stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
-5. **Library** tab:
+5. **TV show page**: season chips with how many episodes you've watched, and each episode with
+   **⬇ Find** (best single-episode release, and the best season pack as an alternative), **▶ Play**
+   when you have it, and **Mark watched**. **⬇ Whole season** finds a season pack; **Mark season
+   watched** ticks them all. Playing an episode marks it watched, and with *TV: when you play an episode, start downloading the next one*
+   (⚙ Settings, on by default) the next one is searched and started in the background
+   (single-episode releases only, never a whole season). For a season pack, Play opens the first
+   episode you haven't watched.
+6. **Library** tab: filter chips (All / Downloading / Ready to watch / Watched), title filter, sort, and how
+   much space the library uses.
    - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
      **Play anyway** is always there if you want to try earlier.
    - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
@@ -133,10 +150,12 @@ on recommendations, **👍** (more like this). Library → *Your ratings* lists 
      error with a **retry** link.
    - A yellow warning appears when less than 10 GB is free on qBittorrent's download drive; the
      movie page warns before a download that wouldn't fit.
-6. **Watchlist** tab: movies you added. While the app is open it checks them every 6 hours (first
+7. **Watchlist** tab (filters: All / Available / Waiting, title filter, sort): movies you added. While the app is open it checks them every 6 hours (first
    check 1 minute after start; *Check now* for an immediate one) with your current preferences. When a
    matching release with at least 5 seeds appears, the movie gets a green outline and you get a
    Windows notification. It does not download by itself. Nothing is checked while the app is closed.
+8. **Watched** tab: everything you played here or marked ✓ Seen, plus your TV shows with episode
+   counts. Filter by where you watched it and by rating, change 👍/👎, or **Remove** a title.
 
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
@@ -172,7 +191,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.5.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.6.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -200,6 +219,10 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] After Play the movie is under *Continue watching* with "deleted in 30 d"; Keep hides that
 - [ ] + Watchlist on a movie → Watchlist tab → Check now → green outline + notification if found
 - [ ] Pause / Resume / Remove work; app restart keeps the Library
+- [ ] Search "The Bear" → TV page; Find on an episode → single episode or season pack offered
+- [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
+- [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
+- [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release
 
 ### Troubleshooting
 

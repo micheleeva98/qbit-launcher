@@ -67,6 +67,7 @@ export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: 
       <label>
         Size
         <select value={prefs.sizeMode} onChange={(e) => set("sizeMode", e.target.value)}>
+          <option value="fastest">Fastest to start (est. from seeders)</option>
           <option value="small">Smallest</option>
           <option value="balanced">Balanced</option>
           <option value="best">Best quality</option>

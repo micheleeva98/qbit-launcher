@@ -32,7 +32,7 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
   const nav = useNav();
   return (
     <div className="poster-cell">
-      <button className="poster-btn" onClick={() => nav.go({ kind: "id", id: m.id })} title={m.overview}>
+      <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
         {m.posterUrl ? <img src={m.posterUrl} alt="" loading="lazy" /> : <div className="noposter">?</div>}
         <span className="pt">{m.title}</span>
         <span className="muted small">

@@ -54,16 +54,18 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   subsConfigured.current = subtitlesConfigured;
   const lastSpace = useRef(0);
 
-  async function getSubtitle(hash: string) {
-    setSubs((x) => ({ ...x, [hash]: { state: "fetching" } }));
+  // keyed by hash (movies) or hash#fileIndex (TV episodes)
+  async function getSubtitle(hash: string, file?: number) {
+    const key = file === undefined ? hash : `${hash}#${file}`;
+    setSubs((x) => ({ ...x, [key]: { state: "fetching" } }));
     try {
-      const f = await api.fetchSubtitle(hash);
+      const f = await api.fetchSubtitle(hash, file);
       const info = `Subtitles from OpenSubtitles${f.hashMatch ? " (exact match for this file)" : `, made for “${f.release}”`}${
         f.remaining != null ? ` · ${f.remaining} downloads left today` : ""
       }`;
-      setSubs((x) => ({ ...x, [hash]: { state: "ok", info } }));
+      setSubs((x) => ({ ...x, [key]: { state: "ok", info } }));
     } catch (e) {
-      setSubs((x) => ({ ...x, [hash]: { state: "error", error: String(e) } }));
+      setSubs((x) => ({ ...x, [key]: { state: "error", error: String(e) } }));
     }
   }
   // Downloads missing their poster/info (e.g. info lost, or added before this
@@ -80,7 +82,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         id = hits[0]?.id ?? null;
       }
       if (!id) return;
-      const m = await api.tmdbMovie(id);
+      const m = v.meta?.media === "tv" ? await api.tmdbTv(id) : await api.tmdbMovie(id);
       await api.fillMeta(v.hash, {
         tmdbId: m.id,
         title: m.title,
@@ -133,8 +135,10 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       // file hash works), fetch them once if the user asked for a language.
       for (const v of views) {
         const want = v.meta?.subtitleLanguage && v.meta.subtitleLanguage !== "none";
-        if (want && subsConfigured.current && v.ready?.ready && !v.meta?.subtitlePath && !subsRef.current[v.hash]) {
-          getSubtitle(v.hash);
+        const tv = v.meta?.media === "tv";
+        const key = tv && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash;
+        if (want && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
+          getSubtitle(v.hash, tv ? v.mainFile?.index : undefined);
         }
       }
       for (const v of views) {
@@ -166,10 +170,13 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   }, [enabled]);
 
   const withSubs = items.map((v) => {
-    const st = subs[v.hash];
+    const st = subs[v.meta?.media === "tv" && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash];
     if (st) return { ...v, sub: st };
-    if (v.meta?.subtitlePath) return { ...v, sub: { state: "ok", info: "Subtitles downloaded" } as SubState };
+    if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: "Subtitles downloaded" } as SubState };
     return v;
   });
-  return { items: withSubs, error, freeSpace, refresh: () => poll(), retrySubtitle: (h) => getSubtitle(h) };
+  return { items: withSubs, error, freeSpace, refresh: () => poll(), retrySubtitle: (h) => {
+      const v = items.find((x) => x.hash === h);
+      getSubtitle(h, v?.meta?.media === "tv" ? v.mainFile?.index : undefined);
+    } };
 }

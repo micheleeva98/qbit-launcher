@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SearchResult } from "./api";
-import { DEFAULT_ADVANCED, matchesMovie, normTitle, Prefs, rankReleases } from "./rank";
+import { DEFAULT_ADVANCED, episodeQueries, matchesMovie, normTitle, Prefs, rankEpisodeReleases, rankReleases } from "./rank";
 import { parseRelease } from "./parse";
 
 const dune = { title: "Dune - Parte due", originalTitle: "Dune: Part Two", altTitles: ["Dune: Parte Due", "Dune 2"], year: 2024, runtime: 167 };
@@ -65,6 +65,14 @@ describe("rankReleases", () => {
     expect(out.ranked.length).toBe(1);
     expect(out.ranked[0].fileName).toBe(RESULTS[1].fileName);
     expect(out.ranked[0].reasons[0]).toBe("Italian audio");
+  });
+
+  it("English audio accepts untagged scene releases, rejects ITA-only", () => {
+    const itaOnly = r("Dune.Part.Two.2024.1080p.WEBDL.ITA.AC3", 3, 100);
+    const names = rankReleases([...RESULTS, itaOnly], dune, { ...prefs, audioLanguage: "en", resolution: "any" }).ranked.map((x) => x.fileName);
+    expect(names).toContain(RESULTS[3].fileName); // untagged YTS
+    expect(names).toContain(RESULTS[2].fileName); // ENG tagged
+    expect(names).not.toContain(itaOnly.fileName);
   });
 
   it("best quality with 'any' resolution prefers the remux", () => {
@@ -132,5 +140,44 @@ describe("advanced filters", () => {
     const order = run({}).ranked.map((r) => r.fileName.slice(-1));
     expect(order.indexOf("C")).toBeGreaterThan(order.indexOf("B"));
     expect(run({}).ranked.find((r) => r.fileName.endsWith("C"))!.reasons.join()).toMatch(/Dolby Vision only/);
+  });
+});
+
+describe("TV episode ranking", () => {
+  const mk = (fileName: string, fileSize = 1.5e9, nbSeeders = 40) => ({ fileName, fileSize, nbSeeders, nbLeechers: 1, fileUrl: fileName, descrLink: "", siteUrl: "", engineName: "x" });
+  const show = { title: "The Bear", originalTitle: "The Bear", altTitles: [], year: 2022, runtime: 30 };
+  const R = [
+    mk("The.Bear.S03E05.1080p.WEB.h264-ETHEL"),
+    mk("The.Bear.S03E06.1080p.WEB.h264-ETHEL"),
+    mk("The Bear S03 1080p WEB-DL x265 [10 episodes]", 12e9, 80),
+    mk("The.Bear.S02E05.1080p.WEB.h264-ETHEL"),
+    mk("The.Bear.S03E01-E10.1080p.WEB.h264-GRP", 15e9),
+    mk("Bear.Grylls.S03E05.1080p.WEB"),
+  ];
+  it("finds the episode, ranges containing it and season packs", () => {
+    const out = rankEpisodeReleases(R as never, show, 3, 5, prefs, 10);
+    expect(out.singles.map((r) => r.fileName).sort()).toEqual(["The.Bear.S03E01-E10.1080p.WEB.h264-GRP", "The.Bear.S03E05.1080p.WEB.h264-ETHEL"]);
+    expect(out.packs.map((r) => r.fileName)).toEqual(["The Bear S03 1080p WEB-DL x265 [10 episodes]"]);
+  });
+  it("whole season: packs only", () => {
+    const out = rankEpisodeReleases(R as never, show, 3, null, prefs, 10);
+    expect(out.singles).toHaveLength(0);
+    expect(out.packs).toHaveLength(1);
+  });
+  it("queries", () => {
+    expect(episodeQueries(show, 3, 5)).toEqual(["The Bear S03E05", "The Bear S03"]);
+  });
+});
+
+describe("fastest mode", () => {
+  it("prefers many seeders and a smaller file", () => {
+    const mk = (fileName: string, fileSize: number, nbSeeders: number) => ({ fileName, fileSize, nbSeeders, nbLeechers: 1, fileUrl: fileName, descrLink: "", siteUrl: "", engineName: "x" });
+    const R = [
+      mk("Dune.Part.Two.2024.1080p.BluRay.x264-BIG", 14e9, 40),
+      mk("Dune.Part.Two.2024.1080p.WEB-DL.x265-FAST", 2.5e9, 900),
+      mk("Dune.Part.Two.2024.1080p.WEB-DL.x264-MID", 6e9, 100),
+    ];
+    const movie = { title: "Dune: Part Two", originalTitle: "Dune: Part Two", altTitles: [], year: 2024, runtime: 166 };
+    expect(rankReleases(R as never, movie, { ...prefs, sizeMode: "fastest" }).ranked[0].fileName).toMatch(/FAST$/);
   });
 });

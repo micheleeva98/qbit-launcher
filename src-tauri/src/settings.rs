@@ -35,6 +35,8 @@ pub struct Settings {
     /// Start qBittorrent if it isn't reachable
     pub auto_start_qbt: bool,
     pub setup_done: bool,
+    /// TV: when an episode is played, find and start the next one
+    pub auto_next_episode: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +96,7 @@ impl Default for Settings {
             delete_after_days: 30,
             auto_start_qbt: true,
             setup_done: false,
+            auto_next_episode: true,
         }
     }
 }

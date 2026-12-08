@@ -15,6 +15,8 @@ interface Row {
   /** ms */
   at: number;
   source: "app" | "elsewhere";
+  /** TV show: episodes watched */
+  episodes?: number;
 }
 
 /** Every movie you watched: played from the library, or marked "Seen". */
@@ -33,16 +35,20 @@ export default function WatchedView() {
       map.set(s.id, { id: s.id, title: s.title, year: s.year ?? null, posterUrl: s.posterUrl ?? null, at: s.at, source: "elsewhere" });
     for (const d of items) {
       const m = d.meta;
-      if (!m?.tmdbId || !m.watchedAt) continue;
+      if (!m?.tmdbId || !m.watchedAt || m.media === "tv") continue;
       map.set(m.tmdbId, { id: m.tmdbId, title: m.title, year: m.year, posterUrl: m.posterUrl, at: m.watchedAt * 1000, source: "app" });
     }
-    return [...map.values()];
+    const rows = [...map.values()];
+    for (const s of fb.data?.tv ?? [])
+      rows.push({ id: s.id, title: s.title, year: s.year, posterUrl: s.posterUrl, at: s.at, source: "app", episodes: s.episodes.length });
+    return rows;
   }, [fb.data, items]);
 
   const needle = q.trim().toLowerCase();
   const list = rows
     .filter((r) => source === "all" || r.source === source)
     .filter((r) => {
+      if (r.episodes !== undefined) return rating === "any";
       const v = fb.rating(r.id);
       return rating === "any" || (rating === "unrated" ? v === null : v === rating);
     })
@@ -83,28 +89,29 @@ export default function WatchedView() {
           <option value="title">Title A–Z</option>
           <option value="year">Newest movie first</option>
         </select>
-        <span className="muted small lib-stats">{rows.length} movies</span>
+        <span className="muted small lib-stats">{rows.length} {rows.length === 1 ? "title" : "titles"}</span>
       </div>
       <div className="grid">
         {list.map((r) => {
           const v = fb.rating(r.id);
           return (
-            <div key={r.id} className="tile">
-              <button className="tile-poster" onClick={() => nav.go({ kind: "id", id: r.id })} title={`Open ${r.title}`}>
+            <div key={`${r.episodes !== undefined ? "tv" : "m"}-${r.id}`} className="tile">
+              <button className="tile-poster" onClick={() => nav.go(r.episodes !== undefined ? { kind: "tv", id: r.id } : { kind: "id", id: r.id })} title={`Open ${r.title}`}>
                 {r.posterUrl ? <img src={r.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{r.title}</small></div>}
-                {v && <span className="tile-cert big-rating">{v === "liked" ? "👍" : "👎"}</span>}
+                {r.episodes !== undefined && <span className="tile-badge">TV · {r.episodes} ep.</span>}
+                {v && r.episodes === undefined && <span className="tile-cert big-rating">{v === "liked" ? "👍" : "👎"}</span>}
               </button>
               <div className="tile-title" title={r.title}>{r.title}</div>
               <div className="muted small">
-                {[r.year, new Date(r.at).toLocaleDateString(), r.source === "app" ? "played here" : "elsewhere"].filter(Boolean).join(" · ")}
+                {[r.year, new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), r.episodes !== undefined ? "TV show" : r.source === "app" ? "played here" : "elsewhere"].filter(Boolean).join(" · ")}
               </div>
-              <div className="tile-actions">
+              {r.episodes === undefined && <div className="tile-actions">
                 <button className={`link ${v === "liked" ? "" : "dim"}`} title="Liked it" onClick={() => (v === "liked" ? fb.clearRating(r.id) : fb.like(hit(r)))}>👍</button>
                 <button className={`link ${v === "disliked" ? "" : "dim"}`} title="Didn't like it" onClick={() => (v === "disliked" ? fb.clearRating(r.id) : fb.dislike(hit(r)))}>👎</button>
                 {r.source === "elsewhere" && (
                   <button className="link small" title="Not watched after all" onClick={() => fb.unsee(r.id)}>Remove</button>
                 )}
-              </div>
+              </div>}
             </div>
           );
         })}

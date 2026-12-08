@@ -237,8 +237,24 @@ impl OpenSubs {
         Ok((l.token, base))
     }
 
-    pub async fn search(&self, tmdb_id: i64, language: &str, moviehash: Option<&str>, release: &str) -> Result<Vec<Candidate>> {
-        let mut q: Vec<(&str, String)> = vec![("tmdb_id", tmdb_id.to_string()), ("languages", language.to_string())];
+    /// `episode` = (season, episode) when `tmdb_id` is a TV show.
+    pub async fn search(
+        &self,
+        tmdb_id: i64,
+        episode: Option<(i32, i32)>,
+        language: &str,
+        moviehash: Option<&str>,
+        release: &str,
+    ) -> Result<Vec<Candidate>> {
+        let mut q: Vec<(&str, String)> = match episode {
+            Some((s, e)) => vec![
+                ("parent_tmdb_id", tmdb_id.to_string()),
+                ("season_number", s.to_string()),
+                ("episode_number", e.to_string()),
+            ],
+            None => vec![("tmdb_id", tmdb_id.to_string())],
+        };
+        q.push(("languages", language.to_string()));
         if let Some(h) = moviehash {
             q.push(("moviehash", h.to_string()));
         }
@@ -249,9 +265,9 @@ impl OpenSubs {
 
     /// Search, pick the best, download it next to the video as
     /// "<video name>.<lang>.srt".
-    pub async fn fetch(&self, tmdb_id: i64, language: &str, video: &Path, release: &str) -> Result<Fetched> {
+    pub async fn fetch(&self, tmdb_id: i64, episode: Option<(i32, i32)>, language: &str, video: &Path, release: &str) -> Result<Fetched> {
         let hash = movie_hash(video).ok();
-        let cands = self.search(tmdb_id, language, hash.as_deref(), release).await?;
+        let cands = self.search(tmdb_id, episode, language, hash.as_deref(), release).await?;
         let best = cands.first().ok_or_else(|| OsError::NoneFound(language.to_string()))?;
         let (token, base) = self.login().await?;
         let resp = self
@@ -389,7 +405,7 @@ mod tests {
         let video = dir.join("Dune.mkv.!qB");
         std::fs::write(&video, vec![0u8; 200_000]).unwrap();
         let os = OpenSubs::with_base(&base, "KEY", "u", "p").unwrap();
-        let f = os.fetch(693134, "it", &video, "Dune.Part.Two.2024.1080p.WEB-DL.x265").await.unwrap();
+        let f = os.fetch(693134, None, "it", &video, "Dune.Part.Two.2024.1080p.WEB-DL.x265").await.unwrap();
         assert!(f.path.ends_with("Dune.it.srt"));
         assert_eq!(f.remaining, Some(19));
         assert!(std::fs::read_to_string(&f.path).unwrap().contains("Ciao"));
@@ -413,7 +429,7 @@ mod tests {
             .await;
         let os = OpenSubs::with_base(&base, "KEY", "u", "p").unwrap();
         let dir = std::env::temp_dir();
-        assert!(matches!(os.fetch(1, "ko", &dir.join("nope.mkv"), "x").await, Err(OsError::NoneFound(_))));
+        assert!(matches!(os.fetch(1, None, "ko", &dir.join("nope.mkv"), "x").await, Err(OsError::NoneFound(_))));
         assert!(matches!(os.login().await, Err(OsError::Unauthorized)));
         assert!(matches!(OpenSubs::with_base(&base, "", "u", "p"), Err(OsError::NotConfigured)));
     }

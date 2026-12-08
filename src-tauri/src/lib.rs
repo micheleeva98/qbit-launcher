@@ -333,6 +333,30 @@ async fn tmdb_collection_next(
 }
 
 #[tauri::command]
+async fn tmdb_search_tv(app: AppHandle, state: State<'_, AppState>, query: String, year: Option<i32>) -> CmdResult<Vec<MovieHit>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.search_tv(&query, year).await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_tv(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let key = format!("{lang}|tv|{id}");
+    if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
+        return Ok(hit.clone());
+    }
+    let item = t.tv(id).await.map_err(err)?;
+    state.tmdb_cache.lock().await.insert(key, item.clone());
+    Ok(item)
+}
+
+#[tauri::command]
+async fn tmdb_season(app: AppHandle, state: State<'_, AppState>, id: i64, season: i32) -> CmdResult<Vec<tmdb::Episode>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.season(id, season).await.map_err(err)
+}
+
+#[tauri::command]
 async fn tmdb_check(key: String, language: String) -> CmdResult<()> {
     Tmdb::new(&key, &language).map_err(err)?.check().await.map_err(err)
 }
@@ -438,7 +462,7 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
                 }
             }
             // Stop seeding once complete.
-            if settings.stop_seeding && st.complete && !st.paused && !m.seed_stopped && c.stop(&t.hash).await.is_ok() {
+            if settings.stop_seeding && st.complete_all && !st.paused && !m.seed_stopped && c.stop(&t.hash).await.is_ok() {
                 seed_stopped.push(t.hash.clone());
             }
         }
@@ -473,7 +497,12 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
     Ok(out)
 }
 
+/// Path of the file to play: `file` (an index, for a TV episode) or the main file.
 async fn main_path(state: &State<'_, AppState>, hash: &str) -> CmdResult<(String, TorrentInfo)> {
+    file_path(state, hash, None).await.map(|(p, t, _)| (p, t))
+}
+
+async fn file_path(state: &State<'_, AppState>, hash: &str, file: Option<i64>) -> CmdResult<(String, TorrentInfo, String)> {
     let c = client(state).await?;
     let t = c
         .torrents_by_tag(TAG)
@@ -483,9 +512,16 @@ async fn main_path(state: &State<'_, AppState>, hash: &str) -> CmdResult<(String
         .find(|t| t.hash == hash)
         .ok_or("Download not found in qBittorrent")?;
     let files = c.torrent_files(hash).await.map_err(err)?;
-    let st = downloads::status(&t, &files, &[], None);
-    match st.main_file.and_then(|m| m.path) {
-        Some(p) => Ok((p, t)),
+    let chosen = match file {
+        Some(i) => files.iter().find(|f| f.index == Some(i)).map(|f| f.name.clone()),
+        None => {
+            let meta = state.downloads.lock().await.as_ref().and_then(|s| s.get(hash).cloned());
+            downloads::status(&t, &files, &[], meta).main_file.map(|m| m.name)
+        }
+    }
+    .ok_or("File not found in this download")?;
+    match downloads::resolve_path(&t, &chosen, files.len() == 1) {
+        Some(p) => Ok((p, t, chosen)),
         None => Err(format!(
             "File not found on this PC (qBittorrent save path: {}). Is qBittorrent on another machine?",
             t.save_path
@@ -503,19 +539,30 @@ struct PlayResult {
 }
 
 #[tauri::command]
-async fn play_download(app: AppHandle, state: State<'_, AppState>, hash: String) -> CmdResult<PlayResult> {
-    let (path, _) = main_path(&state, &hash).await?;
+async fn play_download(app: AppHandle, state: State<'_, AppState>, hash: String, file: Option<i64>) -> CmdResult<PlayResult> {
+    let (path, _, name) = file_path(&state, &hash, file).await?;
     let prefs = current_settings(&app, &state).await.prefs;
     let meta = with_store(&app, &state, |s| s.get(&hash).cloned()).await;
     let audio = meta.as_ref().and_then(|m| m.audio_language.clone()).unwrap_or(prefs.audio_language);
     let subs = meta.as_ref().and_then(|m| m.subtitle_language.clone()).unwrap_or(prefs.subtitle_language);
-    let sub_file = meta
+    let episode = meta
         .as_ref()
-        .and_then(|m| m.subtitle_path.clone())
-        .filter(|p| std::path::Path::new(p).is_file());
+        .filter(|m| m.is_tv())
+        .and_then(|_| downloads::parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(&name)))
+        .map(|(s, e)| format!("S{s:02}E{e:02}"));
+    // Subtitle saved next to this exact video (Movie.it.srt / Show.S01E02.it.srt).
+    let sub_file = Some(opensubs::subtitle_path(std::path::Path::new(&path), &subs))
+        .map(|p| p.to_string_lossy().into_owned())
+        .filter(|p| subs != "none" && std::path::Path::new(p).is_file())
+        .or_else(|| meta.as_ref().and_then(|m| m.subtitle_path.clone()).filter(|p| episode.is_none() && std::path::Path::new(p).is_file()));
     with_store(&app, &state, |s| {
         if let Some(m) = s.get_mut(&hash) {
             m.watched_at.get_or_insert(now());
+            if let Some(e) = &episode {
+                if !m.watched_episodes.contains(e) {
+                    m.watched_episodes.push(e.clone());
+                }
+            }
         }
     })
     .await;
@@ -608,7 +655,7 @@ async fn opensubs_client(app: &AppHandle, state: &State<'_, AppState>) -> CmdRes
 
 /// Download the subtitle for a launcher download in its chosen language.
 #[tauri::command]
-async fn fetch_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String) -> CmdResult<opensubs::Fetched> {
+async fn fetch_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String, file: Option<i64>) -> CmdResult<opensubs::Fetched> {
     let meta = with_store(&app, &state, |s| s.get(&hash).cloned()).await.ok_or("Not a launcher download")?;
     let lang = meta
         .subtitle_language
@@ -616,15 +663,25 @@ async fn fetch_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String
         .filter(|l| l != "none")
         .ok_or("No subtitle language chosen for this movie")?;
     let tmdb_id = meta.tmdb_id.ok_or("No TMDB id for this download")?;
-    let (path, _) = main_path(&state, &hash).await?;
+    let (path, _, name) = file_path(&state, &hash, file).await?;
     let os = opensubs_client(&app, &state).await?;
-    let f = os.fetch(tmdb_id, &lang, std::path::Path::new(&path), &meta.release_name).await.map_err(err)?;
-    with_store(&app, &state, |s| {
-        if let Some(m) = s.get_mut(&hash) {
-            m.subtitle_path = Some(f.path.clone());
-        }
-    })
-    .await;
+    let episode = if meta.is_tv() {
+        Some(downloads::parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(&name)).ok_or("Can't tell which episode this file is")?)
+    } else {
+        None
+    };
+    let f = os
+        .fetch(tmdb_id, episode, &lang, std::path::Path::new(&path), &meta.release_name)
+        .await
+        .map_err(err)?;
+    if episode.is_none() {
+        with_store(&app, &state, |s| {
+            if let Some(m) = s.get_mut(&hash) {
+                m.subtitle_path = Some(f.path.clone());
+            }
+        })
+        .await;
+    }
     Ok(f)
 }
 
@@ -824,6 +881,9 @@ pub fn run() {
             tmdb_search_movies,
             tmdb_movie,
             tmdb_check,
+            tmdb_search_tv,
+            tmdb_tv,
+            tmdb_season,
             tmdb_recommend,
             tmdb_collection_next,
             fill_meta,

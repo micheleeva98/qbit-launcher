@@ -19,6 +19,8 @@ export interface Settings {
   deleteAfterDays: number;
   autoStartQbt: boolean;
   setupDone: boolean;
+  /** TV: start downloading the next episode when you play one */
+  autoNextEpisode: boolean;
 }
 
 export interface SubtitleFetched {
@@ -76,6 +78,8 @@ export interface TmdbItem {
   cast: { id: number; name: string; character: string; profileUrl: string | null }[];
   crew: { id: number; name: string; job: string }[];
   similar: MovieHit[];
+  /** TV only */
+  seasons: SeasonInfo[];
 }
 
 export interface NamedRef {
@@ -116,6 +120,8 @@ export interface Feedback {
 
 export interface MovieHit {
   id: number;
+  /** "movie" or "tv" (missing = movie) */
+  media?: string;
   title: string;
   originalTitle: string;
   year: number | null;
@@ -142,6 +148,12 @@ export interface DownloadMeta {
   seedStopped?: boolean;
   subtitlePath?: string | null;
   certification?: string | null;
+  /** TV: "tv"; tmdbId is the show */
+  media?: string | null;
+  season?: number | null;
+  /** null = season pack */
+  episode?: number | null;
+  watchedEpisodes?: string[];
 }
 
 export interface PlayResult {
@@ -177,7 +189,30 @@ export interface DownloadStatus {
   complete: boolean;
   meta: DownloadMeta | null;
   mainFile: MainFile | null;
+  /** whole torrent done (TV packs: every episode) */
+  completeAll: boolean;
+  /** TV: every episode file, in order */
+  episodes: (MainFile & { season: number; episode: number })[];
 }
+
+export interface SeasonInfo {
+  number: number;
+  name: string;
+  episodeCount: number;
+  airDate: string | null;
+}
+
+export interface Episode {
+  season: number;
+  episode: number;
+  name: string;
+  overview: string;
+  airDate: string | null;
+  runtime: number | null;
+  stillUrl: string | null;
+}
+
+export const epKey = (s: number, e: number) => `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
 
 export interface Connected {
   version: string;
@@ -251,7 +286,10 @@ export const api = {
   startDownload: (url: string, downloader: string | null, meta: DownloadMeta) =>
     invoke<string>("start_download", { url, downloader, meta }),
   listDownloads: () => invoke<DownloadStatus[]>("list_downloads"),
-  playDownload: (hash: string) => invoke<PlayResult>("play_download", { hash }),
+  playDownload: (hash: string, file?: number) => invoke<PlayResult>("play_download", { hash, file: file ?? null }),
+  tmdbSearchTv: (query: string, year?: number) => invoke<MovieHit[]>("tmdb_search_tv", { query, year: year ?? null }),
+  tmdbTv: (id: number) => invoke<TmdbItem>("tmdb_tv", { id }),
+  tmdbSeason: (id: number, season: number) => invoke<Episode[]>("tmdb_season", { id, season }),
   detectPlayer: () => invoke<Player | null>("detect_player"),
   showInFolder: (hash: string) => invoke<void>("show_in_folder", { hash }),
   pauseDownload: (hash: string) => invoke<void>("pause_download", { hash }),
@@ -259,7 +297,7 @@ export const api = {
   removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
   setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
   freeSpace: () => invoke<number | null>("free_space"),
-  fetchSubtitle: (hash: string) => invoke<SubtitleFetched>("fetch_subtitle", { hash }),
+  fetchSubtitle: (hash: string, file?: number) => invoke<SubtitleFetched>("fetch_subtitle", { hash, file: file ?? null }),
   opensubsCheck: (apiKey: string, username: string, password: string) =>
     invoke<void>("opensubs_check", { apiKey, username, password }),
   opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),

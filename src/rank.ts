@@ -12,7 +12,7 @@ export interface Prefs {
   subtitleLanguage: string;
   /** "2160p" | "1080p" | "720p" | "any" */
   resolution: string;
-  /** "small" | "balanced" | "best" */
+  /** "small" | "balanced" | "best" | "fastest" */
   sizeMode: string;
   /** GB, 0 = no limit */
   maxSizeGb: number;
@@ -112,7 +112,9 @@ export function matchesMovie(p: Parsed, m: MovieRef, titles = titleSet(m)): bool
 }
 
 function passesAudio(p: Parsed, prefs: Prefs) {
-  return prefs.audioLanguage === "any" || p.languages.includes(prefs.audioLanguage);
+  if (prefs.audioLanguage === "any" || p.languages.includes(prefs.audioLanguage)) return true;
+  // Scene/P2P releases with no language tag are English by convention.
+  return prefs.audioLanguage === "en" && p.languages.length === 0;
 }
 
 function passesRes(p: Parsed, prefs: Prefs) {
@@ -192,6 +194,13 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
     const target = TARGET_MBPS[p.resolution ?? "1080p"];
     if (mbps) s -= 8 * Math.abs(Math.log2(mbps / target));
     else if (gb) s -= 8 * Math.abs(Math.log2(gb / ((target * 2 * 3600) / 8000)));
+    if (efficient) s += 3;
+  } else if (prefs.sizeMode === "fastest") {
+    // Time to "ready to play" ~ size of the buffer / download speed. Speed is
+    // unknown before starting, so seeders stand in for it (estimate).
+    s += 25 * Math.log10(1 + seeds);
+    if (mbps) s -= 1.2 * mbps;
+    else if (gb) s -= 1.5 * gb;
     if (efficient) s += 3;
   } else {
     if (mbps) s += 5 * Math.log2(Math.max(mbps, 1));
@@ -277,4 +286,94 @@ export function describe(r: Ranked): string {
     p.audio.length ? p.audio.join("/") + (p.channels ? ` ${p.channels}` : "") : p.channels,
   ];
   return bits.filter(Boolean).join(" · ");
+}
+
+// ---- TV ---------------------------------------------------------------------
+
+export interface EpisodeRankOutput {
+  /** single-episode releases (or ranges) containing the episode, best first */
+  singles: Ranked[];
+  /** whole-season packs, best first */
+  packs: Ranked[];
+  matchedCount: number;
+  blockers: { pref: Blocker; wouldMatch: number }[];
+}
+
+/**
+ * Releases of one episode (episode != null) or a whole season (episode == null)
+ * of a show. Season packs are offered in both cases. Same preferences and
+ * scoring as movies; a pack's bitrate is estimated over the whole season.
+ */
+export function rankEpisodeReleases(
+  results: SearchResult[],
+  show: MovieRef,
+  season: number,
+  episode: number | null,
+  prefs: Prefs,
+  episodesInSeason: number,
+): EpisodeRankOutput {
+  const titles = titleSet(show);
+  const seen = new Set<string>();
+  const matched: { r: SearchResult; p: Parsed; pack: boolean }[] = [];
+  for (const r of results) {
+    const key = `${r.fileName}|${r.fileSize}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const p = parseRelease(r.fileName);
+    if (p.season !== season || p.source === "CAM" || r.nbSeeders === 0) continue;
+    const n = normTitle(p.title);
+    if (!titles.has(n) && !titles.has(n.replace(/ /g, "")) && !(n.startsWith("the ") && titles.has(n.slice(4)))) continue;
+    const pack = p.episode === undefined;
+    if (!pack) {
+      if (episode === null) continue;
+      if (episode < p.episode! || episode > (p.episodeEnd ?? p.episode!)) continue;
+    }
+    matched.push({ r, p, pack });
+  }
+  const epRuntime = show.runtime;
+  const checks: Record<Blocker, (x: { r: SearchResult; p: Parsed; pack: boolean }) => boolean> = {
+    audioLanguage: (x) => passesAudio(x.p, prefs),
+    resolution: (x) => passesRes(x.p, prefs),
+    // for packs, compare the average episode size
+    maxSizeGb: (x) => passesSize(x.pack ? { ...x.r, fileSize: x.r.fileSize / Math.max(1, episodesInSeason) } : x.r, prefs),
+    ...(Object.fromEntries(
+      (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (x: { r: SearchResult; p: Parsed }) => passesAdvanced(k, x.r, x.p, prefs)]),
+    ) as Record<AdvancedKey, (x: { r: SearchResult; p: Parsed }) => boolean>),
+  };
+  const keys = Object.keys(checks) as Blocker[];
+  const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
+  const rank = (xs: typeof passing) =>
+    xs
+      .map(({ r, p, pack }) => {
+        const runtime = epRuntime ? (pack ? epRuntime * Math.max(1, episodesInSeason) : epRuntime * ((p.episodeEnd ?? p.episode ?? 0) - (p.episode ?? 0) + 1)) : null;
+        return { ...r, p, ...score(r, p, prefs, runtime) };
+      })
+      .sort((a, b) => b.score - a.score);
+  const blockers = passing.length
+    ? []
+    : keys
+        .map((k) => ({ pref: k, wouldMatch: matched.filter((x) => keys.every((o) => o === k || checks[o](x))).length }))
+        .filter((b) => b.wouldMatch > 0)
+        .sort((a, b) => b.wouldMatch - a.wouldMatch);
+  return {
+    singles: rank(passing.filter((x) => !x.pack)),
+    packs: rank(passing.filter((x) => x.pack)),
+    matchedCount: matched.length,
+    blockers,
+  };
+}
+
+/** Search queries for an episode / season: "Show S01E03" and "Show S01". */
+export function episodeQueries(show: { title: string; originalTitle: string }, season: number, episode: number | null): string[] {
+  const s = `S${String(season).padStart(2, "0")}`;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of [show.originalTitle, show.title]) {
+    const q = t.replace(/[:\-–—,!?.]/g, " ").replace(/\s+/g, " ").trim();
+    if (!q || seen.has(normTitle(q))) continue;
+    seen.add(normTitle(q));
+    if (episode !== null) out.push(`${q} ${s}E${String(episode).padStart(2, "0")}`);
+    out.push(`${q} ${s}`);
+  }
+  return out;
 }

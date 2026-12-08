@@ -5,6 +5,7 @@ import type { NamedRef } from "./api";
 export type Target =
   | { kind: "query"; q: string }
   | { kind: "id"; id: number }
+  | { kind: "tv"; id: number }
   | { kind: "person"; id: number; name?: string }
   | { kind: "browse"; genre?: NamedRef; keyword?: NamedRef };
 

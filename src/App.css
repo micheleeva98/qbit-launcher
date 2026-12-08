@@ -251,3 +251,21 @@ nav { gap: 2px; align-self: stretch; }
 .big-rating { font-size: 14px; border: none; }
 button.secondary.on { border-color: var(--accent); background: #1d2a44; }
 .seen-prompt { align-items: center; color: #f0c674; }
+
+/* TV */
+.tv-tag { background: #6e40c9; color: #fff; font-size: 10px; font-weight: 700; border-radius: 3px; padding: 0 4px; margin-right: 5px; }
+.season-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.season-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.season-head h2 { margin: 0; }
+.episodes { display: flex; flex-direction: column; gap: 2px; }
+.ep { border-top: 1px solid var(--line); padding: 10px 0; }
+.ep-row { display: flex; gap: 14px; align-items: flex-start; }
+.ep-still { width: 160px; height: 90px; object-fit: cover; border-radius: 6px; flex: none; background: var(--field); display: grid; place-items: center; font-size: 26px; }
+.ep-seen .ep-still { opacity: 0.55; }
+.ep-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ep-title { font-weight: 600; }
+.ep-overview { color: #b9bec7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ep-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; min-width: 120px; }
+.play-cta.small-cta { font-size: 14px; padding: 8px 16px; }
+.ep-release { margin: 10px 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.secondary-card { border: 1px solid var(--line); background: var(--panel); box-shadow: none; }

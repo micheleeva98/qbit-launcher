@@ -7,7 +7,21 @@ export interface FeedbackState {
   disliked: Rated[];
   /** watched outside the app ("Already watched") */
   seen: Rated[];
+  /** TV shows: episodes watched ("S01E03"), whether played here or marked */
+  tv: WatchedShow[];
 }
+
+export interface WatchedShow {
+  id: number;
+  title: string;
+  posterUrl: string | null;
+  year: number | null;
+  episodes: string[];
+  /** ms, last change */
+  at: number;
+}
+
+export type ShowRef = { id: number; title: string; posterUrl: string | null; year: number | null };
 
 export interface FeedbackCtx {
   data: FeedbackState | null;
@@ -25,6 +39,9 @@ export interface FeedbackCtx {
   /** forget the movie entirely (seen + rating) */
   undo: (id: number) => void;
   dismissPrompt: (id: number) => void;
+  watchedEpisodes: (showId: number) => string[];
+  /** mark (or unmark with on=false) episodes of a show as watched */
+  setEpisodes: (show: ShowRef, keys: string[], on: boolean) => void;
 }
 
 const noop = () => {};
@@ -41,6 +58,8 @@ export const FeedbackContext = createContext<FeedbackCtx>({
   unsee: noop,
   undo: noop,
   dismissPrompt: noop,
+  watchedEpisodes: () => [],
+  setEpisodes: noop,
 });
 export const useFeedbackCtx = () => useContext(FeedbackContext);
 
@@ -52,8 +71,11 @@ export function useFeedback(): FeedbackCtx {
   useEffect(() => {
     api
       .getFeedback()
-      .then((f) => setData({ liked: f.liked ?? [], disliked: f.disliked ?? [], seen: (f as Partial<FeedbackState>).seen ?? [] }))
-      .catch(() => setData({ liked: [], disliked: [], seen: [] }));
+      .then((f) => {
+        const x = f as Partial<FeedbackState>;
+        setData({ liked: x.liked ?? [], disliked: x.disliked ?? [], seen: x.seen ?? [], tv: x.tv ?? [] });
+      })
+      .catch(() => setData({ liked: [], disliked: [], seen: [], tv: [] }));
   }, []);
 
   const entry = (m: MovieHit): Rated => ({ id: m.id, title: m.title, at: Date.now(), posterUrl: m.posterUrl, year: m.year });
@@ -93,9 +115,19 @@ export function useFeedback(): FeedbackCtx {
       endPrompt(id);
     },
     undo: (id) => {
-      update((f) => ({ liked: drop(f.liked, id), disliked: drop(f.disliked, id), seen: drop(f.seen, id) }));
+      update((f) => ({ ...f, liked: drop(f.liked, id), disliked: drop(f.disliked, id), seen: drop(f.seen, id) }));
       endPrompt(id);
     },
     dismissPrompt: endPrompt,
+    watchedEpisodes: (showId) => data?.tv.find((s) => s.id === showId)?.episodes ?? [],
+    setEpisodes: (show, keys, on) =>
+      update((f) => {
+        const cur = f.tv.find((s) => s.id === show.id);
+        const set = new Set(cur?.episodes ?? []);
+        for (const k of keys) on ? set.add(k) : set.delete(k);
+        const entry: WatchedShow = { ...show, episodes: [...set].sort(), at: Date.now() };
+        const rest = f.tv.filter((s) => s.id !== show.id);
+        return { ...f, tv: entry.episodes.length ? [...rest, entry] : rest };
+      }),
   };
 }

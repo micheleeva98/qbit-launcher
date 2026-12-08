@@ -107,7 +107,7 @@ pub struct AddOptions {
     pub tags: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct TorrentInfo {
     pub hash: String,
     pub name: String,

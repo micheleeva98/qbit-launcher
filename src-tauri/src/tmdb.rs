@@ -58,6 +58,68 @@ pub struct TmdbItem {
     pub crew: Vec<CrewMember>,
     /// TMDB recommendations for this movie ("similar movies")
     pub similar: Vec<MovieHit>,
+    /// TV only: seasons (specials, season 0, last)
+    pub seasons: Vec<SeasonInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonInfo {
+    #[serde(alias = "season_number")]
+    pub number: i32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, alias = "episode_count")]
+    pub episode_count: i32,
+    #[serde(default, alias = "air_date")]
+    pub air_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Episode {
+    pub season: i32,
+    pub episode: i32,
+    pub name: String,
+    pub overview: String,
+    pub air_date: Option<String>,
+    pub runtime: Option<i64>,
+    pub still_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawSeason {
+    #[serde(default)]
+    episodes: Vec<RawEpisode>,
+}
+
+#[derive(Deserialize)]
+struct RawEpisode {
+    #[serde(default)]
+    season_number: i32,
+    #[serde(default)]
+    episode_number: i32,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    overview: String,
+    air_date: Option<String>,
+    runtime: Option<i64>,
+    still_path: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ContentRatings {
+    #[serde(default)]
+    results: Vec<ContentRating>,
+}
+
+#[derive(Deserialize)]
+struct ContentRating {
+    #[serde(default)]
+    iso_3166_1: String,
+    #[serde(default)]
+    rating: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -118,6 +180,8 @@ pub struct BrowsePage {
 #[serde(rename_all = "camelCase")]
 pub struct MovieHit {
     pub id: i64,
+    /// "movie" (default) or "tv"
+    pub media: String,
     pub title: String,
     pub original_title: String,
     pub year: Option<i32>,
@@ -135,10 +199,11 @@ struct MovieSearchPage {
 #[derive(Deserialize)]
 struct MovieSearchHit {
     id: i64,
-    #[serde(default)]
+    #[serde(default, alias = "name")]
     title: String,
-    #[serde(default)]
+    #[serde(default, alias = "original_name")]
     original_title: String,
+    #[serde(alias = "first_air_date")]
     release_date: Option<String>,
     poster_path: Option<String>,
     #[serde(default)]
@@ -199,7 +264,8 @@ struct RawCrew {
 
 #[derive(Deserialize, Default)]
 struct Keywords {
-    #[serde(default)]
+    // movies: "keywords", tv: "results"
+    #[serde(default, alias = "results")]
     keywords: Vec<NamedRef>,
 }
 
@@ -281,6 +347,11 @@ struct Details {
     images: Images,
     recommendations: Option<MovieSearchPage>,
     release_dates: Option<ReleaseDates>,
+    // tv
+    #[serde(default)]
+    seasons: Vec<SeasonInfo>,
+    #[serde(default)]
+    content_ratings: ContentRatings,
 }
 
 #[derive(Deserialize)]
@@ -456,6 +527,7 @@ fn to_hit(h: MovieSearchHit) -> MovieHit {
     {
         MovieHit {
             id: h.id,
+            media: "movie".into(),
             year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
             title: h.title,
             original_title: h.original_title,
@@ -650,6 +722,42 @@ impl Tmdb {
         Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
     }
 
+    pub async fn search_tv(&self, query: &str, year: Option<i32>) -> Result<Vec<MovieHit>> {
+        let mut rb = self
+            .get("search/tv")
+            .query(&[("query", query), ("language", &self.language), ("include_adult", "false")]);
+        if let Some(y) = year {
+            rb = rb.query(&[("first_air_date_year", y.to_string())]);
+        }
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(hits(page, 10).into_iter().map(|mut h| {
+            h.media = "tv".into();
+            h
+        }).collect())
+    }
+
+    pub async fn tv(&self, id: i64) -> Result<TmdbItem> {
+        self.details("tv", id).await
+    }
+
+    pub async fn season(&self, tv_id: i64, season: i32) -> Result<Vec<Episode>> {
+        let rb = self.get(&format!("tv/{tv_id}/season/{season}")).query(&[("language", self.language.as_str())]);
+        let s: RawSeason = self.json(rb).await?;
+        Ok(s
+            .episodes
+            .into_iter()
+            .map(|e| Episode {
+                season: e.season_number,
+                episode: e.episode_number,
+                name: e.name,
+                overview: e.overview,
+                air_date: e.air_date.filter(|d| !d.is_empty()),
+                runtime: e.runtime,
+                still_url: e.still_path.map(|p| format!("https://image.tmdb.org/t/p/w300{p}")),
+            })
+            .collect())
+    }
+
     pub async fn movie(&self, id: i64) -> Result<TmdbItem> {
         self.details("movie", id).await
     }
@@ -661,7 +769,11 @@ impl Tmdb {
             ("language", self.language.as_str()),
             (
                 "append_to_response",
-                "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,release_dates",
+                if kind == "tv" {
+                    "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,content_ratings"
+                } else {
+                    "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,release_dates"
+                },
             ),
             ("include_video_language", videos_langs.as_str()),
             ("include_image_language", videos_langs.as_str()),
@@ -691,7 +803,12 @@ impl Tmdb {
             .map(|i| i.file_path.clone())
             .or(d.poster_path.clone());
         let country = self.language.split('-').nth(1).unwrap_or("US").to_uppercase();
-        let certification = d.release_dates.as_ref().and_then(|r| certification(r, &country));
+        let certification = d.release_dates.as_ref().and_then(|r| certification(r, &country)).or_else(|| {
+            let pick = |c: &str| {
+                d.content_ratings.results.iter().find(|r| r.iso_3166_1 == c && !r.rating.is_empty()).map(|r| r.rating.clone())
+            };
+            pick(&country).or_else(|| pick("US"))
+        });
 
         let trailer_key = pick_trailer(&d.videos.results, &lang_short);
         let is_tv = kind == "tv";
@@ -734,6 +851,11 @@ impl Tmdb {
                 v
             },
             similar: d.recommendations.map(|p| hits(p, 20)).unwrap_or_default(),
+            seasons: {
+                let mut s = d.seasons;
+                s.sort_by_key(|x| if x.number == 0 { i32::MAX } else { x.number });
+                s
+            },
             runtime: if is_tv { d.episode_run_time.first().copied() } else { d.runtime },
             trailer_key,
             imdb_id: d.imdb_id.or(d.external_ids.imdb_id),
@@ -860,7 +982,7 @@ mod tests {
     }
 
     fn hit(id: i64) -> MovieHit {
-        MovieHit { id, title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10 }
+        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10 }
     }
 
     #[test]

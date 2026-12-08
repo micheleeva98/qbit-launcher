@@ -162,6 +162,10 @@ export default function SettingsScreen({
             />
           </label>
           <label className="check">
+            <input type="checkbox" checked={s.autoNextEpisode} onChange={(e) => set("autoNextEpisode", e.target.checked)} />
+            TV: when you play an episode, start downloading the next one
+          </label>
+          <label className="check">
             <input type="checkbox" checked={s.autoStartQbt} onChange={(e) => set("autoStartQbt", e.target.checked)} />
             Start qBittorrent automatically if it isn't running
           </label>

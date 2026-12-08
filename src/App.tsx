@@ -7,6 +7,7 @@ import BrowseView from "./BrowseView";
 import MovieView from "./MovieView";
 import { NavContext, Target } from "./nav";
 import PersonView from "./PersonView";
+import ShowView from "./ShowView";
 import PrefsBar from "./PrefsBar";
 import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
@@ -164,7 +165,7 @@ export default function App() {
           </header>
           <UpdateBanner />
 
-          {view === "home" && target && (target.kind === "query" || target.kind === "id") && (
+          {view === "home" && target && (target.kind === "query" || target.kind === "id" || target.kind === "tv") && (
             <PrefsBar prefs={settings.prefs} onChange={savePrefs} />
           )}
 
@@ -173,7 +174,18 @@ export default function App() {
               {target && (
                 <button className="link back" onClick={nav.back}>← Back</button>
               )}
-              {target?.kind === "person" ? (
+              {target?.kind === "tv" ? (
+                <ShowView
+                  id={target.id}
+                  prefs={settings.prefs}
+                  onPrefs={savePrefs}
+                  onStarted={(hash) => {
+                    setHighlight(hash);
+                    downloads.refresh();
+                    setView("library");
+                  }}
+                />
+              ) : target?.kind === "person" ? (
                 <PersonView id={target.id} />
               ) : target?.kind === "browse" ? (
                 <BrowseView genre={target.genre} keyword={target.keyword} />
@@ -194,7 +206,9 @@ export default function App() {
                 <HomeView hasTmdbKey={!!settings.tmdbKey} onOpenSettings={() => setView("settings")} />
               )}
             </div>
-            {view === "library" && <LibraryView highlight={highlight} deleteAfterDays={settings.deleteAfterDays} />}
+            {view === "library" && (
+              <LibraryView highlight={highlight} deleteAfterDays={settings.deleteAfterDays} autoNext={settings.autoNextEpisode} prefs={settings.prefs} />
+            )}
             {view === "watched" && <WatchedView />}
             {view === "watchlist" && <WatchlistView onOpen={(id) => openMovie({ kind: "id", id })} />}
             {view === "settings" && (

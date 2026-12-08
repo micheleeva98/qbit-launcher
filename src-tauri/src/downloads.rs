@@ -36,6 +36,58 @@ pub struct DownloadMeta {
     pub subtitle_path: Option<String>,
     /// age rating at download time (e.g. "VM14")
     pub certification: Option<String>,
+    // ---- TV (media == "tv"; tmdb_id is the show's id)
+    pub media: Option<String>,
+    pub season: Option<i32>,
+    /// None for a season pack
+    pub episode: Option<i32>,
+    /// episodes played, as "S01E03"
+    pub watched_episodes: Vec<String>,
+}
+
+impl DownloadMeta {
+    pub fn is_tv(&self) -> bool {
+        self.media.as_deref() == Some("tv")
+    }
+}
+
+/// "S01E02", "s1e2", "1x02" anywhere in a file name -> (season, episode).
+pub fn parse_episode(name: &str) -> Option<(i32, i32)> {
+    let b = name.as_bytes();
+    let digits = |from: usize| -> (i32, usize) {
+        let mut i = from;
+        let mut v = 0i32;
+        while i < b.len() && b[i].is_ascii_digit() && i - from < 4 {
+            v = v * 10 + (b[i] - b'0') as i32;
+            i += 1;
+        }
+        (v, i)
+    };
+    for i in 0..b.len() {
+        let boundary = i == 0 || !b[i - 1].is_ascii_alphanumeric();
+        if !boundary {
+            continue;
+        }
+        // SxxEyy
+        if (b[i] == b's' || b[i] == b'S') && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+            let (s, j) = digits(i + 1);
+            if j < b.len() && (b[j] == b'e' || b[j] == b'E') && j + 1 < b.len() && b[j + 1].is_ascii_digit() {
+                let (e, _) = digits(j + 1);
+                return Some((s, e));
+            }
+        }
+        // NxNN
+        if b[i].is_ascii_digit() {
+            let (s, j) = digits(i);
+            if j - i <= 2 && j < b.len() && (b[j] == b'x' || b[j] == b'X') && j + 1 < b.len() && b[j + 1].is_ascii_digit() {
+                let (e, k) = digits(j + 1);
+                if k - (j + 1) >= 2 && (k >= b.len() || !b[k].is_ascii_alphanumeric()) {
+                    return Some((s, e));
+                }
+            }
+        }
+    }
+    None
 }
 
 pub type MetaStore = HashMap<String, DownloadMeta>;
@@ -76,6 +128,16 @@ pub struct MainFile {
     pub path: Option<String>,
 }
 
+/// One episode file inside a TV download.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeFile {
+    pub season: i32,
+    pub episode: i32,
+    #[serde(flatten)]
+    pub file: MainFile,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadStatus {
@@ -89,10 +151,14 @@ pub struct DownloadStatus {
     pub num_seeds: i64,
     pub paused: bool,
     pub complete: bool,
+    /// whole torrent done (for TV packs: every episode)
+    pub complete_all: bool,
     pub meta: Option<DownloadMeta>,
     pub main_file: Option<MainFile>,
     /// Files other than the movie that are still set to download.
     pub other_file_ids: Vec<i64>,
+    /// TV: every episode file, in order
+    pub episodes: Vec<EpisodeFile>,
 }
 
 const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "mov", "wmv", "ts", "m2ts", "webm", "mpg", "mpeg"];
@@ -161,7 +227,7 @@ pub fn resolve_path(t: &TorrentInfo, file_name: &str, single_file: bool) -> Opti
 }
 
 pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Option<DownloadMeta>) -> DownloadStatus {
-    let main = pick_main(files).map(|f| {
+    let to_main = |f: &TorrentFile| {
         let (contiguous_bytes, tail_done) = contiguous(f, pieces);
         MainFile {
             index: f.index.unwrap_or(0),
@@ -172,11 +238,39 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
             tail_done,
             path: resolve_path(t, &f.name, files.len() == 1),
         }
-    });
+    };
+    let tv = meta.as_ref().is_some_and(|m| m.is_tv());
+    let mut episodes: Vec<EpisodeFile> = if tv {
+        files
+            .iter()
+            .filter(|f| is_video(&f.name) && !is_sample(&f.name))
+            .filter_map(|f| {
+                let file_name = f.name.rsplit(['/', '\\']).next().unwrap_or(&f.name);
+                let (s, e) = parse_episode(file_name).or_else(|| parse_episode(&f.name))?;
+                Some(EpisodeFile { season: s, episode: e, file: to_main(f) })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    episodes.sort_by_key(|e| (e.season, e.episode));
+    // TV: the "main" file is the first episode not watched yet (what Play opens).
+    let main = if tv && !episodes.is_empty() {
+        let watched = meta.as_ref().map(|m| m.watched_episodes.clone()).unwrap_or_default();
+        episodes
+            .iter()
+            .find(|e| !watched.contains(&format!("S{:02}E{:02}", e.season, e.episode)))
+            .or(episodes.last())
+            .map(|e| e.file.clone())
+    } else {
+        pick_main(files).map(to_main)
+    };
+    // Files to skip: for a movie everything but the movie; for TV only non-video files.
     let other_file_ids = match &main {
         Some(m) => files
             .iter()
             .filter(|f| f.index != Some(m.index) && f.priority != 0)
+            .filter(|f| !tv || !is_video(&f.name) || is_sample(&f.name))
             .filter_map(|f| f.index)
             .collect(),
         None => Vec::new(),
@@ -194,8 +288,10 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         paused: s.starts_with("paused") || s.starts_with("stopped"),
         complete: main.as_ref().map(|m| m.progress >= 1.0).unwrap_or(t.progress >= 1.0),
         meta,
+        complete_all: t.progress >= 1.0,
         main_file: main,
         other_file_ids,
+        episodes,
     }
 }
 
@@ -205,6 +301,32 @@ mod tests {
 
     fn file(i: i64, name: &str, size: i64, range: [i64; 2], progress: f64) -> TorrentFile {
         TorrentFile { index: Some(i), name: name.into(), size, progress, priority: 1, piece_range: range.to_vec() }
+    }
+
+    #[test]
+    fn parses_episode_numbers() {
+        assert_eq!(parse_episode("Show.Name.S01E02.1080p.mkv"), Some((1, 2)));
+        assert_eq!(parse_episode("show s2e10 720p.mkv"), Some((2, 10)));
+        assert_eq!(parse_episode("Show - 3x07 - Title.mkv"), Some((3, 7)));
+        assert_eq!(parse_episode("Movie.2019.1920x1080.mkv"), None);
+        assert_eq!(parse_episode("Show.S01.Complete"), None);
+    }
+
+    #[test]
+    fn tv_pack_lists_episodes_and_plays_next_unwatched() {
+        let files = vec![
+            file(0, "Show.S01/Show.S01E02.mkv", 500, [5, 9], 0.0),
+            file(1, "Show.S01/Show.S01E01.mkv", 500, [0, 4], 1.0),
+            file(2, "Show.S01/Show.S01E01.sample.mkv", 5, [0, 0], 0.0),
+            file(3, "Show.S01/info.nfo", 1, [9, 9], 0.0),
+        ];
+        let t = TorrentInfo { hash: "h".into(), name: "Show.S01".into(), ..Default::default() };
+        let meta = DownloadMeta { media: Some("tv".into()), watched_episodes: vec!["S01E01".into()], ..Default::default() };
+        let st = status(&t, &files, &[2, 2, 2, 2, 2, 0, 0, 0, 0, 0], Some(meta));
+        assert_eq!(st.episodes.iter().map(|e| e.episode).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(st.main_file.unwrap().index, 0); // E02 is file 0
+        // only the sample and the nfo are skipped, not the other episode
+        assert_eq!(st.other_file_ids, vec![2, 3]);
     }
 
     #[test]

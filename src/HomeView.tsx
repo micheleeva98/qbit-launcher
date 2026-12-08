@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
+import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
+import { nextEpisode } from "./tv";
 import { useNav } from "./nav";
 import { Poster, PosterRow, SuggestionActions } from "./Posters";
 import { useFeedbackCtx } from "./useFeedback";
@@ -27,6 +28,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const [recs, setRecs] = useState<Recommendation[] | null>(null);
   const [next, setNext] = useState<NextPart[]>([]);
   const [genres, setGenres] = useState<NamedRef[]>([]);
+  const [shows, setShows] = useState<(MovieHit & { next: string })[]>([]);
   const [genreRows, setGenreRows] = useState<{ genre: NamedRef; items: MovieHit[] }[]>([]);
   const fb = useFeedbackCtx();
   const feedback = fb.data;
@@ -57,7 +59,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     const watched: number[] = [];
     for (const d of downloads.items) {
       const m = d.meta;
-      if (!m?.tmdbId) continue;
+      if (!m?.tmdbId || m.media === "tv") continue;
       owned.push(m.tmdbId);
       if (m.watchedAt) {
         watched.push(m.tmdbId);
@@ -117,6 +119,29 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     };
   }, [hasTmdbKey, seedKey, !!feedback]);
 
+  // "Continue your shows": next episode after the last one you watched, if it has aired.
+  const tvKey = (feedback?.tv ?? []).map((s) => `${s.id}:${s.episodes.length}`).join(",");
+  useEffect(() => {
+    if (!hasTmdbKey || !feedback?.tv.length) return setShows([]);
+    let cancelled = false;
+    const recent = [...feedback.tv].sort((a, b) => b.at - a.at).slice(0, 8);
+    Promise.all(
+      recent.map(async (s) => {
+        const last = [...s.episodes].sort().pop();
+        if (!last) return null;
+        const [se, ep] = last.slice(1).split("E").map(Number);
+        const show = await api.tmdbTv(s.id).catch(() => null);
+        if (!show) return null;
+        const next = await nextEpisode(show, se, ep).catch(() => null);
+        if (!next || s.episodes.includes(epKey(next.season, next.episode))) return null;
+        return { id: show.id, media: "tv", title: show.title, originalTitle: show.originalTitle, year: show.year, posterUrl: show.posterUrl, overview: show.overview, popularity: 0, voteCount: 0, next: epKey(next.season, next.episode) };
+      }),
+    ).then((r) => !cancelled && setShows(r.filter((x): x is NonNullable<typeof x> => !!x)));
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTmdbKey, tvKey]);
+
   const ownedKey = [...watched, "|", ...owned].join(",");
   useEffect(() => {
     if (!hasTmdbKey || !watched.length) return setNext([]);
@@ -142,6 +167,17 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         ))}
       </div>
       {error && <div className="error">{error}</div>}
+
+      {shows.length > 0 && (
+        <section>
+          <h2>Continue your shows</h2>
+          <div className="row">
+            {shows.map((m) => (
+              <Poster key={m.id} m={m} sub={`next ${m.next}`} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {next.length > 0 && (
         <section>

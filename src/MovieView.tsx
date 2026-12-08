@@ -7,6 +7,7 @@ import { useReleaseSearch } from "./useReleaseSearch";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import TrailerModal from "./TrailerModal";
+import ShowView from "./ShowView";
 
 import { useNav } from "./nav";
 import { PosterRow } from "./Posters";
@@ -30,7 +31,9 @@ export default function MovieView({
   onStarted: (hash: string) => void;
 }) {
   const [hits, setHits] = useState<MovieHit[] | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<{ id: number; tv: boolean } | null>(null);
+  const selectedId = selected && !selected.tv ? selected.id : null;
+  const setSelectedId = (id: number | null, tv = false) => setSelected(id === null ? null : { id, tv });
   const [movie, setMovie] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,11 +51,19 @@ export default function MovieView({
     }
     const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
     const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
-    api
-      .tmdbSearchMovies(q, year)
-      .then((h) => {
-        setHits(h);
-        if (h.length) setSelectedId(h[0].id);
+    // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
+    Promise.all([api.tmdbSearchMovies(q, year), api.tmdbSearchTv(q, year).catch(() => [] as MovieHit[])])
+      .then(([movies, shows]) => {
+        const tv = shows.map((s) => ({ ...s, media: "tv" }));
+        const tvFirst = tv.length > 0 && (!movies.length || tv[0].popularity > movies[0].popularity * 1.2);
+        const merged: MovieHit[] = [];
+        const [a, b] = tvFirst ? [tv, movies] : [movies, tv];
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          if (a[i]) merged.push(a[i]);
+          if (b[i] && i < 3) merged.push(b[i]);
+        }
+        setHits(merged);
+        if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })
       .catch((e) => setError(`TMDB search failed: ${e}`));
   }, [target, hasTmdbKey]);
@@ -72,22 +83,32 @@ export default function MovieView({
     );
   if (error) return <div className="notice error">{error}</div>;
   if (hits === null) return <div className="notice muted">Looking up “{query}” on TMDB…</div>;
-  if (!hits.length && target.kind === "query") return <div className="notice">TMDB has no movie called “{query}”. Check the spelling, or try the original title.</div>;
+  if (!hits.length && target.kind === "query") return <div className="notice">TMDB has no movie or show called “{query}”. Check the spelling, or try the original title.</div>;
 
   return (
     <div className="movie-page">
       {hits.length > 1 && (
         <div className="candidates">
           <span className="muted small">Not this one?</span>
-          {hits.slice(0, 8).map((h) => (
-            <button key={h.id} className={`cand ${h.id === selectedId ? "active" : ""}`} onClick={() => setSelectedId(h.id)} title={h.title}>
-              {h.posterUrl ? <img src={h.posterUrl} alt="" /> : <div className="noposter">?</div>}
-              <span>{h.title}{h.year ? ` (${h.year})` : ""}</span>
-            </button>
-          ))}
+          {hits.slice(0, 9).map((h) => {
+            const tv = h.media === "tv";
+            const on = selected?.id === h.id && selected.tv === tv;
+            return (
+              <button key={`${h.media}-${h.id}`} className={`cand ${on ? "active" : ""}`} onClick={() => setSelectedId(h.id, tv)} title={h.title}>
+                {h.posterUrl ? <img src={h.posterUrl} alt="" /> : <div className="noposter">?</div>}
+                <span>
+                  {tv && <span className="tv-tag">TV</span>}
+                  {h.title}
+                  {h.year ? ` (${h.year})` : ""}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
-      {!movie ? (
+      {selected?.tv ? (
+        <ShowView key={selected.id} id={selected.id} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+      ) : !movie ? (
         <div className="notice muted">Loading…</div>
       ) : (
         <>
@@ -106,7 +127,8 @@ export default function MovieView({
   );
 }
 
-function Hero({ movie: t }: { movie: TmdbItem }) {
+export function Hero({ movie: t }: { movie: TmdbItem }) {
+  const tv = t.mediaType === "tv";
   const wl = useWatchlistCtx();
   const onList = wl.has(t.id);
   const [trailer, setTrailer] = useState(false);
@@ -127,7 +149,7 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
           {t.voteCount > 0 && <span>★ {t.voteAverage.toFixed(1)}</span>}
           {t.runtime && <span>{formatRuntime(t.runtime)}</span>}
           {t.genreRefs.map((g) => (
-            <button key={g.id} className="chip" onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
+            <button key={g.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
           ))}
         </div>
         {t.crew.length > 0 && (
@@ -150,6 +172,7 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
           {t.trailerKey && (
             <button className="secondary" onClick={() => setTrailer(true)}>▶ Trailer</button>
           )}
+          {!tv && (<>
           <button className="secondary" onClick={() => (onList ? wl.remove(t.id) : wl.add(t))}>
             {onList ? "✓ On watchlist" : "+ Watchlist"}
           </button>
@@ -158,9 +181,10 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
           </button>
           <button className={`secondary ${fb.rating(t.id) === "liked" ? "on" : ""}`} title="Liked it / more like this" onClick={() => (fb.rating(t.id) === "liked" ? fb.clearRating(t.id) : fb.like(hit))}>👍</button>
           <button className={`secondary ${fb.rating(t.id) === "disliked" ? "on" : ""}`} title="Didn't like it / not interested" onClick={() => (fb.rating(t.id) === "disliked" ? fb.clearRating(t.id) : fb.dislike(hit))}>👎</button>
+          </>)}
           <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
           {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
-          <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>
+          {!tv && <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>}
         </div>
         {t.collectionName && t.collectionId && (
           <div className="small muted">Part of {t.collectionName}</div>
@@ -168,7 +192,7 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
         {t.keywords.length > 0 && (
           <div className="chips small-chips">
             {t.keywords.map((k) => (
-              <button key={k.id} className="chip" onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
+              <button key={k.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
             ))}
           </div>
         )}
@@ -178,7 +202,7 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
   );
 }
 
-const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
+export const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
   audioLanguage: (p) => `${LANGUAGE_NAMES[p.audioLanguage] ?? p.audioLanguage} audio`,
   resolution: (p) => `max ${p.resolution}`,
   maxSizeGb: (p) => `max ${p.maxSizeGb} GB`,
@@ -187,7 +211,7 @@ const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
     (p: Prefs) => string
   >),
 };
-const RELAX: Record<Blocker, Partial<Prefs>> = {
+export const RELAX: Record<Blocker, Partial<Prefs>> = {
   audioLanguage: { audioLanguage: "any" },
   resolution: { resolution: "any" },
   maxSizeGb: { maxSizeGb: 0 },

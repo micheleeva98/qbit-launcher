@@ -1,5 +1,8 @@
 import { formatRuntime } from "./MovieView";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+import { epKey } from "./api";
+import type { Prefs } from "./rank";
+import { queueNextEpisode } from "./tv";
 import { api, formatSize, formatSpeed } from "./api";
 import { formatDuration } from "./ready";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
@@ -9,7 +12,39 @@ import { useNav } from "./nav";
 type Filter = "all" | "downloading" | "ready" | "watched";
 type Sort = "added" | "title" | "year" | "size";
 
-export default function LibraryView({ highlight, deleteAfterDays }: { highlight: string | null; deleteAfterDays: number }) {
+const LibCtx = createContext<{ autoNext: boolean; prefs: Prefs | null }>({ autoNext: false, prefs: null });
+
+/** "Show · S01E03" / "Show · Season 1" for TV, the title for movies. */
+export function displayTitle(d: DownloadView) {
+  const m = d.meta;
+  const base = m?.title ?? d.name;
+  if (m?.media !== "tv") return base;
+  if (m.episode != null && m.season != null) return `${base} · ${epKey(m.season, m.episode)}`;
+  // season pack: name the episode Play will open next
+  const next = d.mainFile && d.episodes?.find((e) => e.index === d.mainFile!.index);
+  if (next) return `${base} · ${epKey(next.season, next.episode)}`;
+  return m.season != null ? `${base} · Season ${m.season}` : base;
+}
+
+export default function LibraryView({
+  highlight,
+  deleteAfterDays,
+  autoNext,
+  prefs,
+}: {
+  highlight: string | null;
+  deleteAfterDays: number;
+  autoNext: boolean;
+  prefs: Prefs;
+}) {
+  return (
+    <LibCtx.Provider value={{ autoNext, prefs }}>
+      <Library highlight={highlight} deleteAfterDays={deleteAfterDays} />
+    </LibCtx.Provider>
+  );
+}
+
+function Library({ highlight, deleteAfterDays }: { highlight: string | null; deleteAfterDays: number }) {
   const { items, error, freeSpace } = useDownloadsCtx();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
@@ -26,7 +61,7 @@ export default function LibraryView({ highlight, deleteAfterDays }: { highlight:
   const playable = (d: DownloadView) => d.complete || !!d.ready?.ready;
   const group = (d: DownloadView): Exclude<Filter, "all"> =>
     d.meta?.watchedAt ? "watched" : playable(d) ? "ready" : "downloading";
-  const title = (d: DownloadView) => d.meta?.title ?? d.name;
+  const title = displayTitle;
   const needle = q.trim().toLowerCase();
   const sorted = items
     .filter((d) => !needle || title(d).toLowerCase().includes(needle) || (d.meta?.releaseName ?? "").toLowerCase().includes(needle))
@@ -127,10 +162,24 @@ function usePlay(d: DownloadView) {
     setInfo(null);
     f().catch((e) => setErr(String(e)));
   };
+  const lib = useContext(LibCtx);
+  const fb = useFeedbackCtx();
+  const { items } = useDownloadsCtx();
   const play = run(async () => {
     const r = await api.playDownload(d.hash);
     if (r.player === "default" && wantsLang)
       setInfo("Opened in your default player, which picks its own audio track. Install VLC so the launcher can choose the language.");
+    // TV: remember the episode, and fetch the next one in the background.
+    const m = d.meta;
+    const ep = d.episodes?.find((e) => e.index === d.mainFile?.index);
+    if (m?.media === "tv" && m.tmdbId && ep) {
+      fb.setEpisodes({ id: m.tmdbId, title: m.title, posterUrl: m.posterUrl, year: m.year }, [epKey(ep.season, ep.episode)], true);
+      if (lib.autoNext && lib.prefs && m.episode != null) {
+        queueNextEpisode(m, ep.season, ep.episode, lib.prefs, items)
+          .then((msg) => msg && setInfo(msg))
+          .catch(() => {});
+      }
+    }
   });
   return { err, info, play, run };
 }
@@ -163,11 +212,13 @@ function RemoveLinks({ d, run }: { d: DownloadView; run: (f: () => Promise<unkno
 
 function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterDays: number; highlight: boolean }) {
   const { err, info, play, run } = usePlay(d);
-  const title = d.meta?.title ?? d.name;
+  const title = displayTitle(d);
   const w = d.meta?.watchedAt;
   const daysLeft = w && deleteAfterDays > 0 ? Math.max(0, Math.ceil((w + deleteAfterDays * 86400 - Date.now() / 1000) / 86400)) : null;
+  const nav = useNav();
   const pct = Math.round((d.mainFile?.progress ?? d.progress) * 100);
-  const badge = w ? (d.meta?.keep ? "Kept" : daysLeft != null ? `Deleted in ${daysLeft} d` : "Watched") : d.complete ? "Ready" : `Ready · ${pct}%`;
+  const nextEp = d.meta?.media === "tv" ? d.episodes?.find((e) => e.index === d.mainFile?.index) : undefined;
+  const badge = nextEp && !d.completeAll && !w ? `${epKey(nextEp.season, nextEp.episode)} · ${pct}%` : nextEp ? `Next: ${epKey(nextEp.season, nextEp.episode)}` : w ? (d.meta?.keep ? "Kept" : daysLeft != null ? `Deleted in ${daysLeft} d` : "Watched") : d.complete ? "Ready" : `Ready · ${pct}%`;
   return (
     <div className={`tile ${highlight ? "hl" : ""}`}>
       <button className="tile-poster" onClick={play} title={`Play ${title}`}>
@@ -189,6 +240,9 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
       {info && <div className="muted small">{info}</div>}
       <div className="tile-actions">
         <button className="link small" disabled={!d.mainFile?.path} onClick={run(() => api.showInFolder(d.hash))}>Folder</button>
+        {d.meta?.media === "tv" && d.meta.tmdbId && (
+          <button className="link small" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>Episodes</button>
+        )}
         {w && deleteAfterDays > 0 && (
           <button className="link small" onClick={run(() => api.setKeep(d.hash, !d.meta?.keep))}>{d.meta?.keep ? "Unkeep" : "Keep"}</button>
         )}
@@ -200,8 +254,9 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
 
 function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean }) {
   const { err, info, play, run } = usePlay(d);
+  const nav = useNav();
   const m = d.mainFile;
-  const title = d.meta?.title ?? d.name;
+  const title = displayTitle(d);
   const ready = d.ready?.ready ?? false;
   const failed = d.state === "error" || d.state === "missingFiles";
 
@@ -252,6 +307,9 @@ function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean })
               <button className="secondary" onClick={run(() => api.pauseDownload(d.hash))}>Pause</button>
             ))}
           <button className="link" disabled={!m?.path} onClick={run(() => api.showInFolder(d.hash))}>Show in folder</button>
+          {d.meta?.media === "tv" && d.meta.tmdbId && (
+            <button className="link" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>Episodes</button>
+          )}
           <RemoveLinks d={d} run={run} />
         </div>
       </div>
