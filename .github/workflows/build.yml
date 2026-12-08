@@ -20,6 +20,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Frontend tests
+        run: npm test
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test

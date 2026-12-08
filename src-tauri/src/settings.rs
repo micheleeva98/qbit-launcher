@@ -8,16 +8,41 @@ use tauri::{AppHandle, Manager};
 const KEYRING_SERVICE: &str = "qbit-launcher";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    // qBittorrent connection
     pub url: String,
     pub username: String,
     pub remember_password: bool,
+    // TMDB
+    pub tmdb_key: String,
+    /// TMDB language for titles and plots, e.g. "it-IT"
+    pub tmdb_language: String,
+    // Adding torrents
+    /// Empty = qBittorrent's default
+    pub save_path: String,
+    pub category: String,
+    pub add_stopped: bool,
+    // Search defaults
+    /// ISO 639-1 codes pre-selected in the language filter
+    pub preferred_languages: Vec<String>,
+    pub hide_cam: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { url: "http://localhost:8080".into(), username: "admin".into(), remember_password: true }
+        Self {
+            url: "http://localhost:8080".into(),
+            username: "admin".into(),
+            remember_password: true,
+            tmdb_key: String::new(),
+            tmdb_language: "it-IT".into(),
+            save_path: String::new(),
+            category: String::new(),
+            add_stopped: false,
+            preferred_languages: Vec::new(),
+            hide_cam: true,
+        }
     }
 }
 
