@@ -4,6 +4,30 @@
 
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use tokio::sync::Semaphore;
+
+/// One HTTP client for the whole app, so TLS connections to TMDB are reused
+/// across commands instead of a new handshake per call.
+fn shared_http() -> Client {
+    static HTTP: OnceLock<Client> = OnceLock::new();
+    HTTP.get_or_init(|| {
+        Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .pool_max_idle_per_host(16)
+            .build()
+            .expect("http client")
+    })
+    .clone()
+}
+
+/// At most this many TMDB requests in flight: the home page fires dozens at
+/// once and TMDB answers bursts with 429.
+const MAX_IN_FLIGHT: usize = 12;
+fn limiter() -> &'static Semaphore {
+    static S: OnceLock<Semaphore> = OnceLock::new();
+    S.get_or_init(|| Semaphore::new(MAX_IN_FLIGHT))
+}
 
 const DEFAULT_BASE: &str = "https://api.themoviedb.org/3/";
 
@@ -577,7 +601,7 @@ impl Tmdb {
         if key.is_empty() {
             return Err(TmdbError::NoKey);
         }
-        let http = Client::builder().timeout(std::time::Duration::from_secs(15)).build()?;
+        let http = shared_http();
         let language = if language.trim().is_empty() { "en-US" } else { language.trim() };
         Ok(Self { http, base: base.into(), key: key.into(), language: language.into() })
     }
@@ -593,13 +617,34 @@ impl Tmdb {
         }
     }
 
+    /// Sends with the shared in-flight limit; on 429 waits (Retry-After,
+    /// capped) and retries twice before giving up.
     async fn json<T: for<'de> Deserialize<'de>>(&self, rb: RequestBuilder) -> Result<T> {
-        let resp = rb.send().await?;
-        match resp.status() {
-            s if s.is_success() => Ok(resp.json().await?),
-            StatusCode::UNAUTHORIZED => Err(TmdbError::BadKey),
-            StatusCode::TOO_MANY_REQUESTS => Err(TmdbError::RateLimited),
-            s => Err(TmdbError::Status(s.as_u16())),
+        let mut attempt = 0;
+        loop {
+            // GETs have no body, so they always clone.
+            let req = rb.try_clone().expect("GET request clones");
+            let resp = {
+                let _permit = limiter().acquire().await.expect("limiter open");
+                req.send().await?
+            };
+            match resp.status() {
+                s if s.is_success() => return Ok(resp.json().await?),
+                StatusCode::UNAUTHORIZED => return Err(TmdbError::BadKey),
+                StatusCode::TOO_MANY_REQUESTS if attempt < 2 => {
+                    attempt += 1;
+                    let secs = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.5)
+                        .clamp(0.1, 3.0);
+                    tokio::time::sleep(std::time::Duration::from_secs_f64(secs * attempt as f64)).await;
+                }
+                StatusCode::TOO_MANY_REQUESTS => return Err(TmdbError::RateLimited),
+                s => return Err(TmdbError::Status(s.as_u16())),
+            }
         }
     }
 
@@ -1182,5 +1227,24 @@ mod tests {
         let c = client(&server, "k");
         assert!(matches!(c.check().await, Err(TmdbError::BadKey)));
         assert!(matches!(c.search_movies("x", None).await, Err(TmdbError::RateLimited)));
+    }
+
+    #[tokio::test]
+    async fn rate_limit_is_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/1/recommendations"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "0.1"))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/1/recommendations"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"results": [{"id": 7, "title": "X"}]})))
+            .mount(&server)
+            .await;
+        let c = client(&server, "k");
+        let r = c.recommendations(1).await.expect("retried");
+        assert_eq!(r[0].id, 7);
     }
 }
