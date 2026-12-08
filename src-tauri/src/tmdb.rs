@@ -45,18 +45,57 @@ pub struct TmdbItem {
     pub trailer_key: Option<String>,
     pub imdb_id: Option<String>,
     pub tmdb_url: String,
+    /// Other known titles (other countries/languages), used to match release names.
+    pub alt_titles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MovieHit {
+    pub id: i64,
+    pub title: String,
+    pub original_title: String,
+    pub year: Option<i32>,
+    pub poster_url: Option<String>,
+    pub overview: String,
+    pub popularity: f64,
+    pub vote_count: i64,
 }
 
 #[derive(Deserialize)]
-struct SearchPage {
-    results: Vec<SearchHit>,
+struct MovieSearchPage {
+    results: Vec<MovieSearchHit>,
 }
 
 #[derive(Deserialize)]
-struct SearchHit {
+struct MovieSearchHit {
     id: i64,
     #[serde(default)]
+    title: String,
+    #[serde(default)]
+    original_title: String,
+    release_date: Option<String>,
+    poster_path: Option<String>,
+    #[serde(default)]
+    overview: String,
+    #[serde(default)]
     popularity: f64,
+    #[serde(default)]
+    vote_count: i64,
+}
+
+#[derive(Deserialize, Default)]
+struct AltTitle {
+    title: String,
+}
+
+#[derive(Deserialize, Default)]
+struct AltTitles {
+    // movies use "titles", tv uses "results"
+    #[serde(default)]
+    titles: Vec<AltTitle>,
+    #[serde(default)]
+    results: Vec<AltTitle>,
 }
 
 #[derive(Deserialize, Default)]
@@ -117,6 +156,8 @@ struct Details {
     videos: Videos,
     #[serde(default)]
     external_ids: ExternalIds,
+    #[serde(default)]
+    alternative_titles: AltTitles,
 }
 
 #[derive(Clone)]
@@ -171,46 +212,34 @@ impl Tmdb {
         Ok(())
     }
 
-    /// Find the best match for a title. `year` narrows movie searches and
-    /// is retried without if nothing matches (release years are often off by one).
-    pub async fn lookup(&self, title: &str, year: Option<i32>, is_tv: bool) -> Result<Option<TmdbItem>> {
-        let kind = if is_tv { "tv" } else { "movie" };
-        let mut id = self.search(kind, title, year).await?;
-        if id.is_none() && year.is_some() {
-            id = self.search(kind, title, None).await?;
+    /// Movie candidates for what the user typed, most relevant first.
+    pub async fn search_movies(&self, query: &str, year: Option<i32>) -> Result<Vec<MovieHit>> {
+        let mut rb = self
+            .get("search/movie")
+            .query(&[("query", query), ("language", &self.language), ("include_adult", "false")]);
+        if let Some(y) = year {
+            rb = rb.query(&[("year", y.to_string())]);
         }
-        // Movie names sometimes turn out to be shows and vice versa.
-        let (kind, id) = match id {
-            Some(id) => (kind, Some(id)),
-            None => {
-                let other = if is_tv { "movie" } else { "tv" };
-                (other, self.search(other, title, year).await?)
-            }
-        };
-        match id {
-            Some(id) => self.details(kind, id).await.map(Some),
-            None => Ok(None),
-        }
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(page
+            .results
+            .into_iter()
+            .take(10)
+            .map(|h| MovieHit {
+                id: h.id,
+                year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
+                title: h.title,
+                original_title: h.original_title,
+                poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
+                overview: h.overview,
+                popularity: h.popularity,
+                vote_count: h.vote_count,
+            })
+            .collect())
     }
 
-    async fn search(&self, kind: &str, title: &str, year: Option<i32>) -> Result<Option<i64>> {
-        let mut rb = self
-            .get(&format!("search/{kind}"))
-            .query(&[("query", title), ("language", &self.language), ("include_adult", "false")]);
-        if let Some(y) = year {
-            let param = if kind == "tv" { "first_air_date_year" } else { "year" };
-            rb = rb.query(&[(param, y.to_string())]);
-        }
-        let page: SearchPage = self.json(rb).await?;
-        // TMDB's ordering is relevance; take the first hit, but prefer a much
-        // more popular one in the top 3 (avoids obscure same-name entries).
-        let top: Vec<&SearchHit> = page.results.iter().take(3).collect();
-        let best = top.iter().copied().fold(None::<&SearchHit>, |acc, h| match acc {
-            None => Some(h),
-            Some(a) if h.popularity > a.popularity * 5.0 => Some(h),
-            a => a,
-        });
-        Ok(best.map(|h| h.id))
+    pub async fn movie(&self, id: i64) -> Result<TmdbItem> {
+        self.details("movie", id).await
     }
 
     async fn details(&self, kind: &str, id: i64) -> Result<TmdbItem> {
@@ -218,7 +247,7 @@ impl Tmdb {
         let videos_langs = format!("{lang_short},en,null");
         let rb = self.get(&format!("{kind}/{id}")).query(&[
             ("language", self.language.as_str()),
-            ("append_to_response", "videos,external_ids"),
+            ("append_to_response", "videos,external_ids,alternative_titles"),
             ("include_video_language", videos_langs.as_str()),
         ]);
         let mut d: Details = self.json(rb).await?;
@@ -254,6 +283,13 @@ impl Tmdb {
             trailer_key,
             imdb_id: d.imdb_id.or(d.external_ids.imdb_id),
             tmdb_url: format!("https://www.themoviedb.org/{kind}/{id}"),
+            alt_titles: d
+                .alternative_titles
+                .titles
+                .into_iter()
+                .chain(d.alternative_titles.results)
+                .map(|t| t.title)
+                .collect(),
         })
     }
 }
@@ -297,64 +333,71 @@ mod tests {
         "external_ids": {"imdb_id": "tt15239678"}
     }"#;
 
+    #[tokio::test]
+    async fn search_movies_and_alt_titles() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/search/movie"))
+            .and(query_param("query", "dune"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"id":693134,"title":"Dune - Parte due","original_title":"Dune: Part Two","release_date":"2024-02-27","poster_path":"/p.jpg","popularity":300,"vote_count":6000},
+                               {"id":438631,"title":"Dune","original_title":"Dune","release_date":"","popularity":100}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/693134"))
+            .and(query_param("append_to_response", "videos,external_ids,alternative_titles"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"id":693134,"title":"Dune - Parte due","overview":"o","alternative_titles":{"titles":[{"iso_3166_1":"IT","title":"Dune: Parte Due"},{"iso_3166_1":"US","title":"Dune 2"}]}}"#,
+            ))
+            .mount(&server)
+            .await;
+        let c = client(&server, "k");
+        let hits = c.search_movies("dune", None).await.unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].year, Some(2024));
+        assert_eq!(hits[1].year, None);
+        let m = c.movie(693134).await.unwrap();
+        assert_eq!(m.alt_titles, vec!["Dune: Parte Due", "Dune 2"]);
+    }
+
     #[test]
     fn empty_key_rejected() {
         assert!(matches!(Tmdb::new("  ", "it-IT"), Err(TmdbError::NoKey)));
     }
 
     #[tokio::test]
-    async fn movie_lookup_with_v3_key() {
+    async fn movie_details_v3_key_trailer_and_poster() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/3/search/movie"))
-            .and(query_param("api_key", "abc123"))
-            .and(query_param("query", "Dune Part Two"))
-            .and(query_param("year", "2024"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(
-                r#"{"results":[{"id":693134,"popularity":300.0},{"id":1,"popularity":1.0}]}"#,
-            ))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
             .and(path("/3/movie/693134"))
+            .and(query_param("api_key", "abc123"))
             .and(query_param("language", "it-IT"))
             .respond_with(ResponseTemplate::new(200).set_body_string(DUNE_DETAILS))
             .mount(&server)
             .await;
-        let item = client(&server, "abc123").lookup("Dune Part Two", Some(2024), false).await.unwrap().unwrap();
+        let item = client(&server, "abc123").movie(693134).await.unwrap();
         assert_eq!(item.title, "Dune - Parte due");
         assert_eq!(item.year, Some(2024));
         assert_eq!(item.runtime, Some(167));
         assert_eq!(item.trailer_key.as_deref(), Some("it_trailer"));
         assert_eq!(item.poster_url.as_deref(), Some("https://image.tmdb.org/t/p/w342/p.jpg"));
         assert_eq!(item.genres, vec!["Fantascienza"]);
+        assert_eq!(item.imdb_id.as_deref(), Some("tt15239678"));
         assert_eq!(item.tmdb_url, "https://www.themoviedb.org/movie/693134");
     }
 
     #[tokio::test]
-    async fn bearer_token_and_year_retry_and_overview_fallback() {
+    async fn bearer_token_and_overview_fallback() {
         let server = MockServer::start().await;
         let token = "eyJ".to_string() + &"x".repeat(100);
-        // With year: nothing. Without year: hit.
-        Mock::given(method("GET"))
-            .and(path("/3/search/movie"))
-            .and(query_param("year", "2023"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[]}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/3/search/movie"))
-            .and(query_param_is_missing("year"))
-            .and(header("authorization", format!("Bearer {token}").as_str()))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[{"id":5,"popularity":1.0}]}"#))
-            .mount(&server)
-            .await;
         Mock::given(method("GET"))
             .and(path("/3/movie/5"))
             .and(query_param("language", "it-IT"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(
-                r#"{"id":5,"title":"X","original_title":"X","overview":"","videos":{"results":[]}}"#,
-            ))
+            .and(header("authorization", format!("Bearer {token}").as_str()))
+            .and(query_param_is_missing("api_key"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":5,"title":"X","overview":""}"#))
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -363,56 +406,13 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":5,"overview":"English plot"}"#))
             .mount(&server)
             .await;
-        let item = client(&server, &token).lookup("X", Some(2023), false).await.unwrap().unwrap();
+        let item = client(&server, &token).movie(5).await.unwrap();
         assert_eq!(item.overview, "English plot");
         assert_eq!(item.trailer_key, None);
     }
 
     #[tokio::test]
-    async fn tv_lookup_falls_back_to_movie() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/3/search/tv"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[]}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/3/search/movie"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[{"id":7}]}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/3/movie/7"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":7,"title":"M","overview":"o"}"#))
-            .mount(&server)
-            .await;
-        let item = client(&server, "k").lookup("M", None, true).await.unwrap().unwrap();
-        assert_eq!(item.media_type, "movie");
-    }
-
-    #[tokio::test]
-    async fn tv_details() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/3/search/tv"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[{"id":9,"popularity":2}]}"#))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/3/tv/9"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(
-                r#"{"id":9,"name":"The Bear","original_name":"The Bear","first_air_date":"2022-06-23","episode_run_time":[30],"overview":"o","external_ids":{"imdb_id":"tt14452776"}}"#,
-            ))
-            .mount(&server)
-            .await;
-        let item = client(&server, "k").lookup("The Bear", None, true).await.unwrap().unwrap();
-        assert_eq!((item.title.as_str(), item.year, item.runtime), ("The Bear", Some(2022), Some(30)));
-        assert_eq!(item.imdb_id.as_deref(), Some("tt14452776"));
-        assert_eq!(item.tmdb_url, "https://www.themoviedb.org/tv/9");
-    }
-
-    #[tokio::test]
-    async fn no_match_and_bad_key() {
+    async fn bad_key_and_rate_limit() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/3/configuration"))
@@ -420,16 +420,12 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path_regex_search())
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[]}"#))
+            .and(path("/3/search/movie"))
+            .respond_with(ResponseTemplate::new(429))
             .mount(&server)
             .await;
         let c = client(&server, "k");
         assert!(matches!(c.check().await, Err(TmdbError::BadKey)));
-        assert_eq!(c.lookup("nothing", Some(2000), false).await.unwrap(), None);
-    }
-
-    fn path_regex_search() -> wiremock::matchers::PathRegexMatcher {
-        wiremock::matchers::path_regex(r"^/3/search/")
+        assert!(matches!(c.search_movies("x", None).await, Err(TmdbError::RateLimited)));
     }
 }

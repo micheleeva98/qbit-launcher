@@ -101,6 +101,55 @@ pub struct AddOptions {
     /// Search plugin name that should download plugin-page URLs (API 2.13.1+;
     /// older versions ignore it).
     pub downloader: Option<String>,
+    pub sequential: bool,
+    pub first_last_piece: bool,
+    /// Comma-separated
+    pub tags: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TorrentInfo {
+    pub hash: String,
+    pub name: String,
+    pub state: String,
+    pub progress: f64,
+    /// bytes/s
+    pub dlspeed: i64,
+    /// seconds; 8640000 = infinite
+    pub eta: i64,
+    pub size: i64,
+    #[serde(default)]
+    pub amount_left: i64,
+    #[serde(default)]
+    pub save_path: String,
+    #[serde(default)]
+    pub download_path: String,
+    #[serde(default)]
+    pub content_path: String,
+    #[serde(default)]
+    pub tags: String,
+    #[serde(default)]
+    pub num_seeds: i64,
+    #[serde(default)]
+    pub added_on: i64,
+}
+
+impl TorrentInfo {
+    pub fn tag_list(&self) -> Vec<String> {
+        self.tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TorrentFile {
+    /// Missing on old versions: position in the list is the id then.
+    pub index: Option<i64>,
+    pub name: String,
+    pub size: i64,
+    pub progress: f64,
+    pub priority: i64,
+    #[serde(default)]
+    pub piece_range: Vec<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -311,6 +360,15 @@ impl QbitClient {
             if let Some(v) = opts.downloader.as_deref().filter(|s| !s.is_empty()) {
                 form = form.text("downloader", v.to_string());
             }
+            if opts.sequential {
+                form = form.text("sequentialDownload", "true");
+            }
+            if opts.first_last_piece {
+                form = form.text("firstLastPiecePrio", "true");
+            }
+            if let Some(v) = opts.tags.as_deref().filter(|s| !s.is_empty()) {
+                form = form.text("tags", v.to_string());
+            }
             self.post("torrents/add").multipart(form)
         };
         let resp = self.authed(build).await?;
@@ -326,6 +384,84 @@ impl QbitClient {
             s => Err(QbitError::Unexpected { status: s.as_u16(), body }),
         }
     }
+
+    pub async fn torrents_by_tag(&self, tag: &str) -> Result<Vec<TorrentInfo>> {
+        let resp = self.authed(|| self.get("torrents/info").query(&[("tag", tag)])).await?;
+        let list: Vec<TorrentInfo> = Self::expect_ok(resp).await?.json().await?;
+        // Old versions ignore `tag`: filter here too.
+        Ok(list.into_iter().filter(|t| t.tag_list().iter().any(|x| x == tag)).collect())
+    }
+
+    pub async fn torrent_files(&self, hash: &str) -> Result<Vec<TorrentFile>> {
+        let resp = self.authed(|| self.get("torrents/files").query(&[("hash", hash)])).await?;
+        let mut files: Vec<TorrentFile> = Self::expect_ok(resp).await?.json().await?;
+        for (i, f) in files.iter_mut().enumerate() {
+            f.index.get_or_insert(i as i64);
+        }
+        Ok(files)
+    }
+
+    pub async fn piece_states(&self, hash: &str) -> Result<Vec<u8>> {
+        let resp = self.authed(|| self.get("torrents/pieceStates").query(&[("hash", hash)])).await?;
+        Ok(Self::expect_ok(resp).await?.json().await?)
+    }
+
+    /// 409 = metadata not there yet; reported as Ok(false).
+    pub async fn set_file_priority(&self, hash: &str, ids: &[i64], priority: i64) -> Result<bool> {
+        let id = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("|");
+        let resp = self
+            .authed(|| {
+                self.post("torrents/filePrio").form(&[
+                    ("hash", hash.to_string()),
+                    ("id", id.clone()),
+                    ("priority", priority.to_string()),
+                ])
+            })
+            .await?;
+        if resp.status() == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        Self::expect_ok(resp).await.map(|_| true)
+    }
+
+    pub async fn remove_tag(&self, hash: &str, tag: &str) -> Result<()> {
+        let resp = self
+            .authed(|| self.post("torrents/removeTags").form(&[("hashes", hash), ("tags", tag)]))
+            .await?;
+        Self::expect_ok(resp).await?;
+        // Drop the now-unused tag from qBittorrent's tag list too.
+        let _ = self.authed(|| self.post("torrents/deleteTags").form(&[("tags", tag)])).await;
+        Ok(())
+    }
+
+    /// v5 renamed pause/resume to stop/start; try the new name first.
+    async fn post_renamed(&self, new: &str, old: &str, hash: &str) -> Result<()> {
+        let resp = self.authed(|| self.post(&format!("torrents/{new}")).form(&[("hashes", hash)])).await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            let resp = self.authed(|| self.post(&format!("torrents/{old}")).form(&[("hashes", hash)])).await?;
+            return Self::expect_ok(resp).await.map(|_| ());
+        }
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
+    pub async fn stop(&self, hash: &str) -> Result<()> {
+        self.post_renamed("stop", "pause", hash).await
+    }
+
+    pub async fn start(&self, hash: &str) -> Result<()> {
+        self.post_renamed("start", "resume", hash).await
+    }
+
+    pub async fn delete(&self, hash: &str, delete_files: bool) -> Result<()> {
+        let resp = self
+            .authed(|| {
+                self.post("torrents/delete")
+                    .form(&[("hashes", hash.to_string()), ("deleteFiles", delete_files.to_string())])
+            })
+            .await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
 }
 
 #[cfg(test)]
@@ -497,6 +633,70 @@ mod tests {
             .await;
         let opts = AddOptions { downloader: Some("legittorrents".into()), ..Default::default() };
         c.add_url("magnet:?xt=urn:btih:abc", &opts).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn add_sequential_with_tags() {
+        let server = MockServer::start().await;
+        let c = logged_in(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/api/v2/torrents/add"))
+            .and(body_string_contains("sequentialDownload"))
+            .and(body_string_contains("firstLastPiecePrio"))
+            .and(body_string_contains("qbit-launcher,qbl-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("Ok."))
+            .mount(&server)
+            .await;
+        let o = AddOptions {
+            sequential: true,
+            first_last_piece: true,
+            tags: Some("qbit-launcher,qbl-1".into()),
+            ..Default::default()
+        };
+        c.add_url("magnet:?xt=urn:btih:abc", &o).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn torrents_files_pieces() {
+        let server = MockServer::start().await;
+        let c = logged_in(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/torrents/info"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"[{"hash":"h1","name":"A","state":"downloading","progress":0.1,"dlspeed":1000,"eta":60,"size":100,"tags":"qbit-launcher, qbl-1"},
+                    {"hash":"h2","name":"B","state":"downloading","progress":0.1,"dlspeed":1000,"eta":60,"size":100,"tags":"other"}]"#,
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/torrents/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"[{"name":"A/a.mkv","size":90,"progress":0.1,"priority":1,"piece_range":[0,8]},{"name":"A/sample.mkv","size":10,"progress":0,"priority":1,"piece_range":[9,9]}]"#,
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/torrents/pieceStates"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("[2,2,1,0,0,0,0,0,2,0]"))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v2/torrents/stop"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v2/torrents/pause"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let list = c.torrents_by_tag("qbit-launcher").await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].tag_list(), vec!["qbit-launcher", "qbl-1"]);
+        let files = c.torrent_files("h1").await.unwrap();
+        assert_eq!(files[1].index, Some(1));
+        assert_eq!(c.piece_states("h1").await.unwrap()[0], 2);
+        c.stop("h1").await.unwrap(); // falls back to v4 "pause"
     }
 
     #[tokio::test]

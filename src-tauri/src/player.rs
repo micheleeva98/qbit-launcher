@@ -1,0 +1,156 @@
+//! Opening the movie. VLC and mpv accept the audio/subtitle language on the
+//! command line, so they're preferred when installed. Any other player is
+//! opened through Windows' default app and picks its own tracks.
+
+use serde::Serialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Vlc,
+    Mpv,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Player {
+    pub kind: Kind,
+    pub path: String,
+}
+
+/// ISO 639-1 -> codes players may see in MKV/MP4 track tags (639-2 B/T + 639-1).
+fn lang_codes(code: &str) -> Vec<&'static str> {
+    match code {
+        "it" => vec!["it", "ita"],
+        "en" => vec!["en", "eng"],
+        "fr" => vec!["fr", "fre", "fra"],
+        "es" => vec!["es", "spa"],
+        "de" => vec!["de", "ger", "deu"],
+        "pt" => vec!["pt", "por"],
+        "ru" => vec!["ru", "rus"],
+        "ja" => vec!["ja", "jpn"],
+        "ko" => vec!["ko", "kor"],
+        "zh" => vec!["zh", "chi", "zho"],
+        "hi" => vec!["hi", "hin"],
+        "pl" => vec!["pl", "pol"],
+        "nl" => vec!["nl", "dut", "nld"],
+        "tr" => vec!["tr", "tur"],
+        "ar" => vec!["ar", "ara"],
+        "sv" => vec!["sv", "swe"],
+        _ => vec![],
+    }
+}
+
+/// Command-line arguments (before the file). `audio`: ISO 639-1 or "any";
+/// `subs`: ISO 639-1 or "none".
+pub fn args(kind: Kind, audio: &str, subs: &str) -> Vec<String> {
+    let a = lang_codes(audio).join(",");
+    let s = lang_codes(subs).join(",");
+    let mut out = Vec::new();
+    match kind {
+        Kind::Vlc => {
+            if !a.is_empty() {
+                out.push(format!("--audio-language={a}"));
+            }
+            if !s.is_empty() {
+                out.push(format!("--sub-language={s}"));
+            }
+            // A new VLC process, so the language options apply even if VLC
+            // is already open (an existing instance ignores them).
+            out.push("--no-one-instance".into());
+        }
+        Kind::Mpv => {
+            if !a.is_empty() {
+                out.push(format!("--alang={a}"));
+            }
+            if !s.is_empty() {
+                out.push(format!("--slang={s}"));
+            }
+            // a partly downloaded file: wait for data instead of quitting
+            out.push("--cache=yes".into());
+            out.push("--force-window=yes".into());
+        }
+    }
+    out
+}
+
+fn candidates() -> Vec<(Kind, PathBuf)> {
+    let mut c = Vec::new();
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    for base in [env("ProgramFiles"), env("ProgramFiles(x86)"), env("ProgramW6432")].into_iter().flatten() {
+        c.push((Kind::Vlc, base.join("VideoLAN").join("VLC").join("vlc.exe")));
+        c.push((Kind::Mpv, base.join("mpv").join("mpv.exe")));
+    }
+    if let Some(home) = env("USERPROFILE") {
+        c.push((Kind::Mpv, home.join("scoop").join("shims").join("mpv.exe")));
+        c.push((Kind::Vlc, home.join("scoop").join("apps").join("vlc").join("current").join("vlc.exe")));
+    }
+    if let Some(local) = env("LOCALAPPDATA") {
+        c.push((Kind::Mpv, local.join("Programs").join("mpv").join("mpv.exe")));
+        c.push((Kind::Mpv, local.join("Microsoft").join("WinGet").join("Links").join("mpv.exe")));
+    }
+    if let Some(path) = env("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for (kind, name) in [(Kind::Vlc, "vlc"), (Kind::Mpv, "mpv")] {
+                c.push((kind, dir.join(name)));
+                c.push((kind, dir.join(format!("{name}.exe"))));
+            }
+        }
+    }
+    c
+}
+
+/// First installed VLC (preferred: most common on Windows) or mpv.
+pub fn detect() -> Option<Player> {
+    let all = candidates();
+    for want in [Kind::Vlc, Kind::Mpv] {
+        if let Some((k, p)) = all.iter().find(|(k, p)| *k == want && p.is_file()) {
+            return Some(Player { kind: *k, path: p.to_string_lossy().into_owned() });
+        }
+    }
+    None
+}
+
+pub fn launch(player: &Player, file: &str, audio: &str, subs: &str) -> std::io::Result<()> {
+    std::process::Command::new(&player.path).args(args(player.kind, audio, subs)).arg(file).spawn().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vlc_args() {
+        assert_eq!(
+            args(Kind::Vlc, "it", "en"),
+            vec!["--audio-language=it,ita", "--sub-language=en,eng", "--no-one-instance"]
+        );
+        assert_eq!(args(Kind::Vlc, "any", "none"), vec!["--no-one-instance"]);
+    }
+
+    #[test]
+    fn mpv_args() {
+        assert_eq!(args(Kind::Mpv, "de", "none"), vec!["--alang=de,ger,deu", "--cache=yes", "--force-window=yes"]);
+    }
+
+    #[test]
+    fn detect_finds_player_on_path() {
+        let dir = std::env::temp_dir().join(format!("qbl-player-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mpv"), b"").unwrap();
+        // SAFETY: test-only env change, single-threaded section for this var.
+        let old = std::env::var_os("PATH");
+        unsafe { std::env::set_var("PATH", &dir) };
+        let found = detect();
+        unsafe {
+            match old {
+                Some(v) => std::env::set_var("PATH", v),
+                None => std::env::remove_var("PATH"),
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        let p = found.expect("mpv on PATH");
+        assert_eq!(p.kind, Kind::Mpv);
+    }
+}

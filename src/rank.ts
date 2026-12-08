@@ -1,0 +1,213 @@
+// Picks the best release for a movie given the user's preferences.
+// Everything here works from release names + seeds + size, so it is a
+// heuristic: names can lie or omit things (subtitles especially).
+
+import { SearchResult } from "./api";
+import { LANGUAGE_NAMES, Parsed, parseRelease, Resolution } from "./parse";
+
+export interface Prefs {
+  /** ISO 639-1 or "any" */
+  audioLanguage: string;
+  /** ISO 639-1 or "none" */
+  subtitleLanguage: string;
+  /** "2160p" | "1080p" | "720p" | "any" */
+  resolution: string;
+  /** "small" | "balanced" | "best" */
+  sizeMode: string;
+  /** GB, 0 = no limit */
+  maxSizeGb: number;
+}
+
+export interface MovieRef {
+  title: string;
+  originalTitle: string;
+  altTitles: string[];
+  year: number | null;
+  /** minutes */
+  runtime: number | null;
+}
+
+export interface Ranked extends SearchResult {
+  p: Parsed;
+  score: number;
+  /** short human-readable reasons, best first */
+  reasons: string[];
+  /** estimated average bitrate (Mbps), when runtime is known */
+  mbps: number | null;
+}
+
+export type Blocker = "audioLanguage" | "resolution" | "maxSizeGb";
+
+export interface RankOutput {
+  /** releases that match the movie and all preferences, best first */
+  ranked: Ranked[];
+  /** releases that are this movie (any prefs) */
+  matchedCount: number;
+  /** results that were some other title / TV / CAM / dead */
+  otherCount: number;
+  /** when nothing passes: how many would pass if this one preference were relaxed */
+  blockers: { pref: Blocker; wouldMatch: number }[];
+}
+
+const RES_RANK: Record<string, number> = { "2160p": 4, "1080p": 3, "720p": 2, SD: 1 };
+const ROMAN: Record<string, string> = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10" };
+
+export function normTitle(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => ROMAN[w] ?? w)
+    .join(" ");
+}
+
+function titleSet(m: MovieRef): Set<string> {
+  const out = new Set<string>();
+  for (const t of [m.title, m.originalTitle, ...m.altTitles]) {
+    if (!t) continue;
+    const n = normTitle(t);
+    out.add(n);
+    out.add(n.replace(/ /g, ""));
+    // "The Matrix" <-> "Matrix"
+    if (n.startsWith("the ")) out.add(n.slice(4));
+  }
+  return out;
+}
+
+export function matchesMovie(p: Parsed, m: MovieRef, titles = titleSet(m)): boolean {
+  if (p.season !== undefined) return false;
+  const n = normTitle(p.title);
+  if (!titles.has(n) && !titles.has(n.replace(/ /g, "")) && !(n.startsWith("the ") && titles.has(n.slice(4)))) return false;
+  if (p.year && m.year && Math.abs(p.year - m.year) > 1) return false;
+  return true;
+}
+
+function passesAudio(p: Parsed, prefs: Prefs) {
+  return prefs.audioLanguage === "any" || p.languages.includes(prefs.audioLanguage);
+}
+
+function passesRes(p: Parsed, prefs: Prefs) {
+  if (prefs.resolution === "any") return true;
+  // unknown resolution: allowed, scored low
+  return !p.resolution || RES_RANK[p.resolution] <= RES_RANK[prefs.resolution];
+}
+
+function passesSize(r: SearchResult, prefs: Prefs) {
+  return !prefs.maxSizeGb || r.fileSize <= 0 || r.fileSize <= prefs.maxSizeGb * 1e9;
+}
+
+const TARGET_MBPS: Record<string, number> = { "2160p": 16, "1080p": 6, "720p": 3, SD: 1.5 };
+const SOURCE_SCORE: Record<string, number> = { Remux: 8, BluRay: 8, "WEB-DL": 7, WEB: 5, WEBRip: 4, HDTV: 0, DVD: -4 };
+
+function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null): { score: number; reasons: string[]; mbps: number | null } {
+  const reasons: string[] = [];
+  let s = 0;
+
+  // Seeds decide whether streaming is even possible.
+  const seeds = Math.max(0, r.nbSeeders);
+  s += 30 * Math.log10(1 + seeds);
+  if (seeds < 5) reasons.push(`only ${seeds} seed${seeds === 1 ? "" : "s"}: may be slow`);
+
+  // Resolution
+  const rr = p.resolution ? RES_RANK[p.resolution] : 0;
+  if (prefs.resolution === "any") {
+    s += [0, -5, 5, 18, 20][rr];
+  } else {
+    const diff = RES_RANK[prefs.resolution] - rr;
+    s += p.resolution ? [25, 5, -10, -20][Math.min(diff, 3)] : -12;
+    if (diff > 0 && p.resolution) reasons.push(`${p.resolution} (below your ${prefs.resolution})`);
+  }
+
+  if (p.source) s += SOURCE_SCORE[p.source] ?? 0;
+
+  // Size / compression
+  const gb = r.fileSize > 0 ? r.fileSize / 1e9 : null;
+  const mbps = gb && runtime ? (r.fileSize * 8) / (runtime * 60) / 1e6 : null;
+  const efficient = p.codec === "HEVC" || p.codec === "AV1";
+  if (prefs.sizeMode === "small") {
+    if (gb) s -= 2.5 * gb;
+    if (efficient) s += 6;
+  } else if (prefs.sizeMode === "balanced") {
+    const target = TARGET_MBPS[p.resolution ?? "1080p"];
+    if (mbps) s -= 8 * Math.abs(Math.log2(mbps / target));
+    else if (gb) s -= 8 * Math.abs(Math.log2(gb / ((target * 2 * 3600) / 8000)));
+    if (efficient) s += 3;
+  } else {
+    if (mbps) s += 5 * Math.log2(Math.max(mbps, 1));
+    else if (gb) s += 4 * Math.log2(Math.max(gb, 1));
+    if (p.source === "Remux") s += 6;
+    if (p.hdr.length) s += 3;
+  }
+
+  // Languages
+  if (prefs.audioLanguage !== "any" && p.languages.includes(prefs.audioLanguage))
+    reasons.unshift(`${LANGUAGE_NAMES[prefs.audioLanguage] ?? prefs.audioLanguage} audio`);
+  if (prefs.subtitleLanguage !== "none") {
+    if (p.subtitles.includes(prefs.subtitleLanguage)) {
+      s += 10;
+      reasons.push(`${LANGUAGE_NAMES[prefs.subtitleLanguage] ?? prefs.subtitleLanguage} subtitles`);
+    } else if (p.languages.includes(prefs.subtitleLanguage)) {
+      s += 4; // audio already in that language
+    }
+  }
+  if (!p.year) s -= 5; // weaker title match
+
+  return { score: s, reasons, mbps };
+}
+
+export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Prefs): RankOutput {
+  const titles = titleSet(movie);
+  const seen = new Set<string>();
+  const matched: { r: SearchResult; p: Parsed }[] = [];
+  let otherCount = 0;
+  for (const r of results) {
+    const dedupe = `${r.fileName}|${r.fileSize}`;
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    const p = parseRelease(r.fileName);
+    if (!matchesMovie(p, movie, titles) || p.source === "CAM" || r.nbSeeders === 0) {
+      otherCount++;
+      continue;
+    }
+    matched.push({ r, p });
+  }
+
+  const checks: Record<Blocker, (x: { r: SearchResult; p: Parsed }) => boolean> = {
+    audioLanguage: (x) => passesAudio(x.p, prefs),
+    resolution: (x) => passesRes(x.p, prefs),
+    maxSizeGb: (x) => passesSize(x.r, prefs),
+  };
+  const keys = Object.keys(checks) as Blocker[];
+  const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
+
+  const ranked = passing
+    .map(({ r, p }) => ({ ...r, p, ...score(r, p, prefs, movie.runtime) }))
+    .sort((a, b) => b.score - a.score);
+
+  const blockers = passing.length
+    ? []
+    : keys
+        .map((k) => ({ pref: k, wouldMatch: matched.filter((x) => keys.every((o) => o === k || checks[o](x))).length }))
+        .filter((b) => b.wouldMatch > 0)
+        .sort((a, b) => b.wouldMatch - a.wouldMatch);
+
+  return { ranked, matchedCount: matched.length, otherCount, blockers };
+}
+
+export function describe(r: Ranked): string {
+  const p = r.p;
+  const bits = [
+    p.resolution as Resolution | undefined,
+    p.languages.length ? p.languages.map((l) => l.toUpperCase()).join("/") : undefined,
+    p.subtitles.length ? `SUB ${p.subtitles.map((l) => l.toUpperCase()).join("/")}` : undefined,
+    p.codec,
+    p.source,
+    p.hdr.length ? p.hdr.join("/") : undefined,
+  ];
+  return bits.filter(Boolean).join(" · ");
+}

@@ -22,11 +22,35 @@ pub struct Settings {
     /// Empty = qBittorrent's default
     pub save_path: String,
     pub category: String,
-    pub add_stopped: bool,
-    // Search defaults
-    /// ISO 639-1 codes pre-selected in the language filter
-    pub preferred_languages: Vec<String>,
-    pub hide_cam: bool,
+    // Release preferences (used to pick the best release)
+    pub prefs: Prefs,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Prefs {
+    /// ISO 639-1 code or "any"
+    pub audio_language: String,
+    /// ISO 639-1 code or "none"
+    pub subtitle_language: String,
+    /// "2160p" | "1080p" | "720p" | "any" (= highest allowed)
+    pub resolution: String,
+    /// "small" | "balanced" | "best"
+    pub size_mode: String,
+    /// GB, 0 = no limit
+    pub max_size_gb: f64,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            audio_language: "any".into(),
+            subtitle_language: "none".into(),
+            resolution: "1080p".into(),
+            size_mode: "balanced".into(),
+            max_size_gb: 0.0,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -39,9 +63,7 @@ impl Default for Settings {
             tmdb_language: "it-IT".into(),
             save_path: String::new(),
             category: String::new(),
-            add_stopped: false,
-            preferred_languages: Vec::new(),
-            hide_cam: true,
+            prefs: Prefs::default(),
         }
     }
 }
