@@ -1,0 +1,50 @@
+:root {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  color: #e6e6e6;
+  background: #16181c;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+input, select, button { font: inherit; color: inherit; }
+input, select {
+  background: #22252b; border: 1px solid #353941; border-radius: 6px; padding: 7px 10px;
+}
+input:focus, select:focus { outline: 2px solid #3d7eff; outline-offset: -1px; }
+button {
+  background: #3d7eff; border: none; border-radius: 6px; padding: 7px 14px; cursor: pointer; color: #fff;
+}
+button:disabled { opacity: 0.5; cursor: default; }
+button.link { background: none; padding: 0; color: #7aa7ff; }
+.muted { color: #8b9099; }
+.small { font-size: 12px; }
+.error { color: #ff7b72; }
+.error-inline { color: #ff7b72; font-size: 12px; }
+.ok { color: #56d364; }
+.center { min-height: 100vh; display: grid; place-items: center; }
+.card { background: #1d2025; border: 1px solid #2c3037; border-radius: 10px; padding: 24px; }
+.connect { width: 360px; display: flex; flex-direction: column; gap: 12px; }
+.connect h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+.connect label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #8b9099; }
+.connect label.row { flex-direction: row; align-items: center; gap: 8px; }
+.app { height: 100vh; display: flex; flex-direction: column; }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid #2c3037; }
+.searchbar { flex: 1; display: flex; gap: 8px; }
+.searchbar input { flex: 1; min-width: 200px; }
+.conn { white-space: nowrap; }
+.banner { padding: 8px 16px; }
+.status { padding: 6px 16px; min-height: 26px; }
+.tablewrap { flex: 1; overflow: auto; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #23262c; }
+th { position: sticky; top: 0; background: #16181c; font-weight: 600; font-size: 12px; color: #8b9099; }
+th:nth-child(1) { width: auto; }
+th:nth-child(2) { width: 90px; }
+th:nth-child(3), th:nth-child(4) { width: 80px; white-space: nowrap; }
+th:nth-child(5) { width: 130px; }
+th:nth-child(6) { width: 110px; }
+th.sortable { cursor: pointer; user-select: none; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tr:hover td { background: #1d2025; }
