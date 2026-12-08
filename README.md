@@ -1,9 +1,9 @@
 # qBit Launcher
 
-Windows desktop front end for qBittorrent's built-in search. It talks to your own
-qBittorrent through the Web UI API, searches with the plugins you installed there,
-reads release names (resolution, language, codec, source, HDR, audio), adds posters,
-plots and trailers from TMDB, and sends the release you pick back to qBittorrent.
+Movie launcher for Windows on top of your own qBittorrent. Type a movie title, set your
+audio language / subtitles / quality once, and it picks the best release found by the
+search plugins you installed in qBittorrent, downloads it in order (so you can start
+watching early), tells you when it's ready to play, and opens it in VLC in your language.
 It hosts and indexes nothing itself.
 
 Stack: Tauri 2 (Rust backend, React + TypeScript frontend).
@@ -43,51 +43,63 @@ the launcher can connect.
 
 1. Create an account at <https://www.themoviedb.org/signup> and confirm the email.
 2. Go to <https://www.themoviedb.org/settings/api> → **Create** / request an API key → choose
-   **Developer**, accept the terms, fill the form (personal use, any URL is fine).
+   **Developer**, accept the terms, fill the form: name `qBit Launcher`, URL any valid one (e.g. the
+   repo URL), type *Desktop Application*, summary "personal, non-commercial movie info app".
 3. Copy either **API Key** (short, 32 characters) or **API Read Access Token** (long). Both work.
 
-Without a key everything works except posters, plots and trailers.
+The key is required: movie search starts from TMDB.
 
-### 4. First run
+### 4. Install VLC (recommended)
+
+<https://www.videolan.org/vlc/>. With VLC installed, **Play** starts the movie with your audio
+and subtitle language. Other players open through Windows and pick their own audio track.
+
+### 5. First run
 
 1. Start **qBit Launcher**.
 2. Connect screen: address `http://localhost:8080`, your Web UI username and password, keep
    **Remember password** ticked (stored in Windows Credential Manager). **Connect**.
    Next launches connect automatically.
-3. Top right → **Settings**:
-   - paste the TMDB key → **Test** → should say *Key works*; pick the plot language (default `it-IT`);
-   - optional: save folder, category, "add stopped";
-   - optional: audio languages to pre-select in filters (e.g. Italian), hide CAM (on by default).
-   - **Save**.
+3. **⚙ Settings**: paste the TMDB key → **Test** → *Key works*. Check the **Player** box says VLC.
+   Optional: save folder, category. **Save**.
 
-### 5. Using it
+### 6. Using it
 
-- Type a title, pick plugin (or all enabled) and category, **Search**. Results stream in.
-- **Poster strip**: results are grouped by title and matched on TMDB. Click a poster to show only
-  that title and open the side panel (plot, rating, genres, runtime, **Trailer** opens YouTube in
-  your browser, TMDB/IMDb links).
-- **Left filters**: resolution, audio language, codec, source, HDR only, hide CAM, min seeds,
-  max size (GB), text filter. Numbers on chips are counts with the other filters applied.
-- **Table**: badges show what was read from the name (source, codec, 10bit, HDR/DV, audio,
-  language in green, subtitles in purple). Click headers to sort.
-  **Mbps\*** is an *estimated* average bitrate (size ÷ TMDB runtime, movies only): a quick way
-  to compare compression between releases.
-- **Download** sends the release to qBittorrent with your Settings defaults. Watch progress in
-  qBittorrent itself.
+1. **Preferences bar** (saved automatically): audio language, subtitles, quality cap, size
+   (Smallest / Balanced / Best quality), max GB.
+2. Type a movie title and press Enter. Add a year to pick a specific one (`Dune 1984`).
+   The top TMDB match is selected; "Not this one?" lets you switch.
+3. The launcher searches your plugins with the title (localized and original, plus year) and shows
+   **Best release for you**, with why it was picked. **Download & play** starts it.
+   "Show other releases" lists the rest if you disagree.
+4. **Downloads** tab: progress, speed, and status:
+   - *Buffering · ready in ~X (estimate)*: still filling the buffer;
+   - *Ready to play*: a Windows notification is shown once; press **▶ Play**;
+   - *Downloaded*: complete.
+   **Play anyway** is always there if you want to try earlier.
 
-### 6. Test checklist
+How the pick works: releases must be this movie (title/original/alternative title, year ±1), not
+CAM/TS, with at least one seed, and match your audio language, quality cap and max size. Among those,
+more seeds win (needed for streaming), then resolution closest to your cap, source (BluRay/WEB-DL
+first) and size per your size setting. Subtitles are a preference, not a requirement: release names
+often don't list them. If nothing matches, the app tells you which preference ruled everything out
+and offers to drop it.
 
-Run through this after installing; tell Claude what fails.
+How "ready to play" is estimated: the torrent downloads in order, first and last pieces first, and
+only the movie file (samples/extras are skipped). The app knows how much of the file is there
+without gaps from the start. Using the movie's length from TMDB (2 h assumed if unknown) and 75% of
+your current speed, it's *ready* when the rest should arrive before playback reaches it, with at
+least 90 seconds buffered. It's an estimate: if speed drops, VLC may pause to buffer.
 
-- [ ] Wrong password → "Wrong username or password"; right one → search screen, version shown top right
-- [ ] Close and reopen → connects without asking
-- [ ] Plugin dropdown lists your enabled plugins
-- [ ] Search a known movie → results appear within seconds, poster strip fills in
-- [ ] Badges look right on a few names (resolution, ITA/ENG, x265 → HEVC, SUB ITA)
-- [ ] Language filter "Italian" keeps only Italian-audio releases
-- [ ] Poster click → side panel with Italian plot; Trailer opens YouTube
-- [ ] Download → shows "Added" and the torrent appears in qBittorrent (in the save folder if set)
-- [ ] Settings → Save → filters pick up the new default languages
+### 7. Test checklist
+
+- [ ] Search "Dune" → Dune: Part Two selected, poster/plot/trailer shown, other Dunes under "Not this one?"
+- [ ] Best release matches your preferences (set Audio = Italian and check the pick has ITA)
+- [ ] A preference nothing matches (e.g. Audio = Korean) → explanation + "Drop …" button
+- [ ] Download & play → Downloads tab, buffering status, then "Ready to play" + notification
+- [ ] ▶ Play → VLC opens with Italian audio (multi-language release)
+- [ ] Only the movie file is downloading in qBittorrent (samples set to "Do not download")
+- [ ] Pause / Resume / Remove work; app restart keeps the Downloads list
 
 ### Troubleshooting
 
@@ -95,10 +107,11 @@ Run through this after installing; tell Claude what fails.
 | --- | --- |
 | "Can't reach qBittorrent" | qBittorrent not running, Web UI disabled, or wrong port. Check `http://localhost:8080` in a browser. |
 | "banned this IP" | Too many wrong passwords. Restart qBittorrent. |
-| No plugins listed | Install/enable plugins in qBittorrent's Search tab (needs Python). |
-| Download "Failed" | Hover it for the reason. Some plugins return links only the plugin can fetch; qBittorrent 5.x handles that, 4.x may not. |
-| No posters | No/invalid TMDB key (Settings → Test), or the name couldn't be matched. |
-| Wrong poster | Title guessed from the release name didn't match; the results are still correct. |
+| "TMDB key" messages | Settings → paste key → Test. |
+| No release found | Your plugins didn't return this movie. Try other plugins, or the original title. |
+| Wrong audio in VLC | The release has no track tagged with your language (check the release name), or VLC wasn't found (Settings → Player). |
+| VLC stops to buffer | Download slower than estimated. Pause VLC for a minute. |
+| "File not found on this PC" | qBittorrent saves to another machine or a path this PC can't see. |
 
 ### Sharing with a friend
 
@@ -114,8 +127,8 @@ Prereqs (Windows): Node 22+, Rust stable (MSVC), WebView2 (already on Windows 10
 ```sh
 npm install
 npm run tauri dev       # run with hot reload
-npm test                # release-name parser tests (vitest)
-cd src-tauri && cargo test   # qBittorrent + TMDB client tests (mocked HTTP)
+npm test                # parser, ranking, ready-estimate tests (vitest)
+cd src-tauri && cargo test   # qBittorrent, TMDB, downloads, player tests
 npm run tauri build     # NSIS + MSI installers in src-tauri/target/release/bundle/
 ```
 
@@ -134,8 +147,12 @@ QBT_URL=http://localhost:8080 QBT_USER=admin QBT_PASS=... cargo test --test live
 - `src-tauri/src/tmdb.rs`: TMDB search/details, trailer pick, plot fallback to English + tests
 - `src-tauri/src/settings.rs`: settings JSON in the app config dir, password in Windows Credential Manager
 - `src-tauri/src/lib.rs`: Tauri commands, TMDB cache
-- `src/parse.ts`: release-name parser (+ `parse.test.ts`)
-- `src/filters.ts`, `src/FilterSidebar.tsx`: filtering and facet counts
-- `src/SearchScreen.tsx`, `TitleStrip.tsx`, `DetailPanel.tsx`, `SettingsScreen.tsx`, `ConnectScreen.tsx`: UI
+- `src-tauri/src/downloads.rs`: launcher downloads: movie file pick, contiguous bytes, path on disk
+- `src-tauri/src/player.rs`: VLC/mpv detection and language arguments
+- `src/parse.ts`: release-name parser
+- `src/rank.ts`: movie matching + best-release ranking
+- `src/ready.ts`: ready-to-play estimate
+- `src/useReleaseSearch.ts`, `src/useDownloads.ts`: search and download polling
+- `src/MovieView.tsx`, `DownloadsView.tsx`, `PrefsBar.tsx`, `SettingsScreen.tsx`, `ConnectScreen.tsx`: UI
 
 Subtitles (OpenSubtitles) are planned for after v1.

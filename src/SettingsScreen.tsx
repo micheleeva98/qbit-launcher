@@ -1,18 +1,19 @@
-import { useState } from "react";
-import { api, open, Settings } from "./api";
-import { LANGUAGE_NAMES } from "./parse";
+import { useEffect, useState } from "react";
+import { api, open, Player, Settings } from "./api";
 
 const TMDB_LANGS = ["it-IT", "en-US", "en-GB", "fr-FR", "es-ES", "de-DE", "pt-BR", "ja-JP"];
 
 export default function SettingsScreen({
   settings,
   connectedUrl,
+  qbtVersion,
   onSaved,
   onBack,
   onChangeConnection,
 }: {
   settings: Settings;
   connectedUrl: string;
+  qbtVersion: string;
   onSaved: (s: Settings) => void;
   onBack: () => void;
   onChangeConnection: () => void;
@@ -21,6 +22,10 @@ export default function SettingsScreen({
   const [tmdbStatus, setTmdbStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [player, setPlayer] = useState<Player | null | undefined>(undefined);
+  useEffect(() => {
+    api.detectPlayer().then(setPlayer).catch(() => setPlayer(null));
+  }, []);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((x) => ({ ...x, [k]: v }));
 
   async function testTmdb() {
@@ -45,21 +50,19 @@ export default function SettingsScreen({
     }
   }
 
-  const toggleLang = (l: string) =>
-    set("preferredLanguages", s.preferredLanguages.includes(l) ? s.preferredLanguages.filter((x) => x !== l) : [...s.preferredLanguages, l]);
 
   return (
-    <div className="settings-page">
+    <div className="settings-wrap">
       <div className="settings">
         <div className="settings-top">
           <h1>Settings</h1>
-          <button className="link" onClick={onBack}>← Back to search</button>
+          <button className="link" onClick={onBack}>← Back</button>
         </div>
 
         <section>
           <h2>qBittorrent</h2>
           <p className="small">
-            Connected to <b>{connectedUrl}</b> as <b>{s.username || "(no login)"}</b>.{" "}
+            Connected to qBittorrent {qbtVersion} at <b>{connectedUrl}</b> as <b>{s.username || "(no login)"}</b>.{" "}
             <button className="link" onClick={onChangeConnection}>Change connection…</button>
           </p>
         </section>
@@ -89,6 +92,22 @@ export default function SettingsScreen({
         </section>
 
         <section>
+          <h2>Player</h2>
+          {player === undefined ? (
+            <p className="small muted">Looking for VLC…</p>
+          ) : player ? (
+            <p className="small">
+              Using <b>{player.kind === "vlc" ? "VLC" : "mpv"}</b> ({player.path}). Play starts it with your audio and subtitle language.
+            </p>
+          ) : (
+            <p className="small">
+              VLC not found. Play will use the Windows default player, which can't be told which audio language to use.{" "}
+              <button className="link" onClick={() => open("https://www.videolan.org/vlc/")}>Get VLC</button>
+            </p>
+          )}
+        </section>
+
+        <section>
           <h2>Downloads</h2>
           <label>
             Save folder (empty = qBittorrent default)
@@ -97,29 +116,6 @@ export default function SettingsScreen({
           <label>
             Category (empty = none; must exist or qBittorrent creates it)
             <input value={s.category} onChange={(e) => set("category", e.target.value)} />
-          </label>
-          <label className="row">
-            <input type="checkbox" checked={s.addStopped} onChange={(e) => set("addStopped", e.target.checked)} />
-            Add torrents stopped (start them yourself in qBittorrent)
-          </label>
-        </section>
-
-        <section>
-          <h2>Search defaults</h2>
-          <div className="small muted">Audio languages pre-selected in the filter:</div>
-          <div className="chips">
-            {Object.entries(LANGUAGE_NAMES).map(([code, name]) => (
-              <button key={code} className={`chip ${s.preferredLanguages.includes(code) ? "on" : ""}`} onClick={() => toggleLang(code)}>
-                {name}
-              </button>
-            ))}
-            <button className={`chip ${s.preferredLanguages.includes("multi") ? "on" : ""}`} onClick={() => toggleLang("multi")}>
-              Multi
-            </button>
-          </div>
-          <label className="row">
-            <input type="checkbox" checked={s.hideCam} onChange={(e) => set("hideCam", e.target.checked)} />
-            Hide CAM / telesync releases by default
           </label>
         </section>
 

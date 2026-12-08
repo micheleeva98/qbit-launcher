@@ -1,0 +1,258 @@
+import { useEffect, useMemo, useState } from "react";
+import { api, formatSize, MovieHit, open, TmdbItem } from "./api";
+import { LANGUAGE_NAMES } from "./parse";
+import { Blocker, describe, Prefs, rankReleases, Ranked } from "./rank";
+import { useReleaseSearch } from "./useReleaseSearch";
+
+export default function MovieView({
+  query,
+  prefs,
+  onPrefs,
+  hasTmdbKey,
+  onOpenSettings,
+  onStarted,
+}: {
+  query: string;
+  prefs: Prefs;
+  onPrefs: (p: Prefs) => void;
+  hasTmdbKey: boolean;
+  onOpenSettings: () => void;
+  onStarted: (hash: string) => void;
+}) {
+  const [hits, setHits] = useState<MovieHit[] | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [movie, setMovie] = useState<TmdbItem | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHits(null);
+    setMovie(null);
+    setSelectedId(null);
+    setError(null);
+    if (!hasTmdbKey) return;
+    const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
+    const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
+    api
+      .tmdbSearchMovies(q, year)
+      .then((h) => {
+        setHits(h);
+        if (h.length) setSelectedId(h[0].id);
+      })
+      .catch((e) => setError(`TMDB search failed: ${e}`));
+  }, [query, hasTmdbKey]);
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    setMovie(null);
+    api.tmdbMovie(selectedId).then(setMovie).catch((e) => setError(`TMDB details failed: ${e}`));
+  }, [selectedId]);
+
+  if (!hasTmdbKey)
+    return (
+      <div className="notice">
+        A TMDB API key is needed to find movies (free for personal use).{" "}
+        <button className="link" onClick={onOpenSettings}>Add it in Settings</button>.
+      </div>
+    );
+  if (error) return <div className="notice error">{error}</div>;
+  if (hits === null) return <div className="notice muted">Looking up “{query}” on TMDB…</div>;
+  if (!hits.length) return <div className="notice">TMDB has no movie called “{query}”. Check the spelling, or try the original title.</div>;
+
+  return (
+    <div className="movie-page">
+      {hits.length > 1 && (
+        <div className="candidates">
+          <span className="muted small">Not this one?</span>
+          {hits.slice(0, 8).map((h) => (
+            <button key={h.id} className={`cand ${h.id === selectedId ? "active" : ""}`} onClick={() => setSelectedId(h.id)} title={h.title}>
+              {h.posterUrl ? <img src={h.posterUrl} alt="" /> : <div className="noposter">?</div>}
+              <span>{h.title}{h.year ? ` (${h.year})` : ""}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!movie ? (
+        <div className="notice muted">Loading…</div>
+      ) : (
+        <>
+          <Hero movie={movie} />
+          <BestRelease key={movie.id} movie={movie} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Hero({ movie: t }: { movie: TmdbItem }) {
+  return (
+    <div className="hero" style={t.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${t.backdropUrl})` } : undefined}>
+      {t.posterUrl && <img className="poster" src={t.posterUrl} alt="" />}
+      <div className="hero-info">
+        <h1>
+          {t.title} {t.year && <span className="muted">({t.year})</span>}
+        </h1>
+        {t.originalTitle && t.originalTitle !== t.title && <div className="muted">{t.originalTitle}</div>}
+        <div className="meta small">
+          {t.voteCount > 0 && <span>★ {t.voteAverage.toFixed(1)}</span>}
+          {t.runtime && <span>{t.runtime} min</span>}
+          {t.genres.length > 0 && <span>{t.genres.join(", ")}</span>}
+        </div>
+        <p className="overview">{t.overview || <span className="muted">No plot available.</span>}</p>
+        <div className="links">
+          {t.trailerKey && (
+            <button className="secondary" onClick={() => open(`https://www.youtube.com/watch?v=${t.trailerKey}`)}>▶ Trailer</button>
+          )}
+          <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
+          {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
+  audioLanguage: (p) => `${LANGUAGE_NAMES[p.audioLanguage] ?? p.audioLanguage} audio`,
+  resolution: (p) => `max ${p.resolution}`,
+  maxSizeGb: (p) => `max ${p.maxSizeGb} GB`,
+};
+const RELAX: Record<Blocker, Partial<Prefs>> = {
+  audioLanguage: { audioLanguage: "any" },
+  resolution: { resolution: "any" },
+  maxSizeGb: { maxSizeGb: 0 },
+};
+
+function BestRelease({
+  movie,
+  prefs,
+  onPrefs,
+  onStarted,
+}: {
+  movie: TmdbItem;
+  prefs: Prefs;
+  onPrefs: (p: Prefs) => void;
+  onStarted: (hash: string) => void;
+}) {
+  const search = useReleaseSearch(movie);
+  const [showAll, setShowAll] = useState(false);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  const out = useMemo(
+    () =>
+      rankReleases(
+        search.results,
+        { title: movie.title, originalTitle: movie.originalTitle, altTitles: movie.altTitles, year: movie.year, runtime: movie.runtime },
+        prefs,
+      ),
+    [search.results, movie, prefs],
+  );
+  const best = out.ranked[0];
+
+  async function start(r: Ranked) {
+    setStarting(r.fileUrl);
+    setStartError(null);
+    try {
+      const hash = await api.startDownload(r.fileUrl, r.engineName ?? null, {
+        tmdbId: movie.id,
+        title: movie.title,
+        year: movie.year,
+        posterUrl: movie.posterUrl,
+        backdropUrl: movie.backdropUrl,
+        runtime: movie.runtime,
+        releaseName: r.fileName,
+        audioLanguage: prefs.audioLanguage,
+        subtitleLanguage: prefs.subtitleLanguage,
+      });
+      onStarted(hash);
+    } catch (e) {
+      setStartError(String(e));
+    } finally {
+      setStarting(null);
+    }
+  }
+
+  const unique = new Set(search.results.map((r) => `${r.fileName}|${r.fileSize}`)).size;
+  const status = search.running
+    ? `Searching your plugins… ${unique} results so far`
+    : `${unique} results, ${out.matchedCount} are this movie`;
+
+  return (
+    <section className="best">
+      <div className="best-head">
+        <h2>Best release for you</h2>
+        <span className="muted small">{status}</span>
+      </div>
+
+      {search.error && <div className="error">{search.error}</div>}
+      {startError && <div className="error">Couldn't start the download: {startError}</div>}
+
+      {best ? (
+        <div className="best-card">
+          <div className="best-main">
+            <div className="best-desc">{describe(best) || "Unknown format"}</div>
+            <div className="best-sub muted small">
+              {formatSize(best.fileSize)}
+              {best.mbps ? ` · ~${best.mbps.toFixed(1)} Mbps (est.)` : ""} · {best.nbSeeders} seeds
+              {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
+            </div>
+            <div className="release-name muted small" title={best.fileName}>{best.fileName}</div>
+          </div>
+          <button className="big" disabled={!!starting} onClick={() => start(best)}>
+            {starting === best.fileUrl ? "Starting…" : "Download & play"}
+          </button>
+        </div>
+      ) : search.running ? (
+        <div className="muted">Waiting for results…</div>
+      ) : out.matchedCount === 0 ? (
+        <div className="notice-inline">
+          No release of this movie was found by your plugins
+          {unique ? ` (${unique} results were other titles, TV, CAM or had no seeds)` : ""}. Try
+          other plugins in qBittorrent, or pick another version above.
+        </div>
+      ) : (
+        <div className="notice-inline">
+          {out.matchedCount} releases of this movie were found, but none match your preferences.
+          {out.blockers.map((b) => (
+            <button key={b.pref} className="secondary relax" onClick={() => onPrefs({ ...prefs, ...RELAX[b.pref] })}>
+              Drop “{BLOCKER_LABEL[b.pref](prefs)}” → {b.wouldMatch} match{b.wouldMatch === 1 ? "" : "es"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {prefs.subtitleLanguage !== "none" && best && !best.p.subtitles.includes(prefs.subtitleLanguage) && (
+        <div className="muted small">
+          Note: no release name mentions {LANGUAGE_NAMES[prefs.subtitleLanguage]} subtitles. They may still be inside the file; names
+          often don't list them.
+        </div>
+      )}
+
+      {out.ranked.length > 1 && (
+        <button className="link small" onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Hide other releases" : `Show other releases (${out.ranked.length - 1})`}
+        </button>
+      )}
+      {showAll && (
+        <table className="alt-table">
+          <tbody>
+            {out.ranked.slice(1).map((r, i) => (
+              <tr key={`${r.fileUrl}-${i}`}>
+                <td>
+                  <div>{describe(r) || "Unknown format"}</div>
+                  <div className="release-name muted small" title={r.fileName}>{r.fileName}</div>
+                </td>
+                <td className="num">{formatSize(r.fileSize)}</td>
+                <td className="num">{r.nbSeeders} seeds</td>
+                <td>
+                  <button className="secondary" disabled={!!starting} onClick={() => start(r)}>
+                    {starting === r.fileUrl ? "…" : "Download"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}

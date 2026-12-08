@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Prefs } from "./rank";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 export const open = (url: string) => openUrl(url).catch(() => window.open(url, "_blank"));
@@ -11,9 +12,7 @@ export interface Settings {
   tmdbLanguage: string;
   savePath: string;
   category: string;
-  addStopped: boolean;
-  preferredLanguages: string[];
-  hideCam: boolean;
+  prefs: Prefs;
 }
 
 export interface StoredSettings extends Settings {
@@ -36,6 +35,67 @@ export interface TmdbItem {
   trailerKey: string | null;
   imdbId: string | null;
   tmdbUrl: string;
+  altTitles: string[];
+}
+
+export interface MovieHit {
+  id: number;
+  title: string;
+  originalTitle: string;
+  year: number | null;
+  posterUrl: string | null;
+  overview: string;
+  popularity: number;
+  voteCount: number;
+}
+
+export interface DownloadMeta {
+  tmdbId: number | null;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  runtime: number | null;
+  releaseName: string;
+  addedAt?: number;
+  focused?: boolean;
+  audioLanguage?: string;
+  subtitleLanguage?: string;
+}
+
+export interface PlayResult {
+  player: "vlc" | "mpv" | "default";
+  languageForced: boolean;
+}
+
+export interface Player {
+  kind: "vlc" | "mpv";
+  path: string;
+}
+
+export interface MainFile {
+  index: number;
+  name: string;
+  size: number;
+  progress: number;
+  contiguousBytes: number;
+  tailDone: boolean;
+  path: string | null;
+}
+
+export interface DownloadStatus {
+  hash: string;
+  name: string;
+  state: string;
+  progress: number;
+  dlspeed: number;
+  eta: number;
+  size: number;
+  numSeeds: number;
+  paused: boolean;
+  complete: boolean;
+  meta: DownloadMeta | null;
+  mainFile: MainFile | null;
 }
 
 export interface Connected {
@@ -88,11 +148,24 @@ export const api = {
   searchStop: (id: number) => invoke<void>("search_stop", { id }),
   searchDelete: (id: number) => invoke<void>("search_delete", { id }),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
-  addTorrent: (url: string, downloader?: string | null) => invoke<void>("add_torrent", { url, downloader }),
-  tmdbLookup: (title: string, year: number | undefined, isTv: boolean) =>
-    invoke<TmdbItem | null>("tmdb_lookup", { title, year: year ?? null, isTv }),
+  tmdbSearchMovies: (query: string, year?: number) =>
+    invoke<MovieHit[]>("tmdb_search_movies", { query, year: year ?? null }),
+  tmdbMovie: (id: number) => invoke<TmdbItem>("tmdb_movie", { id }),
   tmdbCheck: (key: string, language: string) => invoke<void>("tmdb_check", { key, language }),
+  startDownload: (url: string, downloader: string | null, meta: DownloadMeta) =>
+    invoke<string>("start_download", { url, downloader, meta }),
+  listDownloads: () => invoke<DownloadStatus[]>("list_downloads"),
+  playDownload: (hash: string) => invoke<PlayResult>("play_download", { hash }),
+  detectPlayer: () => invoke<Player | null>("detect_player"),
+  showInFolder: (hash: string) => invoke<void>("show_in_folder", { hash }),
+  pauseDownload: (hash: string) => invoke<void>("pause_download", { hash }),
+  resumeDownload: (hash: string) => invoke<void>("resume_download", { hash }),
+  removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
 };
+
+export function formatSpeed(bps: number): string {
+  return `${formatSize(bps)}/s`;
+}
 
 export function formatSize(bytes: number): string {
   if (bytes < 0) return "?";
