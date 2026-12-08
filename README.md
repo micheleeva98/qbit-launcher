@@ -224,12 +224,12 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    a show saves the languages you used, so later episodes keep them even if you change your defaults.
 18. **⧉ Mini window** (footer, bottom right): a small always-on-top window with download progress, "ready in" and
    ▶ Play. Click ⧉ again (or close it) to hide it.
+19. **🩺 Health check** (⚙ Settings): checks qBittorrent, search plugins, Python, TMDB, OpenSubtitles,
+   VLC and disk space, with what to do for each problem.
 20. **⇅ Speed** (footer): qBittorrent's maximum download and upload speed. Upload defaults to
    100 KB/s: it can't be 0 (0 means unlimited in qBittorrent), and peers send less to clients that
    upload almost nothing, so going much lower slows your downloads. These are qBittorrent's global
    limits, so they apply to every torrent, not only the launcher's.
-19. **🩺 Health check** (⚙ Settings): checks qBittorrent, search plugins, Python, TMDB, OpenSubtitles,
-   VLC and disk space, with what to do for each problem.
 
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
