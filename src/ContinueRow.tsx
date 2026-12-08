@@ -86,10 +86,10 @@ function ContinueCard({ e, onPlayed }: { e: Entry; onPlayed: () => void }) {
       <div className="muted small">
         {e.pos ? (left != null ? t("{n} min left", { n: left }) : t("Stopped at {t}", { t: formatClock(e.pos.sec) })) : t("Next episode")}
         {e.pos && (
-          <button className="link small" onClick={play(true)}>
+          <>
             {" · "}
-            {t("Start over")}
-          </button>
+            <button className="link small" onClick={play(true)}>{t("Start over")}</button>
+          </>
         )}
       </div>
       {err && <div className="error small">{err}</div>}

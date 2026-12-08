@@ -800,8 +800,16 @@ async fn want_episode(app: AppHandle, state: State<'_, AppState>, hash: String, 
 }
 
 #[tauri::command]
-async fn resume_download(state: State<'_, AppState>, hash: String) -> CmdResult<()> {
-    client(&state).await?.start(&hash).await.map_err(err)
+async fn resume_download(app: AppHandle, state: State<'_, AppState>, hash: String) -> CmdResult<()> {
+    client(&state).await?.start(&hash).await.map_err(err)?;
+    // resumed by hand: no longer waiting for another download
+    with_store(&app, &state, |s| {
+        if let Some(m) = s.get_mut(&hash) {
+            m.queued_after = None;
+        }
+    })
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
