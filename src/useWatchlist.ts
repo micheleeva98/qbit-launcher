@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { sendNotification } from "@tauri-apps/plugin-notification";
 import { api, Settings, TmdbItem, WatchItem } from "./api";
@@ -72,7 +73,10 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
           persist(next);
           if (best) {
             try {
-              sendNotification({ title: `${movie.title} is available`, body: `A release matching your preferences: ${best.nbSeeders} seeds.` });
+              sendNotification({
+                title: t("{x} is available", { x: movie.title }),
+                body: t("A release matching your preferences: {n} seeds.", { n: best.nbSeeders }),
+              });
             } catch {
               // in-app badge still shows it
             }

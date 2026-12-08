@@ -132,7 +132,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         // Don't notify for things that were already ready when the app opened.
         if (!first.current && !notified.current.has(v.hash)) {
           const title = v.meta?.title ?? v.name;
-          notify(`${title} is ready to play`, v.complete ? "Download complete." : "Enough is buffered to start watching (estimate).");
+          notify(t("{x} is ready to play", { x: title }), v.complete ? t("Download complete.") : t("Enough is buffered to start watching (estimate)."));
         }
         notified.current.add(v.hash);
       }

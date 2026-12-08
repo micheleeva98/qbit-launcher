@@ -58,7 +58,8 @@ export default function Tonight() {
       const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
       const skip = (m: MovieHit) => owned.has(m.id) || fb.hidden(m.id) || fb.isSeen(m.id);
       const pages = await Promise.all([1, 2].map((p) => api.tmdbTonight(genres, maxMin || null, p).catch(() => null)));
-      const pool = pages.flatMap((p) => p?.results ?? []).filter((m) => !skip(m));
+      const all = pages.flatMap((p) => p?.results ?? []);
+      const pool = all.filter((m, i) => !skip(m) && all.findIndex((x) => x.id === m.id) === i);
       // A bit of variety: shuffle the most popular few dozen.
       const cands = shuffle(pool.slice(0, 30)).slice(0, CANDIDATES);
       if (!cands.length) throw new Error(t("No movie matches. Try another mood or more time."));

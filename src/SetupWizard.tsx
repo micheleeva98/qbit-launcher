@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, Connected, open, SetupStatus, Settings } from "./api";
 import PrefsBar from "./PrefsBar";
+import { setUiLang, systemLang, t, tn } from "./i18n";
 
 type Check = "ok" | "bad" | "optional" | "pending";
 const icon = (c: Check) => ({ ok: "✓", bad: "✗", optional: "–", pending: "…" })[c];
@@ -91,109 +92,124 @@ export default function SetupWizard({
   return (
     <div className="settings-wrap" style={{ height: "100vh" }}>
       <div className="settings wizard">
-        <h1>Set up qBit Launcher</h1>
-        <p className="muted">A few checks so everything works on this PC. Each step tells you what to do if it fails.</p>
+        <div className="wizard-top">
+          <h1>{t("Set up qBit Launcher")}</h1>
+          <select
+            value={s.uiLanguage}
+            onChange={(e) => {
+              set("uiLanguage", e.target.value);
+              setUiLang(e.target.value);
+            }}
+          >
+            <option value="">{systemLang() === "it" ? "Italiano (Windows)" : "English (Windows)"}</option>
+            <option value="en">English</option>
+            <option value="it">Italiano</option>
+          </select>
+        </div>
+        <p className="muted">{t("A few checks so everything works on this PC. Each step tells you what to do if it fails.")}</p>
 
-        <Step n={1} title="qBittorrent installed" check={qbt}>
+        <Step n={1} title={t("qBittorrent installed")} check={qbt}>
           {sys?.qbittorrentPath ? (
-            <p className="small">Found: {sys.qbittorrentPath}</p>
+            <p className="small">{t("Found:")} {sys.qbittorrentPath}</p>
           ) : conn ? (
-            <p className="small">Running (found through the Web UI).</p>
+            <p className="small">{t("Running (found through the Web UI).")}</p>
           ) : (
             <p className="small">
-              Not found in the usual folders. Install it from{" "}
-              <button className="link" onClick={() => open("https://www.qbittorrent.org/download")}>qbittorrent.org</button>, then{" "}
-              <button className="link" onClick={recheck}>check again</button>. (If it's installed elsewhere, step 2 is enough.)
+              {t("Not found in the usual folders. Install it from")}{" "}
+              <button className="link" onClick={() => open("https://www.qbittorrent.org/download")}>qbittorrent.org</button>, {t("then")}{" "}
+              <button className="ghost xs" onClick={recheck}>{t("check again")}</button>. {t("(If it's installed elsewhere, step 2 is enough.)")}
             </p>
           )}
           {sys?.qbittorrentPath && !conn && (
-            <button className="secondary" onClick={() => api.startQbittorrent().catch(() => {})}>Start qBittorrent</button>
+            <button className="secondary" onClick={() => api.startQbittorrent().catch(() => {})}>{t("Start qBittorrent")}</button>
           )}
         </Step>
 
-        <Step n={2} title="qBittorrent Web UI" check={conn ? "ok" : connErr ? "bad" : "pending"}>
+        <Step n={2} title={t("qBittorrent Web UI")} check={conn ? "ok" : connErr ? "bad" : "pending"}>
           <p className="small muted">
-            In qBittorrent: Tools → Options → Web UI → tick “Web User Interface”, set a username and password, OK.
+            {t("In qBittorrent: Tools → Options → Web UI → tick “Web User Interface”, set a username and password, OK.")}
           </p>
           {conn ? (
-            <p className="small ok">Connected to qBittorrent {conn.version}.</p>
+            <p className="small ok">{t("Connected to qBittorrent {v}.", { v: conn.version })}</p>
           ) : (
             <form className="inline-form" onSubmit={connect}>
               <input value={s.url} onChange={(e) => set("url", e.target.value)} placeholder="http://localhost:8080" />
-              <input value={s.username} onChange={(e) => set("username", e.target.value)} placeholder="username" />
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="password" />
-              <button type="submit" disabled={connecting}>{connecting ? "Connecting…" : "Connect"}</button>
+              <input value={s.username} onChange={(e) => set("username", e.target.value)} placeholder={t("username")} />
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t("password")} />
+              <button type="submit" disabled={connecting}>{connecting ? t("Connecting…") : t("Connect")}</button>
             </form>
           )}
           {connErr && <p className="small error">{connErr}</p>}
         </Step>
 
-        <Step n={3} title="Search plugins (need Python)" check={conn ? plug : "pending"}>
+        <Step n={3} title={t("Search plugins (need Python)")} check={conn ? plug : "pending"}>
           {!conn ? (
-            <p className="small muted">Connect in step 2 first.</p>
+            <p className="small muted">{t("Connect in step 2 first.")}</p>
           ) : plugins ? (
-            <p className="small">{plugins} search plugin{plugins === 1 ? "" : "s"} enabled.</p>
+            <p className="small">{tn(plugins, "{n} search plugin enabled.", "{n} search plugins enabled.")}</p>
           ) : (
             <p className="small">
-              No enabled search plugins. In qBittorrent: View → Search Engine, open the Search tab (it offers to install Python
-              if missing), then Search plugins… → Install. {sys?.pythonPath ? `Python found: ${sys.pythonPath}.` : "Python not found."}{" "}
-              <button className="link" onClick={() => api.listPlugins().then((p) => setPlugins(p.filter((x) => x.enabled).length))}>
-                Check again
+              {t("No enabled search plugins. In qBittorrent: View → Search Engine, open the Search tab (it offers to install Python if missing), then Search plugins… → Install.")}{" "}
+              {sys?.pythonPath ? t("Python found: {p}.", { p: sys.pythonPath }) : t("Python not found.")}{" "}
+              <button className="ghost xs" onClick={() => api.listPlugins().then((p) => setPlugins(p.filter((x) => x.enabled).length))}>
+                {t("Check again")}
               </button>
             </p>
           )}
         </Step>
 
-        <Step n={4} title="VLC (plays in your language)" check={vlc}>
+        <Step n={4} title={t("VLC (plays in your language)")} check={vlc}>
           {sys?.player ? (
-            <p className="small">Found: {sys.player.path}</p>
+            <p className="small">{t("Found:")} {sys.player.path}</p>
           ) : (
             <p className="small">
-              Not found. Install from{" "}
-              <button className="link" onClick={() => open("https://www.videolan.org/vlc/")}>videolan.org</button>, then{" "}
-              <button className="link" onClick={recheck}>check again</button>. Without it, movies open in the default player and
-              may start in the wrong language.
+              {t("Not found. Install from")}{" "}
+              <button className="link" onClick={() => open("https://www.videolan.org/vlc/")}>videolan.org</button>, {t("then")}{" "}
+              <button className="ghost xs" onClick={recheck}>{t("check again")}</button>.{" "}
+              {t("Without it, movies open in the default player and may start in the wrong language.")}
             </p>
           )}
         </Step>
 
-        <Step n={5} title="TMDB key (movie info)" check={tmdb}>
+        <Step n={5} title={t("TMDB key (movie info)")} check={tmdb}>
           <p className="small muted">
-            Free: account at themoviedb.org → <button className="link" onClick={() => open("https://www.themoviedb.org/settings/api")}>Settings → API</button>{" "}
-            → Developer. Name “qBit Launcher”, any URL, Desktop Application.
+            {t("Free: account at themoviedb.org →")}{" "}
+            <button className="link" onClick={() => open("https://www.themoviedb.org/settings/api")}>{t("Settings → API")}</button>{" "}
+            {t("→ Developer. Name “qBit Launcher”, any URL, Desktop Application.")}
           </p>
           <div className="inline">
-            <input type="password" value={s.tmdbKey} onChange={(e) => set("tmdbKey", e.target.value)} placeholder="API key" />
-            <button type="button" className="secondary" disabled={!s.tmdbKey} onClick={testTmdb}>Test</button>
+            <input type="password" value={s.tmdbKey} onChange={(e) => set("tmdbKey", e.target.value)} placeholder={t("API key")} />
+            <button type="button" className="secondary" disabled={!s.tmdbKey} onClick={testTmdb}>{t("Test")}</button>
           </div>
           {tmdbErr && <p className="small error">{tmdbErr}</p>}
         </Step>
 
-        <Step n={6} title="OpenSubtitles (optional, for subtitles)" check={os}>
+        <Step n={6} title={t("OpenSubtitles (optional, for subtitles)")} check={os}>
           <p className="small muted">
-            Free account at{" "}
-            <button className="link" onClick={() => open("https://www.opensubtitles.com/en/users/sign_up")}>opensubtitles.com</button>, then
-            in your profile → <button className="link" onClick={() => open("https://www.opensubtitles.com/en/consumers")}>API consumers</button>{" "}
-            → create one to get an API key. Free accounts have a small daily download limit.
+            {t("Free account at")}{" "}
+            <button className="link" onClick={() => open("https://www.opensubtitles.com/en/users/sign_up")}>opensubtitles.com</button>,{" "}
+            {t("then in your profile →")}{" "}
+            <button className="link" onClick={() => open("https://www.opensubtitles.com/en/consumers")}>API consumers</button>{" "}
+            {t("→ create one to get an API key. Free accounts have a small daily download limit.")}
           </p>
           <div className="inline">
-            <input type="password" value={s.osApiKey} onChange={(e) => set("osApiKey", e.target.value)} placeholder="API key" />
-            <input value={s.osUsername} onChange={(e) => set("osUsername", e.target.value)} placeholder="username" />
-            <input type="password" value={osPw} onChange={(e) => setOsPw(e.target.value)} placeholder="password" />
-            <button type="button" className="secondary" disabled={!s.osApiKey || !s.osUsername} onClick={testOs}>Test</button>
+            <input type="password" value={s.osApiKey} onChange={(e) => set("osApiKey", e.target.value)} placeholder={t("API key")} />
+            <input value={s.osUsername} onChange={(e) => set("osUsername", e.target.value)} placeholder={t("username")} />
+            <input type="password" value={osPw} onChange={(e) => setOsPw(e.target.value)} placeholder={t("password")} />
+            <button type="button" className="secondary" disabled={!s.osApiKey || !s.osUsername} onClick={testOs}>{t("Test")}</button>
           </div>
           {osErr && <p className="small error">{osErr}</p>}
         </Step>
 
-        <Step n={7} title="Your preferences" check="ok">
+        <Step n={7} title={t("Your preferences")} check="ok">
           <PrefsBar prefs={s.prefs} onChange={(p) => set("prefs", p)} />
         </Step>
 
         <div className="settings-actions">
           <button className="big" disabled={!conn || tmdb !== "ok" || finishing} onClick={finish}>
-            {finishing ? "Saving…" : "Finish"}
+            {finishing ? t("Saving…") : t("Finish")}
           </button>
-          {(!conn || tmdb !== "ok") && <span className="muted small">Steps 2 and 5 are required.</span>}
+          {(!conn || tmdb !== "ok") && <span className="muted small">{t("Steps 2 and 5 are required.")}</span>}
         </div>
       </div>
     </div>

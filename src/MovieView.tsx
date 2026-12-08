@@ -1,3 +1,4 @@
+import { t, tn } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import { api, formatSize, MovieHit, open, TmdbItem } from "./api";
 import { LANGUAGE_NAMES } from "./parse";
@@ -66,31 +67,31 @@ export default function MovieView({
         setHits(merged);
         if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })
-      .catch((e) => setError(`TMDB search failed: ${e}`));
+      .catch((e) => setError(t("TMDB search failed: {e}", { e: String(e) })));
   }, [target, hasTmdbKey]);
 
   useEffect(() => {
     if (selectedId === null) return;
     setMovie(null);
-    api.tmdbMovie(selectedId).then(setMovie).catch((e) => setError(`TMDB details failed: ${e}`));
+    api.tmdbMovie(selectedId).then(setMovie).catch((e) => setError(t("TMDB details failed: {e}", { e: String(e) })));
   }, [selectedId]);
 
   if (!hasTmdbKey)
     return (
       <div className="notice">
-        A TMDB API key is needed to find movies (free for personal use).{" "}
-        <button className="link" onClick={onOpenSettings}>Add it in Settings</button>.
+        {t("A TMDB API key is needed to find movies (free for personal use).")}{" "}
+        <button className="ghost sm" onClick={onOpenSettings}>{t("Add it in Settings")}</button>
       </div>
     );
   if (error) return <div className="notice error">{error}</div>;
-  if (hits === null) return <div className="notice muted">Looking up “{query}” on TMDB…</div>;
-  if (!hits.length && target.kind === "query") return <div className="notice">TMDB has no movie or show called “{query}”. Check the spelling, or try the original title.</div>;
+  if (hits === null) return <div className="notice muted">{t("Looking up “{q}” on TMDB…", { q: query })}</div>;
+  if (!hits.length && target.kind === "query") return <div className="notice">{t("TMDB has no movie or show called “{q}”. Check the spelling, or try the original title.", { q: query })}</div>;
 
   return (
     <div className="movie-page">
       {hits.length > 1 && (
         <div className="candidates">
-          <span className="muted small">Not this one?</span>
+          <span className="muted small">{t("Not this one?")}</span>
           {hits.slice(0, 9).map((h) => {
             const tv = h.media === "tv";
             const on = selected?.id === h.id && selected.tv === tv;
@@ -110,7 +111,7 @@ export default function MovieView({
       {selected?.tv ? (
         <ShowView key={selected.id} id={selected.id} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
       ) : !movie ? (
-        <div className="notice muted">Loading…</div>
+        <div className="notice muted">{t("Loading…")}</div>
       ) : (
         <>
           <Hero movie={movie} />
@@ -118,7 +119,7 @@ export default function MovieView({
           <Cast movie={movie} />
           {movie.similar.length > 0 && (
             <section className="movie-section">
-              <h2>Similar movies</h2>
+              <h2>{t("Similar movies")}</h2>
               <PosterRow items={movie.similar} />
             </section>
           )}
@@ -128,36 +129,36 @@ export default function MovieView({
   );
 }
 
-export function Hero({ movie: t }: { movie: TmdbItem }) {
-  const tv = t.mediaType === "tv";
+export function Hero({ movie: m }: { movie: TmdbItem }) {
+  const tv = m.mediaType === "tv";
   const wl = useWatchlistCtx();
-  const onList = wl.has(t.id);
+  const onList = wl.has(m.id);
   const [trailer, setTrailer] = useState(false);
   const nav = useNav();
   const fb = useFeedbackCtx();
-  const seen = fb.isSeen(t.id);
-  const hit = { id: t.id, title: t.title, originalTitle: t.originalTitle, year: t.year, posterUrl: t.posterUrl, overview: "", popularity: 0, voteCount: t.voteCount };
+  const seen = fb.isSeen(m.id);
+  const hit = { id: m.id, title: m.title, originalTitle: m.originalTitle, year: m.year, posterUrl: m.posterUrl, overview: "", popularity: 0, voteCount: m.voteCount };
   return (
-    <div className="hero" style={t.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${t.backdropUrl})` } : undefined}>
-      {t.posterUrl && <img className="poster" src={t.posterUrl} alt="" />}
+    <div className="hero" style={m.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${m.backdropUrl})` } : undefined}>
+      {m.posterUrl && <img className="poster" src={m.posterUrl} alt="" />}
       <div className="hero-info">
         <h1>
-          {t.title} {t.year && <span className="muted">({t.year})</span>}
+          {m.title} {m.year && <span className="muted">({m.year})</span>}
         </h1>
-        {t.originalTitle && t.originalTitle !== t.title && <div className="muted">{t.originalTitle}</div>}
+        {m.originalTitle && m.originalTitle !== m.title && <div className="muted">{m.originalTitle}</div>}
         <div className="meta small">
-          {t.certification && <span className="rating">{t.certification}</span>}
-          {t.voteCount > 0 && <span>★ {t.voteAverage.toFixed(1)}</span>}
-          {t.runtime && <span>{formatRuntime(t.runtime)}</span>}
-          {t.genreRefs.map((g) => (
+          {m.certification && <span className="rating">{m.certification}</span>}
+          {m.voteCount > 0 && <span>★ {m.voteAverage.toFixed(1)}</span>}
+          {m.runtime && <span>{formatRuntime(m.runtime)}</span>}
+          {m.genreRefs.map((g) => (
             <button key={g.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
           ))}
         </div>
-        {t.crew.length > 0 && (
+        {m.crew.length > 0 && (
           <div className="crew small">
-            {groupCrew(t.crew).map(([job, people]) => (
+            {groupCrew(m.crew).map(([job, people]) => (
               <span key={job}>
-                <span className="muted">{job}: </span>
+                <span className="muted">{t(job)}: </span>
                 {people.map((c, i) => (
                   <span key={c.id}>
                     {i > 0 && ", "}
@@ -168,45 +169,45 @@ export function Hero({ movie: t }: { movie: TmdbItem }) {
             ))}
           </div>
         )}
-        <p className="overview">{t.overview || <span className="muted">No plot available.</span>}</p>
+        <p className="overview">{m.overview || <span className="muted">{t("No plot available.")}</span>}</p>
         <div className="links">
-          {t.trailerKey && (
+          {m.trailerKey && (
             <button className="secondary" onClick={() => setTrailer(true)}>▶ Trailer</button>
           )}
           {!tv && (<>
-          <button className="secondary" onClick={() => (onList ? wl.remove(t.id) : wl.add(t))}>
-            {onList ? "✓ On watchlist" : "+ Watchlist"}
+          <button className="secondary" onClick={() => (onList ? wl.remove(m.id) : wl.add(m))}>
+            {onList ? `✓ ${t("On watchlist")}` : `+ ${t("Watchlist")}`}
           </button>
-          <button className="secondary" title="Watched outside the app: no longer suggested, used for recommendations" onClick={() => (seen ? fb.unsee(t.id) : fb.markSeen(hit))}>
-            {seen ? "✓ Seen" : "Already watched"}
+          <button className="secondary" title={t("Watched outside the app: no longer suggested, used for recommendations")} onClick={() => (seen ? fb.unsee(m.id) : fb.markSeen(hit))}>
+            {seen ? `✓ ${t("Seen")}` : t("Already watched")}
           </button>
-          <button className={`secondary ${fb.rating(t.id) === "liked" ? "on" : ""}`} title="Liked it / more like this" onClick={() => (fb.rating(t.id) === "liked" ? fb.clearRating(t.id) : fb.like(hit))}>👍</button>
-          <button className={`secondary ${fb.rating(t.id) === "disliked" ? "on" : ""}`} title="Didn't like it / not interested" onClick={() => (fb.rating(t.id) === "disliked" ? fb.clearRating(t.id) : fb.dislike(hit))}>👎</button>
+          <button className={`secondary ${fb.rating(m.id) === "liked" ? "on" : ""}`} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))}>👍</button>
+          <button className={`secondary ${fb.rating(m.id) === "disliked" ? "on" : ""}`} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))}>👎</button>
           </>)}
-          <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
-          {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
-          {!tv && <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>}
+          <button className="link" onClick={() => open(m.tmdbUrl)}>TMDB</button>
+          {m.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${m.imdbId}/`)}>IMDb</button>}
+          {!tv && <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${m.id}/`)}>Letterboxd</button>}
         </div>
-        {t.collectionName && t.collectionId && (
-          <div className="small muted">Part of {t.collectionName}</div>
+        {m.collectionName && m.collectionId && (
+          <div className="small muted">{t("Part of {c}", { c: m.collectionName })}</div>
         )}
-        {t.keywords.length > 0 && (
+        {m.keywords.length > 0 && (
           <div className="chips small-chips">
-            {t.keywords.map((k) => (
+            {m.keywords.map((k) => (
               <button key={k.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
             ))}
           </div>
         )}
-        {trailer && t.trailerKey && <TrailerModal videoKey={t.trailerKey} onClose={() => setTrailer(false)} />}
+        {trailer && m.trailerKey && <TrailerModal videoKey={m.trailerKey} onClose={() => setTrailer(false)} />}
       </div>
     </div>
   );
 }
 
 export const BLOCKER_LABEL: Record<Blocker, (p: Prefs) => string> = {
-  audioLanguage: (p) => `${LANGUAGE_NAMES[p.audioLanguage] ?? p.audioLanguage} audio`,
-  resolution: (p) => `max ${p.resolution}`,
-  maxSizeGb: (p) => `max ${p.maxSizeGb} GB`,
+  audioLanguage: (p) => t("{l} audio", { l: t(LANGUAGE_NAMES[p.audioLanguage] ?? p.audioLanguage) }),
+  resolution: (p) => t("max {r}", { r: p.resolution }),
+  maxSizeGb: (p) => t("max {n} GB", { n: p.maxSizeGb }),
   ...(Object.fromEntries((Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (p: Prefs) => advancedLabel(k, p)])) as Record<
     AdvancedKey,
     (p: Prefs) => string
@@ -286,22 +287,22 @@ function BestRelease({
 
   const unique = new Set(search.results.map((r) => `${r.fileName}|${r.fileSize}`)).size;
   const status = search.running
-    ? `Searching your plugins… ${unique} results so far`
-    : `${unique} results, ${out.matchedCount} are this movie`;
+    ? t("Searching your plugins… {n} results so far", { n: unique })
+    : t("{n} results, {m} are this movie", { n: unique, m: out.matchedCount });
 
   const nowPlaying = (have.length || pending) && (
     <section className="best now">
       <div className="best-head">
-        <h2>{have.some((d) => !d.complete) || pending ? "Downloading" : "In your library"}</h2>
-        <span className="muted small">Play starts VLC as soon as enough is downloaded.</span>
+        <h2>{have.some((d) => !d.complete) || pending ? t("Downloading") : t("In your library")}</h2>
+        <span className="muted small">{t("Play starts VLC as soon as enough is downloaded.")}</span>
       </div>
-      {pending && !have.length && <div className="muted">Starting the download…</div>}
+      {pending && !have.length && <div className="muted">{t("Starting the download…")}</div>}
       {have.map((d) => (
         <DownloadCard key={d.hash} d={d} highlight={false} compact />
       ))}
       {!another && (
-        <button className="link small" onClick={() => setAnother(true)}>
-          Download a different release…
+        <button className="ghost sm" onClick={() => setAnother(true)}>
+          {t("Download a different release…")}
         </button>
       )}
     </section>
@@ -313,20 +314,20 @@ function BestRelease({
     {nowPlaying}
     <section className="best">
       <div className="best-head">
-        <h2>{have.length ? "Other releases" : "Best release for you"}</h2>
+        <h2>{have.length ? t("Other releases") : t("Best release for you")}</h2>
         <span className="muted small">{status}</span>
       </div>
 
       {search.error && <div className="error">{search.error}</div>}
-      {startError && <div className="error">Couldn't start the download: {startError}</div>}
+      {startError && <div className="error">{t("Couldn't start the download: {e}", { e: startError })}</div>}
 
       {best ? (
         <div className="best-card">
           <div className="best-main">
-            <div className="best-desc">{describe(best) || "Unknown format"}</div>
+            <div className="best-desc">{describe(best) || t("Unknown format")}</div>
             <div className="best-sub muted small">
               {formatSize(best.fileSize)}
-              {best.mbps ? ` · ~${best.mbps.toFixed(1)} Mbps (est.)` : ""} · {best.nbSeeders} seeds
+              {best.mbps ? ` · ~${best.mbps.toFixed(1)} Mbps (${t("est.")})` : ""} · {tn(best.nbSeeders, "{n} seed", "{n} seeds")}
               {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
             </div>
             <div className="release-name muted small" title={best.fileName}>{best.fileName}</div>
@@ -334,32 +335,34 @@ function BestRelease({
           <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
             <span className="play-cta-icon">▶</span>
             <span>
-              {starting === best.fileUrl ? "Starting…" : "Download & play"}
-              <small>{formatSize(best.fileSize)} · starts early, plays while downloading</small>
+              {starting === best.fileUrl ? t("Starting…") : t("Download & play")}
+              <small>{formatSize(best.fileSize)} · {t("starts early, plays while downloading")}</small>
             </span>
           </button>
         </div>
       ) : null}
       {best && freeSpace != null && best.fileSize > 0 && best.fileSize + 2e9 > freeSpace ? (
         <div className="warn">
-          Not enough disk space: this release is {formatSize(best.fileSize)}, only {formatSize(freeSpace)} free on
-          qBittorrent's download drive. Free some space or set a lower Max GB.
+          {t("Not enough disk space: this release is {a}, only {b} free on qBittorrent's download drive. Free some space or set a lower Max GB.", {
+            a: formatSize(best.fileSize),
+            b: formatSize(freeSpace),
+          })}
         </div>
       ) : null}
       {best ? null : search.running ? (
-        <div className="muted">Waiting for results…</div>
+        <div className="muted">{t("Waiting for results…")}</div>
       ) : out.matchedCount === 0 ? (
         <div className="notice-inline">
-          No release of this movie was found by your plugins
-          {unique ? ` (${unique} results were other titles, TV, CAM or had no seeds)` : ""}. Try
-          other plugins in qBittorrent, or pick another version above.
+          {t("No release of this movie was found by your plugins")}
+          {unique ? ` (${t("{n} results were other titles, TV, CAM or had no seeds", { n: unique })})` : ""}.{" "}
+          {t("Try other plugins in qBittorrent, or pick another version above.")}
         </div>
       ) : (
         <div className="notice-inline">
-          {out.matchedCount} releases of this movie were found, but none match your preferences.
+          {t("{n} releases of this movie were found, but none match your preferences.", { n: out.matchedCount })}
           {out.blockers.map((b) => (
             <button key={b.pref} className="secondary relax" onClick={() => onPrefs({ ...prefs, ...RELAX[b.pref] })}>
-              Drop “{BLOCKER_LABEL[b.pref](prefs)}” → {b.wouldMatch} match{b.wouldMatch === 1 ? "" : "es"}
+              {t("Drop “{p}”", { p: BLOCKER_LABEL[b.pref](prefs) })} → {tn(b.wouldMatch, "{n} match", "{n} matches")}
             </button>
           ))}
         </div>
@@ -367,14 +370,15 @@ function BestRelease({
 
       {prefs.subtitleLanguage !== "none" && best && !best.p.subtitles.includes(prefs.subtitleLanguage) && (
         <div className="muted small">
-          Note: no release name mentions {LANGUAGE_NAMES[prefs.subtitleLanguage]} subtitles. They may still be inside the file; names
-          often don't list them.
+          {t("Note: no release name mentions {l} subtitles. They may still be inside the file; names often don't list them.", {
+            l: t(LANGUAGE_NAMES[prefs.subtitleLanguage] ?? prefs.subtitleLanguage),
+          })}
         </div>
       )}
 
       {out.ranked.length > 1 && (
         <button className="link small" onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Hide other releases" : `Show other releases (${out.ranked.length - 1})`}
+          {showAll ? t("Hide other releases") : t("Show other releases ({n})", { n: out.ranked.length - 1 })}
         </button>
       )}
       {showAll && (
@@ -383,14 +387,14 @@ function BestRelease({
             {out.ranked.slice(1).map((r, i) => (
               <tr key={`${r.fileUrl}-${i}`}>
                 <td>
-                  <div>{describe(r) || "Unknown format"}</div>
+                  <div>{describe(r) || t("Unknown format")}</div>
                   <div className="release-name muted small" title={r.fileName}>{r.fileName}</div>
                 </td>
                 <td className="num">{formatSize(r.fileSize)}</td>
-                <td className="num">{r.nbSeeders} seeds</td>
+                <td className="num">{tn(r.nbSeeders, "{n} seed", "{n} seeds")}</td>
                 <td>
                   <button className="secondary" disabled={!!starting} onClick={() => start(r)}>
-                    {starting === r.fileUrl ? "…" : "Download"}
+                    {starting === r.fileUrl ? "…" : t("Download")}
                   </button>
                 </td>
               </tr>
@@ -433,7 +437,7 @@ function Cast({ movie }: { movie: TmdbItem }) {
   if (!movie.cast.length) return null;
   return (
     <section className="movie-section">
-      <h2>Cast</h2>
+      <h2>{t("Cast")}</h2>
       <div className="row">
         {movie.cast.map((c) => (
           <button key={c.id} className="cast-btn" onClick={() => nav.go({ kind: "person", id: c.id, name: c.name })}>

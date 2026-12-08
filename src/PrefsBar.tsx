@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { LANGUAGE_NAMES } from "./parse";
 import { useState } from "react";
 import { AdvancedKey, DEFAULT_ADVANCED, Prefs } from "./rank";
@@ -23,9 +24,10 @@ export const ADVANCED: { key: Exclude<AdvancedKey, "minSeeds">; label: string; o
 ];
 
 export function advancedLabel(k: AdvancedKey, p: Prefs): string {
-  if (k === "minSeeds") return `at least ${p.minSeeds} seeds`;
+  if (k === "minSeeds") return t("at least {n} seeds", { n: p.minSeeds });
   const a = ADVANCED.find((x) => x.key === k)!;
-  return a.options.find(([v]) => v === p[k])?.[1] ?? String(p[k]);
+  const l = a.options.find(([v]) => v === p[k])?.[1];
+  return l ? t(l) : String(p[k]);
 }
 
 const LANGS = Object.entries(LANGUAGE_NAMES);
@@ -38,83 +40,83 @@ export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: 
     <div className="prefs-wrap">
     <div className="prefs">
       <label>
-        Audio
+        {t("Audio")}
         <select value={prefs.audioLanguage} onChange={(e) => set("audioLanguage", e.target.value)}>
-          <option value="any">Any language</option>
+          <option value="any">{t("Any language")}</option>
           {LANGS.map(([c, n]) => (
-            <option key={c} value={c}>{n}</option>
+            <option key={c} value={c}>{t(n)}</option>
           ))}
         </select>
       </label>
       <label>
-        Subtitles
+        {t("Subtitles")}
         <select value={prefs.subtitleLanguage} onChange={(e) => set("subtitleLanguage", e.target.value)}>
-          <option value="none">Don't care</option>
+          <option value="none">{t("Don't care")}</option>
           {LANGS.map(([c, n]) => (
-            <option key={c} value={c}>{n} (preferred)</option>
+            <option key={c} value={c}>{t("{l} (preferred)", { l: t(n) })}</option>
           ))}
         </select>
       </label>
       <label>
-        Quality
+        {t("Quality")}
         <select value={prefs.resolution} onChange={(e) => set("resolution", e.target.value)}>
-          <option value="2160p">Up to 4K</option>
-          <option value="1080p">Up to 1080p</option>
-          <option value="720p">Up to 720p</option>
-          <option value="any">Highest available</option>
+          <option value="2160p">{t("Up to 4K")}</option>
+          <option value="1080p">{t("Up to 1080p")}</option>
+          <option value="720p">{t("Up to 720p")}</option>
+          <option value="any">{t("Highest available")}</option>
         </select>
       </label>
       <label>
-        Size
+        {t("Size")}
         <select value={prefs.sizeMode} onChange={(e) => set("sizeMode", e.target.value)}>
-          <option value="fastest">Fastest to start (est. from seeders)</option>
-          <option value="small">Smallest</option>
-          <option value="balanced">Balanced</option>
-          <option value="best">Best quality</option>
+          <option value="fastest">{t("Fastest to start (est. from seeders)")}</option>
+          <option value="small">{t("Smallest")}</option>
+          <option value="balanced">{t("Balanced")}</option>
+          <option value="best">{t("Best quality")}</option>
         </select>
       </label>
       <label>
-        Max GB
+        {t("Max GB")}
         <input
           type="number"
           min={0}
           step={1}
-          placeholder="no limit"
+          placeholder={t("no limit")}
           value={prefs.maxSizeGb || ""}
           onChange={(e) => set("maxSizeGb", Number(e.target.value) || 0)}
         />
       </label>
       <button type="button" className={`link adv-toggle ${active ? "on" : ""}`} onClick={() => setAdv(!adv)}>
-        Advanced{active ? ` (${active})` : ""} {adv ? "▴" : "▾"}
+        {t("Advanced")}{active ? ` (${active})` : ""} {adv ? "▴" : "▾"}
       </button>
     </div>
     {adv && (
       <div className="prefs prefs-adv">
         {ADVANCED.map((a) => (
           <label key={a.key}>
-            {a.label}
+            {t(a.label)}
             <select value={prefs[a.key]} onChange={(e) => set(a.key, e.target.value)}>
               {a.options.map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
+                <option key={v} value={v}>{t(l)}</option>
               ))}
             </select>
           </label>
         ))}
         <label>
-          Min seeds
+          {t("Min seeds")}
           <input
             type="number"
             min={0}
             step={1}
-            placeholder="any"
+            placeholder={t("any")}
             value={prefs.minSeeds || ""}
             onChange={(e) => set("minSeeds", Math.max(0, Number(e.target.value) || 0))}
           />
         </label>
         {active > 0 && (
-          <button type="button" className="link" onClick={() => onChange({ ...prefs, ...DEFAULT_ADVANCED })}>Reset</button>
+          <button type="button" className="link" onClick={() => onChange({ ...prefs, ...DEFAULT_ADVANCED })}>{t("Reset")}</button>
         )}
-        <span className="muted small adv-note">Strict: releases whose name doesn't say are skipped. CAM copies are always skipped.</span>
+        <span className="muted small adv-note">{t("Strict filters skip releases whose name doesn't say. “Prefer SDR” only ranks. CAM copies are always skipped.")}</span>
       </div>
     )}
     </div>

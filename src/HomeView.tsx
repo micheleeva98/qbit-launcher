@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
 import { nextEpisode } from "./tv";
@@ -153,9 +154,9 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   if (!hasTmdbKey)
     return (
       <div className="home">
-        <h1>What do you want to watch?</h1>
+        <h1>{t("What do you want to watch?")}</h1>
         <p>
-          First, add your free TMDB key in <button className="link" onClick={onOpenSettings}>Settings</button>.
+          {t("First, add your free TMDB key in")} <button className="ghost sm" onClick={onOpenSettings}>{t("Settings")}</button>
         </p>
       </div>
     );
@@ -172,10 +173,10 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       {shows.length > 0 && (
         <section>
-          <h2>Continue your shows</h2>
+          <h2>{t("Continue your shows")}</h2>
           <div className="row">
             {shows.map((m) => (
-              <Poster key={m.id} m={m} sub={`next ${m.next}`} />
+              <Poster key={m.id} m={m} sub={t("next {e}", { e: m.next })} />
             ))}
           </div>
         </section>
@@ -183,10 +184,10 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       {next.length > 0 && (
         <section>
-          <h2>Continue the series</h2>
+          <h2>{t("Continue the series")}</h2>
           <div className="row">
             {next.filter((m) => !fb.hidden(m.id)).map((m) => (
-              <Poster key={m.id} m={m} sub={`after ${m.after}`}>
+              <Poster key={m.id} m={m} sub={t("after {x}", { x: m.after })}>
                 <SuggestionActions m={m} />
               </Poster>
             ))}
@@ -195,17 +196,17 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       )}
 
       <section>
-        <h2>Recommended for you</h2>
+        <h2>{t("Recommended for you")}</h2>
         {recs === null ? (
-          <div className="muted small">Loading…</div>
+          <div className="muted small">{t("Loading…")}</div>
         ) : recs.length === 0 ? (
           <div className="muted small">
-            Watch, download or add movies to your watchlist and recommendations will show up here.
+            {t("Watch, download or add movies to your watchlist and recommendations will show up here.")}
           </div>
         ) : (
           <div className="row">
             {recs.filter((m) => !fb.hidden(m.id) && (fb.justSeen(m.id) || fb.rating(m.id) !== "liked")).map((m) => (
-              <Poster key={m.id} m={m} sub={`like ${m.because}`}>
+              <Poster key={m.id} m={m} sub={t("like {x}", { x: m.because })}>
                 <SuggestionActions m={m} like />
               </Poster>
             ))}
@@ -214,28 +215,26 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       </section>
 
       <section>
-        <h2>{ROWS[0].title}</h2>
+        <h2>{t(ROWS[0].title)}</h2>
         <PosterRow items={rows[0]} />
       </section>
 
       {genreRows.map((r) => (
         <section key={r.genre.id}>
           <h2>
-            Because you like {r.genre.name}
-            <button className="link small" onClick={() => nav.go({ kind: "browse", genre: r.genre })}>See all</button>
+            {t("Because you like {g}", { g: r.genre.name })}
+            <button className="ghost xs" onClick={() => nav.go({ kind: "browse", genre: r.genre })}>{t("See all")} →</button>
           </h2>
           <PosterRow items={r.items} />
         </section>
       ))}
 
       <section>
-        <h2>{ROWS[1].title}</h2>
+        <h2>{t(ROWS[1].title)}</h2>
         <PosterRow items={rows[1]} />
       </section>
       <p className="muted small">
-        Every row only lists movies already released for streaming, digital purchase or Blu-ray (TMDB release dates), so
-        a good-quality release is likely to exist. “✓ Seen” hides a movie everywhere and counts it as watched for
-        recommendations; 👍 means more like this; 👎 / ✕ hides it and steers away from similar ones. Undo in Library.
+        {t("Every row only lists movies already released for streaming, digital purchase or Blu-ray (TMDB release dates), so a good-quality release is likely to exist. “✓ Seen” hides a movie everywhere and counts it as watched for recommendations; 👍 means more like this; 👎 / ✕ hides it and steers away from similar ones. Change them in the Watched tab.")}
       </p>
     </div>
   );

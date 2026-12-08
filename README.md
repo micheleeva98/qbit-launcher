@@ -22,8 +22,14 @@ Pick one:
 
 - **From a build (any branch/PR):** GitHub → this repo → **Actions** → **build** → latest green run →
   *Artifacts* → `qbit-launcher-windows` (a zip with `qBit Launcher_x.y.z_x64-setup.exe` and an `.msi`).
-- **From a release:** push a tag like `v0.5.0` on `main`; the **release** workflow publishes a GitHub
-  Release with both installers attached.
+- **From a release (recommended):** [Releases](https://github.com/micheleeva98/qbit-launcher/releases/latest)
+  → *Assets* → `qBit-Launcher_x.y.z_x64-setup.exe`, or `…_x64-portable.zip` for the portable version.
+
+**Portable version:** unzip anywhere (e.g. a USB stick) and run `qBit Launcher.exe`. The file
+`portable` next to it turns on portable mode: settings, library info and the WebView's data are kept
+in a `data` folder next to the exe instead of your user profile (passwords still go to Windows
+Credential Manager). Starting any copy with `--portable` does the same. The portable version doesn't
+update itself: the update bar links to the new zip; replace the exe and keep `data`.
 
 Run the `-setup.exe`. It installs per user (no admin). It is unsigned, so SmartScreen warns:
 **More info → Run anyway**.
@@ -90,8 +96,21 @@ Next launches connect automatically, and **start qBittorrent for you** if it isn
 
 ### 7. Using it
 
+**Language:** the app follows the Windows language (English or Italian); change it in ⚙ Settings →
+*Language* or in the first step of the setup wizard. Error messages coming from qBittorrent, TMDB or
+OpenSubtitles stay in English.
+
+**Starting a movie:** **Download & play** keeps you on the movie page: the download shows up right
+there with its progress, *ready in ~X (estimate)* and **▶ Play**. A bar at the bottom of every page
+(the *dock*) shows what's downloading, with ▶ as soon as it's ready; click a title to open its page.
+The Library tab is only needed to manage files.
+
 **Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
 release, not a cinema cam, should exist):
+- **🍿 What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, …) and
+  how much time you have; the app takes well-rated movies you haven't seen, checks your plugins, and
+  shows 3 that have a quick-to-start release (*Fastest to start*, an estimate from seeders), each with
+  **Download & play**.
 - **Genre chips** at the top open *Browse* (most popular first, *Load more*).
 - **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
 - **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
@@ -110,9 +129,11 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 *Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
 
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
-   cap, size (Smallest / Balanced / Best quality / **Fastest to start**), max GB. *Fastest to start*
-favours the most seeded, smaller releases: it's an estimate from the seeder count, which plugins
-report but which isn't a measured speed. **Advanced ▾** adds strict filters: HDR
+   cap, size (**Fastest to start**, the default / Smallest / Balanced / Best quality), max GB. *Fastest
+   to start* favours the most seeded, smaller releases: it's an estimate from the seeder count, which
+   plugins report but which isn't a measured speed. **Advanced ▾**: HDR defaults to **Prefer SDR**,
+   which only ranks releases without an HDR/Dolby Vision tag higher (most non-HDR names don't say
+   "SDR", so no tag counts as SDR); the other HDR choices and the rest are strict filters: HDR
    (SDR only / HDR10 / Dolby Vision), codec (H.264 / H.265 / AV1), source (Remux / Blu-ray / WEB-DL /
    any web), audio format (5.1+ / lossless / Atmos), bit depth and minimum seeds. A release whose name
    doesn't mention the feature is skipped, so these can rule out everything: the app then offers to
@@ -156,6 +177,16 @@ report but which isn't a measured speed. **Advanced ▾** adds strict filters: H
    Windows notification. It does not download by itself. Nothing is checked while the app is closed.
 8. **Watched** tab: everything you played here or marked ✓ Seen, plus your TV shows with episode
    counts. Filter by where you watched it and by rating, change 👍/👎, or **Remove** a title.
+   **📊 Stats**: hours watched (an estimate from TMDB runtimes, as if each title was watched to the
+   end), movies and episodes, top genres and directors, and per year a recap with your 👍 favourites.
+9. **Subtitles out of sync?** Under a movie with subtitles, **↻ Out of sync? Next subtitle**
+   downloads the next-best OpenSubtitles match (it cycles through all of them, "2 of 7") over the
+   current file. If the launcher started VLC for that movie and VLC is still open, VLC is restarted at
+   the same point (3 seconds earlier) with the new subtitle; otherwise press Play again. Each one uses
+   one of your daily OpenSubtitles downloads.
+10. **📺 TV mode** (button in the top bar, or **F11**): full screen and bigger text, for a TV across
+   the room. Arrow keys (or a remote / air mouse that sends arrows) move a yellow highlight to the
+   nearest button in that direction, **Enter** selects, **Esc**/Back goes back. F11 again leaves it.
 
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
@@ -164,6 +195,8 @@ report but which isn't a measured speed. **Advanced ▾** adds strict filters: H
 - *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
   **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
 - *Start qBittorrent automatically* (on by default).
+- New in 0.6.1: if you were still on the old defaults (Balanced / any HDR), the app switches you once
+  to *Fastest to start* and *Prefer SDR*. Change them back in the preferences bar if you prefer.
 
 How the pick works: releases must be this movie (title/original/alternative title, year ±1), not
 CAM/TS, with at least one seed, and match your audio language, quality cap and max size. Among those,
@@ -191,7 +224,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.6.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.6.1` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -223,8 +256,21 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
 - [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
 - [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release
+- [ ] Settings → Language → Italiano → the whole app switches to Italian; Save keeps it after restart
+- [ ] Download & play → you stay on the movie page with progress and ▶ Play; the dock at the bottom
+      shows it on every page
+- [ ] Remove… shows Keep file / Delete file / Cancel buttons
+- [ ] 🍿 Tonight → pick a mood and time → 3 movies with Download & play (takes up to a minute or two)
+- [ ] With subtitles: ↻ Next subtitle while VLC plays → VLC restarts near the same point with the new one
+- [ ] Watched → 📊 Stats shows hours, genres, directors; a year chip shows its recap
+- [ ] 📺 (or F11) → full screen, arrows move the yellow highlight, Enter opens, Esc goes back
+- [ ] Portable zip: unzip, run, a `data` folder appears next to the exe
 
 ### Troubleshooting
+
+- **Windows Firewall asks about VLC** when you press Play: the launcher turns on VLC's web interface on
+  `127.0.0.1` only (password-protected), so it can read the playback position for *Next subtitle*.
+  Allowing it or not changes nothing else; if it's blocked, Next subtitle asks you to press Play again.
 
 | Symptom | Cause / fix |
 | --- | --- |

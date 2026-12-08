@@ -1,3 +1,4 @@
+import { locale, t, tn } from "./i18n";
 import { useState } from "react";
 import { formatRuntime } from "./MovieView";
 import { formatSize } from "./api";
@@ -14,8 +15,7 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
   if (!w.items.length)
     return (
       <div className="notice muted">
-        Your watchlist is empty. On a movie page, press “+ Watchlist” to be notified when a release matching your
-        preferences shows up.
+        {t("Your watchlist is empty. On a movie page, press “+ Watchlist” to be notified when a release matching your preferences shows up.")}
       </div>
     );
 
@@ -38,9 +38,9 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
         <div className="chips">
           {(
             [
-              ["all", "All", w.items.length],
-              ["available", "Available", available],
-              ["waiting", "Waiting", w.items.length - available],
+              ["all", t("All"), w.items.length],
+              ["available", t("Available"), available],
+              ["waiting", t("Waiting"), w.items.length - available],
             ] as [Filter, string, number][]
           ).map(([f, label, n]) => (
             <button key={f} className={`chip ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}>
@@ -48,27 +48,26 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
             </button>
           ))}
         </div>
-        <input className="lib-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by title…" />
+        <input className="lib-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter by title…")} />
         <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          <option value="added">Available first, then recent</option>
-          <option value="title">Title A–Z</option>
-          <option value="year">Newest movie first</option>
+          <option value="added">{t("Available first, then recent")}</option>
+          <option value="title">{t("Title A–Z")}</option>
+          <option value="year">{t("Newest movie first")}</option>
         </select>
         <button className="secondary lib-stats" disabled={w.checking !== null} onClick={w.checkNow}>
-          {w.checking !== null ? "Checking…" : "Check now"}
+          {w.checking !== null ? t("Checking…") : `↻ ${t("Check now")}`}
         </button>
       </div>
       <p className="muted small">
-        Checked every 6 hours while the app is open, with your current preferences. A movie counts as available when a
-        matching release has at least {MIN_SEEDS} seeds.
+        {t("Checked every 6 hours while the app is open, with your current preferences. A movie counts as available when a matching release has at least {n} seeds.", { n: MIN_SEEDS })}
       </p>
       <div className="grid">
         {list.map((it) => (
           <div key={it.tmdbId} className={`tile ${it.found ? "hl-ok" : ""}`}>
-            <button className="tile-poster" onClick={() => onOpen(it.tmdbId)} title={`Open ${it.title}`}>
+            <button className="tile-poster" onClick={() => onOpen(it.tmdbId)} title={t("Open {x}", { x: it.title })}>
               {it.posterUrl ? <img src={it.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{it.title}</small></div>}
               <span className={`tile-badge ${it.found ? "ok" : ""}`}>
-                {w.checking === it.tmdbId ? "Checking…" : it.found ? "Available" : "Waiting"}
+                {w.checking === it.tmdbId ? t("Checking…") : it.found ? t("Available") : t("Waiting")}
               </span>
               {it.certification && <span className="tile-cert">{it.certification}</span>}
             </button>
@@ -78,19 +77,22 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
             </div>
             <div className={`small ${it.found ? "ok" : "muted"}`}>
               {it.found
-                ? `${formatSize(it.found.size)} · ${it.found.seeds} seeds`
+                ? `${formatSize(it.found.size)} · ${tn(it.found.seeds, "{n} seed", "{n} seeds")}`
                 : it.lastChecked
-                  ? `Checked ${new Date(it.lastChecked).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`
-                  : "Not checked yet"}
+                  ? t("Checked {d}", { d: new Date(it.lastChecked).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) })
+                  : t("Not checked yet")}
             </div>
             <div className="tile-actions">
-              <button className="link small" onClick={() => onOpen(it.tmdbId)}>Open</button>
-              <button className="link danger small" onClick={() => w.remove(it.tmdbId)}>Remove</button>
+              <button className="ghost xs" onClick={() => onOpen(it.tmdbId)}>{t("Open")}</button>
+              <button className="ghost danger xs" title={t("Remove from the watchlist")} onClick={() => w.remove(it.tmdbId)}>
+                <span className="ic">✕</span>
+                {t("Remove")}
+              </button>
             </div>
           </div>
         ))}
       </div>
-      {!list.length && <div className="notice muted">Nothing matches.</div>}
+      {!list.length && <div className="notice muted">{t("Nothing matches.")}</div>}
     </div>
   );
 }

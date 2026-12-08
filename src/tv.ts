@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // TV helpers: what's in the library for a show, starting an episode/season
 // download, and queuing the next episode automatically.
 import { api, DownloadMeta, epKey, SearchResult, TmdbItem } from "./api";
@@ -11,6 +12,8 @@ export interface EpisodeInLibrary {
   progress: number;
   /** file complete, or it's the download's current file and the buffer is ready */
   playable: boolean;
+  /** seconds until playable (estimate), when it's the file being downloaded */
+  etaSec: number | null;
 }
 
 /** Episodes of a show available in the library: "S01E03" -> where it is. */
@@ -23,7 +26,13 @@ export function libraryEpisodes(items: DownloadView[], showId: number): Map<stri
       const playable = e.progress >= 1 || (d.mainFile?.index === e.index && !!d.ready?.ready);
       const cur = out.get(k);
       if (!cur || (playable && !cur.playable) || e.progress > cur.progress)
-        out.set(k, { hash: d.hash, fileIndex: e.index, progress: e.progress, playable });
+        out.set(k, {
+          hash: d.hash,
+          fileIndex: e.index,
+          progress: e.progress,
+          playable,
+          etaSec: d.mainFile?.index === e.index ? (d.ready?.etaSec ?? null) : null,
+        });
     }
   }
   return out;
@@ -88,7 +97,7 @@ export async function queueNextEpisode(meta: DownloadMeta, season: number, episo
     next.count,
   );
   const best = out.singles[0];
-  if (!best) return `Next episode ${key}: no release found yet.`;
+  if (!best) return t("Next episode {e}: no release found yet.", { e: key });
   await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, next.season, next.episode, prefs));
-  return `Next episode ${key} is downloading.`;
+  return t("Next episode {e} is downloading.", { e: key });
 }

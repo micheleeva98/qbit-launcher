@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, open, Player, Settings } from "./api";
+import { systemLang, t } from "./i18n";
 
 const TMDB_LANGS = ["it-IT", "en-US", "en-GB", "fr-FR", "es-ES", "de-DE", "pt-BR", "ja-JP"];
 
@@ -11,6 +12,7 @@ export default function SettingsScreen({
   onBack,
   onChangeConnection,
   onRunSetup,
+  onPreviewLang,
 }: {
   settings: Settings;
   connectedUrl: string;
@@ -19,38 +21,42 @@ export default function SettingsScreen({
   onBack: () => void;
   onChangeConnection: () => void;
   onRunSetup: () => void;
+  /** show the UI in this language until saved/cancelled (null = stop previewing) */
+  onPreviewLang: (l: string | null) => void;
 }) {
   const [s, setS] = useState<Settings>(settings);
   const [tmdbStatus, setTmdbStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [player, setPlayer] = useState<Player | null | undefined>(undefined);
+  const [portable, setPortable] = useState(false);
   useEffect(() => {
     api.detectPlayer().then(setPlayer).catch(() => setPlayer(null));
+    api.isPortable().then(setPortable).catch(() => {});
   }, []);
   const [osPw, setOsPw] = useState("");
   const [osStatus, setOsStatus] = useState<string | null>(null);
   useEffect(() => {
     if (settings.osUsername)
-      api.opensubsHasPassword(settings.osUsername).then((has) => has && setOsStatus("Password saved in Windows Credential Manager."));
+      api.opensubsHasPassword(settings.osUsername).then((has) => has && setOsStatus(t("Password saved in Windows Credential Manager.")));
   }, []);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((x) => ({ ...x, [k]: v }));
 
   async function testTmdb() {
-    setTmdbStatus("Testing…");
+    setTmdbStatus(t("Testing…"));
     try {
       await api.tmdbCheck(s.tmdbKey, s.tmdbLanguage);
-      setTmdbStatus("✓ Key works");
+      setTmdbStatus(`✓ ${t("Key works")}`);
     } catch (e) {
       setTmdbStatus(`✗ ${e}`);
     }
   }
 
   async function testOs() {
-    setOsStatus("Testing…");
+    setOsStatus(t("Testing…"));
     try {
       await api.opensubsCheck(s.osApiKey, s.osUsername, osPw);
-      setOsStatus("✓ Logged in, password saved");
+      setOsStatus(`✓ ${t("Logged in, password saved")}`);
     } catch (e) {
       setOsStatus(`✗ ${e}`);
     }
@@ -60,7 +66,9 @@ export default function SettingsScreen({
     setSaving(true);
     setError(null);
     try {
-      onSaved(await api.saveSettings(s));
+      const saved = await api.saveSettings(s);
+      onPreviewLang(null);
+      onSaved(saved);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -68,39 +76,31 @@ export default function SettingsScreen({
     }
   }
 
+  function setLanguage(l: string) {
+    set("uiLanguage", l);
+    onPreviewLang(l); // preview right away
+  }
 
   return (
     <div className="settings-wrap">
       <div className="settings">
         <div className="settings-top">
-          <h1>Settings</h1>
-          <button className="link" onClick={onBack}>← Back</button>
+          <h1>{t("Settings")}</h1>
+          <button className="ghost sm" onClick={onBack}>← {t("Back")}</button>
         </div>
 
         <section>
-          <h2>qBittorrent</h2>
-          <p className="small">
-            Connected to qBittorrent {qbtVersion} at <b>{connectedUrl}</b> as <b>{s.username || "(no login)"}</b>.{" "}
-            <button className="link" onClick={onChangeConnection}>Change connection…</button>
-          </p>
-        </section>
-
-        <section>
-          <h2>TMDB (posters, plot, trailers)</h2>
+          <h2>{t("Language")}</h2>
           <label>
-            API key (v3 key or v4 read access token)
-            <div className="inline">
-              <input type="password" value={s.tmdbKey} onChange={(e) => set("tmdbKey", e.target.value)} />
-              <button type="button" onClick={testTmdb} disabled={!s.tmdbKey}>Test</button>
-            </div>
+            {t("App language")}
+            <select value={s.uiLanguage} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="">{t("Same as Windows ({l})", { l: systemLang() === "it" ? "Italiano" : "English" })}</option>
+              <option value="en">English</option>
+              <option value="it">Italiano</option>
+            </select>
           </label>
-          {tmdbStatus && <div className="small">{tmdbStatus}</div>}
-          <p className="small muted">
-            Free: create an account, then{" "}
-            <button className="link" onClick={() => open("https://www.themoviedb.org/settings/api")}>themoviedb.org/settings/api</button>.
-          </p>
           <label>
-            Language for titles and plots
+            {t("Language for movie titles and plots (TMDB)")}
             <select value={s.tmdbLanguage} onChange={(e) => set("tmdbLanguage", e.target.value)}>
               {[...new Set([s.tmdbLanguage, ...TMDB_LANGS])].map((l) => (
                 <option key={l} value={l}>{l}</option>
@@ -110,50 +110,77 @@ export default function SettingsScreen({
         </section>
 
         <section>
-          <h2>Player</h2>
+          <h2>qBittorrent</h2>
+          <p className="small">
+            {t("Connected to qBittorrent {v} at {url} as {user}.", { v: qbtVersion, url: connectedUrl, user: s.username || t("(no login)") })}{" "}
+            <button className="ghost sm" onClick={onChangeConnection}>{t("Change connection…")}</button>
+          </p>
+        </section>
+
+        <section>
+          <h2>{t("TMDB (posters, plot, trailers)")}</h2>
+          <label>
+            {t("API key (v3 key or v4 read access token)")}
+            <div className="inline">
+              <input type="password" value={s.tmdbKey} onChange={(e) => set("tmdbKey", e.target.value)} />
+              <button type="button" onClick={testTmdb} disabled={!s.tmdbKey}>{t("Test")}</button>
+            </div>
+          </label>
+          {tmdbStatus && <div className="small">{tmdbStatus}</div>}
+          <p className="small muted">
+            {t("Free: create an account, then")}{" "}
+            <button className="link" onClick={() => open("https://www.themoviedb.org/settings/api")}>themoviedb.org/settings/api</button>.
+          </p>
+        </section>
+
+        <section>
+          <h2>{t("Player")}</h2>
           {player === undefined ? (
-            <p className="small muted">Looking for VLC…</p>
+            <p className="small muted">{t("Looking for VLC…")}</p>
           ) : player ? (
             <p className="small">
-              Using <b>{player.kind === "vlc" ? "VLC" : "mpv"}</b> ({player.path}). Play starts it with your audio and subtitle language.
+              {t("Using {p} ({path}). Play starts it with your audio and subtitle language.", {
+                p: player.kind === "vlc" ? "VLC" : "mpv",
+                path: player.path,
+              })}
             </p>
           ) : (
             <p className="small">
-              VLC not found. Play will use the Windows default player, which can't be told which audio language to use.{" "}
-              <button className="link" onClick={() => open("https://www.videolan.org/vlc/")}>Get VLC</button>
+              {t("VLC not found. Play will use the Windows default player, which can't be told which audio language to use.")}{" "}
+              <button className="ghost sm" onClick={() => open("https://www.videolan.org/vlc/")}>{t("Get VLC")}</button>
             </p>
           )}
         </section>
 
         <section>
-          <h2>OpenSubtitles (optional, automatic subtitles)</h2>
+          <h2>{t("OpenSubtitles (optional, automatic subtitles)")}</h2>
           <p className="small muted">
-            Needs a free account at{" "}
+            {t("Needs a free account at")}{" "}
             <button className="link" onClick={() => open("https://www.opensubtitles.com/en/users/sign_up")}>opensubtitles.com</button>{" "}
-            and an API key from{" "}
-            <button className="link" onClick={() => open("https://www.opensubtitles.com/en/consumers")}>API consumers</button>. Free
-            accounts have a small daily download limit; one movie uses one download.
+            {t("and an API key from")}{" "}
+            <button className="link" onClick={() => open("https://www.opensubtitles.com/en/consumers")}>API consumers</button>.{" "}
+            {t("Free accounts have a small daily download limit; one movie uses one download.")}
           </p>
           <label>
-            API key
+            {t("API key")}
             <input type="password" value={s.osApiKey} onChange={(e) => set("osApiKey", e.target.value)} />
           </label>
           <div className="inline">
-            <input value={s.osUsername} onChange={(e) => set("osUsername", e.target.value)} placeholder="username" />
-            <input type="password" value={osPw} onChange={(e) => setOsPw(e.target.value)} placeholder="password (leave empty to keep)" />
-            <button type="button" onClick={testOs} disabled={!s.osApiKey || !s.osUsername}>Test</button>
+            <input value={s.osUsername} onChange={(e) => set("osUsername", e.target.value)} placeholder={t("username")} />
+            <input type="password" value={osPw} onChange={(e) => setOsPw(e.target.value)} placeholder={t("password (leave empty to keep)")} />
+            <button type="button" onClick={testOs} disabled={!s.osApiKey || !s.osUsername}>{t("Test")}</button>
           </div>
           {osStatus && <div className="small">{osStatus}</div>}
         </section>
 
         <section>
-          <h2>Housekeeping</h2>
+          <h2>{t("Housekeeping")}</h2>
           <label className="check">
             <input type="checkbox" checked={s.stopSeeding} onChange={(e) => set("stopSeeding", e.target.checked)} />
-            Stop seeding when a movie finishes downloading
+            {t("Stop seeding when a movie finishes downloading")}
           </label>
           <label>
-            Delete movies this many days after you watch them (0 = never; “Keep” on a movie overrides)
+            {t("Delete movies this many days after you watch them (0 = never; “Keep” on a movie overrides)")}
             <input
               type="number"
               min={0}
@@ -163,33 +190,42 @@ export default function SettingsScreen({
           </label>
           <label className="check">
             <input type="checkbox" checked={s.autoNextEpisode} onChange={(e) => set("autoNextEpisode", e.target.checked)} />
-            TV: when you play an episode, start downloading the next one
+            {t("TV: when you play an episode, start downloading the next one")}
           </label>
           <label className="check">
             <input type="checkbox" checked={s.autoStartQbt} onChange={(e) => set("autoStartQbt", e.target.checked)} />
-            Start qBittorrent automatically if it isn't running
+            {t("Start qBittorrent automatically if it isn't running")}
           </label>
           <p className="small">
-            <button className="link" onClick={onRunSetup}>Run setup again…</button>
+            <button className="ghost sm" onClick={onRunSetup}>{t("Run setup again…")}</button>
           </p>
+          {portable && <p className="small muted">{t("Portable mode: settings and data are kept in the “data” folder next to the app.")}</p>}
         </section>
 
         <section>
-          <h2>Downloads</h2>
+          <h2>{t("Downloads")}</h2>
           <label>
-            Save folder (empty = qBittorrent default)
+            {t("Save folder (empty = qBittorrent default)")}
             <input value={s.savePath} onChange={(e) => set("savePath", e.target.value)} placeholder="D:\Movies" />
           </label>
           <label>
-            Category (empty = none; must exist or qBittorrent creates it)
+            {t("Category (empty = none; must exist or qBittorrent creates it)")}
             <input value={s.category} onChange={(e) => set("category", e.target.value)} />
           </label>
         </section>
 
         {error && <div className="error">{error}</div>}
         <div className="settings-actions">
-          <button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-          <button className="secondary" onClick={onBack}>Cancel</button>
+          <button onClick={save} disabled={saving}>{saving ? t("Saving…") : t("Save")}</button>
+          <button
+            className="secondary"
+            onClick={() => {
+              onPreviewLang(null);
+              onBack();
+            }}
+          >
+            {t("Cancel")}
+          </button>
         </div>
       </div>
     </div>

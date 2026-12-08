@@ -21,6 +21,8 @@ export interface Settings {
   setupDone: boolean;
   /** TV: start downloading the next episode when you play one */
   autoNextEpisode: boolean;
+  /** "en", "it" or "" = system */
+  uiLanguage: string;
 }
 
 export interface SubtitleFetched {

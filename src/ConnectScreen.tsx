@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, Connected } from "./api";
+import { t } from "./i18n";
 
 export default function ConnectScreen({ onConnected }: { onConnected: (c: Connected) => void }) {
   const [url, setUrl] = useState("http://localhost:8080");
@@ -38,32 +39,32 @@ export default function ConnectScreen({ onConnected }: { onConnected: (c: Connec
       <form className="card connect" onSubmit={submit}>
         <h1>qBittorrent</h1>
         <label>
-          Web UI address
+          {t("Web UI address")}
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://localhost:8080" />
         </label>
         <label>
-          Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="empty if auth is bypassed" />
+          {t("Username")}
+          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={t("empty if auth is bypassed")} />
         </label>
         <label>
-          Password
+          {t("Password")}
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={hasSaved ? "saved" : ""}
+            placeholder={hasSaved ? t("saved") : ""}
           />
         </label>
         <label className="row">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          Remember password (Windows Credential Manager)
+          {t("Remember password (Windows Credential Manager)")}
         </label>
         {error && <div className="error">{error}</div>}
         <button type="submit" disabled={busy}>
-          {busy ? "Connecting…" : "Connect"}
+          {busy ? t("Connecting…") : t("Connect")}
         </button>
         <p className="muted small">
-          Enable it in qBittorrent: Tools → Options → Web UI. Searches use the plugins installed in qBittorrent.
+          {t("Enable it in qBittorrent: Tools → Options → Web UI. Searches use the plugins installed in qBittorrent.")}
         </p>
       </form>
     </div>

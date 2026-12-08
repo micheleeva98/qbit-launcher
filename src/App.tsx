@@ -20,7 +20,7 @@ import { FeedbackContext, useFeedback } from "./useFeedback";
 import WatchlistView from "./WatchlistView";
 import WatchedView from "./WatchedView";
 import { useTvMode } from "./tvmode";
-import { t } from "./i18n";
+import { setUiLang, t } from "./i18n";
 import "./App.css";
 
 type View = "home" | "library" | "watchlist" | "watched" | "settings";
@@ -40,6 +40,7 @@ export default function App() {
   const downloads = useDownloads(!!conn, !!(settings?.osApiKey && settings?.osUsername));
   const watchlist = useWatchlist(!!conn, settings);
   const feedback = useFeedback();
+  const [previewLang, setPreviewLang] = useState<string | null>(null);
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");
   const toggleTv = () =>
     setTvMode((v) => {
@@ -116,7 +117,9 @@ export default function App() {
     if (input.trim()) openMovie({ kind: "query", q: input.trim() }, true);
   }
 
-  if (booting) return <div className="center muted">Starting…</div>;
+  // UI language: module-level, set before children render.
+  if (settings) setUiLang(previewLang ?? settings.uiLanguage ?? "");
+  if (booting) return <div className="center muted">{t("Starting…")}</div>;
   if (wizard && settings)
     return (
       <SetupWizard
@@ -164,26 +167,26 @@ export default function App() {
           <header className="topbar">
             <div className="brand" onClick={() => { setTarget(null); setView("home"); }}>qBit Launcher</div>
             <form className="searchbar" onSubmit={submit}>
-              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder="Search a movie… (e.g. Dune 2021)" />
-              <button type="submit">Search</button>
+              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
+              <button type="submit">{t("Search")}</button>
             </form>
             <nav>
-              {tab("home", <><span className="tab-icon">⌂</span>Home</>)}
+              {tab("home", <><span className="tab-icon">⌂</span>{t("Home")}</>)}
               {tab(
                 "library",
                 <>
-                  <span className="tab-icon">▤</span>Library
+                  <span className="tab-icon">▤</span>{t("Library")}
                   {active > 0 && <span className={`count ${readyCount ? "ready" : ""}`}>{active}</span>}
                 </>,
               )}
               {tab(
                 "watchlist",
                 <>
-                  <span className="tab-icon">☆</span>Watchlist
+                  <span className="tab-icon">☆</span>{t("Watchlist")}
                   {found > 0 && <span className="count ready">{found}</span>}
                 </>,
               )}
-              {tab("watched", <><span className="tab-icon">✓</span>Watched</>)}
+              {tab("watched", <><span className="tab-icon">✓</span>{t("Watched")}</>)}
               <button className={`tab ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={toggleTv}>
                 📺
               </button>
@@ -200,7 +203,7 @@ export default function App() {
           <main className="content">
             <div style={{ display: view === "home" ? "block" : "none" }}>
               {target && (
-                <button className="link back" onClick={nav.back}>← Back</button>
+                <button className="ghost sm back" onClick={nav.back}>← {t("Back")}</button>
               )}
               {target?.kind === "tv" ? (
                 <ShowView
@@ -246,9 +249,13 @@ export default function App() {
                   setSettings(s);
                   setView("home");
                 }}
-                onBack={() => setView("home")}
+                onBack={() => {
+                  setPreviewLang(null);
+                  setView("home");
+                }}
                 onChangeConnection={disconnect}
                 onRunSetup={() => setWizard(true)}
+                onPreviewLang={setPreviewLang}
               />
             )}
           </main>

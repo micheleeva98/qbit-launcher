@@ -42,9 +42,9 @@ function DockItem({ d }: { d: DownloadView }) {
   const ready = d.complete || (d.ready?.ready ?? false);
   const pct = (m ? m.progress : d.progress) * 100;
   let status: string;
-  if (d.paused) status = t("Paused");
+  if (ready) status = t("Ready to play");
+  else if (d.paused) status = t("Paused");
   else if (!m) status = t("Getting torrent info…");
-  else if (ready) status = t("Ready to play");
   else if (d.ready?.etaSec != null) status = t("ready in ~{t}", { t: formatDuration(d.ready.etaSec) });
   else status = t("Waiting for peers…");
   const open = () => {

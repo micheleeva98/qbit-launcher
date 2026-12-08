@@ -174,7 +174,8 @@ function summarize(ws: Watch[], details: Map<string, TmdbItem>) {
       for (const c of d?.crew ?? [])
         if (c.job === "Director") directors.set(c.id, { name: c.name, n: (directors.get(c.id)?.n ?? 0) + 1 });
     }
-    for (const g of d?.genres ?? []) genres.set(g, (genres.get(g) ?? 0) + 1);
+    const gs = d?.genreRefs?.length ? d.genreRefs.map((g) => g.name) : (d?.genres ?? []);
+    for (const g of gs) genres.set(g, (genres.get(g) ?? 0) + 1);
   }
   const top = <T,>(m: [T, number][]) => m.sort((a, b) => b[1] - a[1]).slice(0, 6);
   return {
