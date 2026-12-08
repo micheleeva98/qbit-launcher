@@ -2928,6 +2928,7 @@ dependencies = [
 name = "qbit-launcher"
 version = "0.4.0"
 dependencies = [
+ "futures-util",
  "keyring",
  "reqwest",
  "serde",

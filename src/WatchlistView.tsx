@@ -1,3 +1,4 @@
+import { formatRuntime } from "./MovieView";
 import { formatSize } from "./api";
 import { MIN_SEEDS, useWatchlistCtx } from "./useWatchlist";
 
@@ -32,6 +33,12 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
               <div className="tile-title">
                 {it.title} {it.year && <span className="muted">({it.year})</span>}
               </div>
+              {(it.runtime || it.certification) && (
+                <div className="muted small">
+                  {it.certification && <span className="rating">{it.certification}</span>}
+                  {it.runtime ? formatRuntime(it.runtime) : ""}
+                </div>
+              )}
               <div className={`small ${it.found ? "ok" : "muted"}`}>
                 {w.checking === it.tmdbId
                   ? "Checking…"

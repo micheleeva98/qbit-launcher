@@ -21,6 +21,10 @@ struct AppState {
     settings: RwLock<Option<Settings>>,
     /// key: "lang|id" -> movie details
     tmdb_cache: Mutex<HashMap<String, TmdbItem>>,
+    /// "lang|id" -> TMDB recommendations for that movie
+    recs_cache: Mutex<HashMap<String, Vec<MovieHit>>>,
+    /// id -> has a digital/physical release (checked this session)
+    released_cache: Mutex<HashMap<i64, bool>>,
     /// hash (or "tag:<unique tag>" while qBittorrent is still adding) -> movie info
     downloads: Mutex<Option<MetaStore>>,
 }
@@ -195,13 +199,103 @@ async fn tmdb_search_movies(
 #[tauri::command]
 async fn tmdb_movie(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
     let (t, lang) = tmdb_client(&app, &state).await?;
+    cached_movie(&t, &lang, &state, id).await.map_err(err)
+}
+
+async fn cached_movie(t: &Tmdb, lang: &str, state: &AppState, id: i64) -> Result<TmdbItem, tmdb::TmdbError> {
     let key = format!("{lang}|{id}");
     if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
         return Ok(hit.clone());
     }
-    let item = t.movie(id).await.map_err(err)?;
+    let item = t.movie(id).await?;
     state.tmdb_cache.lock().await.insert(key, item.clone());
     Ok(item)
+}
+
+async fn cached_released(t: &Tmdb, state: &AppState, id: i64, today: &str) -> bool {
+    if let Some(&b) = state.released_cache.lock().await.get(&id) {
+        return b;
+    }
+    match t.released_at_home(id, today).await {
+        Ok(b) => {
+            state.released_cache.lock().await.insert(id, b);
+            b
+        }
+        Err(_) => false,
+    }
+}
+
+#[tauri::command]
+async fn tmdb_person(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<tmdb::Person> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.person(id).await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_genres(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<tmdb::NamedRef>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.genres().await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_browse(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    genre: Option<i64>,
+    keyword: Option<i64>,
+    today: String,
+    page: u32,
+) -> CmdResult<tmdb::BrowsePage> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.browse(genre, keyword, &today, page).await.map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NextPart {
+    #[serde(flatten)]
+    hit: MovieHit,
+    collection_name: String,
+    /// title of the part you watched
+    after: String,
+}
+
+/// "Continue the series": for each watched movie in a TMDB collection, the
+/// first later part that you don't have yet and that is out on digital/disc.
+#[tauri::command]
+async fn tmdb_collection_next(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    watched: Vec<i64>,
+    owned: Vec<i64>,
+    today: String,
+) -> CmdResult<Vec<NextPart>> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let owned: std::collections::HashSet<i64> = owned.into_iter().chain(watched.iter().copied()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for id in watched.into_iter().take(30) {
+        let Ok(m) = cached_movie(&t, &lang, &state, id).await else { continue };
+        let Some(cid) = m.collection_id else { continue };
+        if !seen.insert(cid) {
+            continue;
+        }
+        let Ok(c) = t.collection(cid).await else { continue };
+        // last part you have watched/own, then the first later one you don't
+        let Some(last) = c.parts.iter().rposition(|(p, _)| owned.contains(&p.id)) else { continue };
+        let after = c.parts[last].0.title.clone();
+        for (p, date) in &c.parts[last + 1..] {
+            if owned.contains(&p.id) {
+                continue;
+            }
+            let out_now = date.as_deref().is_some_and(|d| d <= today.as_str());
+            if out_now && cached_released(&t, &state, p.id, &today).await {
+                out.push(NextPart { hit: p.clone(), collection_name: c.name.clone(), after: after.clone() });
+            }
+            break; // only the immediate next part
+        }
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -525,6 +619,108 @@ async fn tmdb_discover(
     t.discover_released(&region, from.as_deref(), &to, min_votes).await.map_err(err)
 }
 
+/// Personal "Recommended for you" row: TMDB recommendations of the seeds,
+/// merged by weight, limited to movies already out on digital or disc.
+#[tauri::command]
+async fn tmdb_recommend(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    seeds: Vec<tmdb::Seed>,
+    exclude: Vec<i64>,
+    today: String,
+    limit: usize,
+) -> CmdResult<Vec<tmdb::Recommendation>> {
+    use futures_util::future::join_all;
+    let (t, lang) = tmdb_client(&app, &state).await?;
+
+    // Strongest seeds first; cap the number of API calls.
+    let mut seeds = seeds;
+    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
+    seeds.truncate(12);
+
+    // Recommendations per seed (cached), fetched concurrently.
+    let cached: HashMap<i64, Vec<MovieHit>> = {
+        let c = state.recs_cache.lock().await;
+        seeds.iter().filter_map(|s| c.get(&format!("{lang}|{}", s.id)).map(|v| (s.id, v.clone()))).collect()
+    };
+    let missing: Vec<i64> = seeds.iter().map(|s| s.id).filter(|id| !cached.contains_key(id)).collect();
+    let fetched = join_all(missing.iter().map(|&id| {
+        let t = t.clone();
+        async move { (id, t.recommendations(id).await.ok()) }
+    }))
+    .await;
+    let mut recs = cached;
+    {
+        let mut c = state.recs_cache.lock().await;
+        for (id, v) in fetched {
+            if let Some(v) = v {
+                c.insert(format!("{lang}|{id}"), v.clone());
+                recs.insert(id, v);
+            }
+        }
+    }
+    let lists: Vec<(tmdb::Seed, Vec<MovieHit>)> =
+        seeds.into_iter().filter_map(|s| recs.get(&s.id).cloned().map(|v| (s, v))).collect();
+
+    let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
+    let candidates = tmdb::aggregate(&lists, &exclude);
+
+    // Check release types for the best candidates only, in batches, until we have enough.
+    let mut out = Vec::new();
+    for chunk in candidates.chunks(8) {
+        let known: HashMap<i64, bool> = {
+            let c = state.released_cache.lock().await;
+            chunk.iter().filter_map(|r| c.get(&r.hit.id).map(|&b| (r.hit.id, b))).collect()
+        };
+        let checked = join_all(chunk.iter().filter(|r| !known.contains_key(&r.hit.id)).map(|r| {
+            let t = t.clone();
+            let today = today.clone();
+            let id = r.hit.id;
+            async move { (id, t.released_at_home(id, &today).await) }
+        }))
+        .await;
+        let mut ok = known;
+        {
+            let mut c = state.released_cache.lock().await;
+            for (id, res) in checked {
+                // Don't cache API errors.
+                if let Ok(b) = res {
+                    c.insert(id, b);
+                    ok.insert(id, b);
+                }
+            }
+        }
+        out.extend(chunk.iter().filter(|r| ok.get(&r.hit.id) == Some(&true)).cloned());
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out.truncate(limit);
+    Ok(out)
+}
+
+#[tauri::command]
+fn get_feedback(app: AppHandle) -> serde_json::Value {
+    config_json(&app, "feedback.json").unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[tauri::command]
+fn save_feedback(app: AppHandle, data: serde_json::Value) -> CmdResult<()> {
+    let p = config_file(&app, "feedback.json").ok_or("No config folder")?;
+    std::fs::write(p, serde_json::to_string_pretty(&data).map_err(err)?).map_err(err)
+}
+
+fn config_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(name))
+}
+
+fn config_json(app: &AppHandle, name: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&std::fs::read_to_string(config_file(app, name)?).ok()?).ok()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SetupStatus {
@@ -566,6 +762,13 @@ pub fn run() {
             tmdb_search_movies,
             tmdb_movie,
             tmdb_check,
+            tmdb_recommend,
+            tmdb_collection_next,
+            tmdb_person,
+            tmdb_genres,
+            tmdb_browse,
+            get_feedback,
+            save_feedback,
             start_download,
             list_downloads,
             play_download,

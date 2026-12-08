@@ -8,7 +8,11 @@ import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import TrailerModal from "./TrailerModal";
 
-export type Target = { kind: "query"; q: string } | { kind: "id"; id: number };
+import { useNav } from "./nav";
+import { PosterRow } from "./Posters";
+import { useFeedbackCtx } from "./useFeedback";
+
+type MovieTarget = { kind: "query"; q: string } | { kind: "id"; id: number };
 
 export default function MovieView({
   target,
@@ -18,7 +22,7 @@ export default function MovieView({
   onOpenSettings,
   onStarted,
 }: {
-  target: Target;
+  target: MovieTarget;
   prefs: Prefs;
   onPrefs: (p: Prefs) => void;
   hasTmdbKey: boolean;
@@ -89,6 +93,13 @@ export default function MovieView({
         <>
           <Hero movie={movie} />
           <BestRelease key={movie.id} movie={movie} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+          <Cast movie={movie} />
+          {movie.similar.length > 0 && (
+            <section className="movie-section">
+              <h2>Similar movies</h2>
+              <PosterRow items={movie.similar} />
+            </section>
+          )}
         </>
       )}
     </div>
@@ -99,6 +110,10 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
   const wl = useWatchlistCtx();
   const onList = wl.has(t.id);
   const [trailer, setTrailer] = useState(false);
+  const nav = useNav();
+  const fb = useFeedbackCtx();
+  const seen = !!fb.data?.seen.some((x) => x.id === t.id);
+  const hit = { id: t.id, title: t.title, originalTitle: t.originalTitle, year: t.year, posterUrl: t.posterUrl, overview: "", popularity: 0, voteCount: t.voteCount };
   return (
     <div className="hero" style={t.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${t.backdropUrl})` } : undefined}>
       {t.posterUrl && <img className="poster" src={t.posterUrl} alt="" />}
@@ -108,10 +123,28 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
         </h1>
         {t.originalTitle && t.originalTitle !== t.title && <div className="muted">{t.originalTitle}</div>}
         <div className="meta small">
+          {t.certification && <span className="rating">{t.certification}</span>}
           {t.voteCount > 0 && <span>★ {t.voteAverage.toFixed(1)}</span>}
-          {t.runtime && <span>{t.runtime} min</span>}
-          {t.genres.length > 0 && <span>{t.genres.join(", ")}</span>}
+          {t.runtime && <span>{formatRuntime(t.runtime)}</span>}
+          {t.genreRefs.map((g) => (
+            <button key={g.id} className="chip" onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
+          ))}
         </div>
+        {t.crew.length > 0 && (
+          <div className="crew small">
+            {groupCrew(t.crew).map(([job, people]) => (
+              <span key={job}>
+                <span className="muted">{job}: </span>
+                {people.map((c, i) => (
+                  <span key={c.id}>
+                    {i > 0 && ", "}
+                    <button className="link" onClick={() => nav.go({ kind: "person", id: c.id, name: c.name })}>{c.name}</button>
+                  </span>
+                ))}
+              </span>
+            ))}
+          </div>
+        )}
         <p className="overview">{t.overview || <span className="muted">No plot available.</span>}</p>
         <div className="links">
           {t.trailerKey && (
@@ -120,10 +153,23 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
           <button className="secondary" onClick={() => (onList ? wl.remove(t.id) : wl.add(t))}>
             {onList ? "✓ On watchlist" : "+ Watchlist"}
           </button>
+          <button className="secondary" title="Watched outside the app: no longer suggested, used for recommendations" onClick={() => (seen ? fb.undo(t.id) : fb.markSeen(hit))}>
+            {seen ? "✓ Seen" : "Already watched"}
+          </button>
           <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
           {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
           <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>
         </div>
+        {t.collectionName && t.collectionId && (
+          <div className="small muted">Part of {t.collectionName}</div>
+        )}
+        {t.keywords.length > 0 && (
+          <div className="chips small-chips">
+            {t.keywords.map((k) => (
+              <button key={k.id} className="chip" onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
+            ))}
+          </div>
+        )}
         {trailer && t.trailerKey && <TrailerModal videoKey={t.trailerKey} onClose={() => setTrailer(false)} />}
       </div>
     </div>
@@ -188,6 +234,7 @@ function BestRelease({
         releaseName: r.fileName,
         audioLanguage: prefs.audioLanguage,
         subtitleLanguage: prefs.subtitleLanguage,
+        certification: movie.certification,
       });
       onStarted(hash);
     } catch (e) {
@@ -286,6 +333,50 @@ function BestRelease({
           </tbody>
         </table>
       )}
+    </section>
+  );
+}
+
+export function formatRuntime(min: number) {
+  const h = Math.floor(min / 60);
+  return h ? `${h} h ${String(min % 60).padStart(2, "0")} min` : `${min} min`;
+}
+
+const JOB_LABEL: Record<string, string> = {
+  Director: "Director",
+  Screenplay: "Writers",
+  Writer: "Writers",
+  Novel: "Novel",
+  "Original Music Composer": "Music",
+  "Director of Photography": "Photography",
+};
+
+function groupCrew(crew: TmdbItem["crew"]): [string, TmdbItem["crew"]][] {
+  const out = new Map<string, TmdbItem["crew"]>();
+  for (const c of crew) {
+    const k = JOB_LABEL[c.job] ?? c.job;
+    const list = out.get(k) ?? [];
+    if (!list.some((x) => x.id === c.id)) list.push(c);
+    out.set(k, list);
+  }
+  return [...out];
+}
+
+function Cast({ movie }: { movie: TmdbItem }) {
+  const nav = useNav();
+  if (!movie.cast.length) return null;
+  return (
+    <section className="movie-section">
+      <h2>Cast</h2>
+      <div className="row">
+        {movie.cast.map((c) => (
+          <button key={c.id} className="cast-btn" onClick={() => nav.go({ kind: "person", id: c.id, name: c.name })}>
+            {c.profileUrl ? <img src={c.profileUrl} alt="" loading="lazy" /> : <div className="noposter">👤</div>}
+            <span className="pt">{c.name}</span>
+            <span className="muted small">{c.character}</span>
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

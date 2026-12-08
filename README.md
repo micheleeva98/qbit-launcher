@@ -128,7 +128,7 @@ release date are listed, so a proper release (not a cinema cam) should exist. Cl
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
   complete. The app checks while it's open, so a download that finishes while it's closed is stopped
   at next start.
-- *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the last
+- *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
   **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
 - *Start qBittorrent automatically* (on by default).
 

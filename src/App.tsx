@@ -3,13 +3,17 @@ import { api, Connected, Settings } from "./api";
 import ConnectScreen from "./ConnectScreen";
 import HomeView from "./HomeView";
 import LibraryView from "./LibraryView";
-import MovieView, { Target } from "./MovieView";
+import BrowseView from "./BrowseView";
+import MovieView from "./MovieView";
+import { NavContext, Target } from "./nav";
+import PersonView from "./PersonView";
 import PrefsBar from "./PrefsBar";
 import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
 import { DownloadsContext, useDownloads } from "./useDownloads";
 import { useWatchlist, WatchlistContext } from "./useWatchlist";
+import { FeedbackContext, useFeedback } from "./useFeedback";
 import WatchlistView from "./WatchlistView";
 import "./App.css";
 
@@ -22,10 +26,14 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [wizard, setWizard] = useState(false);
   const [input, setInput] = useState("");
-  const [target, setTarget] = useState<Target | null>(null);
+  // Home tab history: last entry is what's shown; empty = Home page.
+  const [stack, setStack] = useState<Target[]>([]);
+  const target = stack.length ? stack[stack.length - 1] : null;
+  const setTarget = (t: Target | null) => setStack(t ? [t] : []);
   const [highlight, setHighlight] = useState<string | null>(null);
   const downloads = useDownloads(!!conn, !!(settings?.osApiKey && settings?.osUsername));
   const watchlist = useWatchlist(!!conn, settings);
+  const feedback = useFeedback();
 
   // Auto-connect when a saved password exists (or auth is bypassed).
   // The backend starts qBittorrent itself if it isn't running.
@@ -66,14 +74,20 @@ export default function App() {
     }
   }
 
-  function openMovie(t: Target) {
-    setTarget(t);
+  function openMovie(t: Target, replace = false) {
+    setStack((s) => (replace ? [t] : [...s, t].slice(-30)));
     setView("home");
+    document.querySelector(".content")?.scrollTo(0, 0);
   }
+  const nav = {
+    go: (t: Target) => openMovie(t),
+    back: () => setStack((s) => s.slice(0, -1)),
+    canGoBack: stack.length > 0,
+  };
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (input.trim()) openMovie({ kind: "query", q: input.trim() });
+    if (input.trim()) openMovie({ kind: "query", q: input.trim() }, true);
   }
 
   if (booting) return <div className="center muted">Starting…</div>;
@@ -115,6 +129,8 @@ export default function App() {
   );
 
   return (
+    <NavContext.Provider value={nav}>
+    <FeedbackContext.Provider value={feedback}>
     <DownloadsContext.Provider value={downloads}>
       <WatchlistContext.Provider value={watchlist}>
         <div className="app">
@@ -144,11 +160,20 @@ export default function App() {
             </nav>
           </header>
 
-          {view === "home" && target && <PrefsBar prefs={settings.prefs} onChange={savePrefs} />}
+          {view === "home" && target && (target.kind === "query" || target.kind === "id") && (
+            <PrefsBar prefs={settings.prefs} onChange={savePrefs} />
+          )}
 
           <main className="content">
             <div style={{ display: view === "home" ? "block" : "none" }}>
-              {target ? (
+              {target && (
+                <button className="link back" onClick={nav.back}>← Back</button>
+              )}
+              {target?.kind === "person" ? (
+                <PersonView id={target.id} />
+              ) : target?.kind === "browse" ? (
+                <BrowseView genre={target.genre} keyword={target.keyword} />
+              ) : target ? (
                 <MovieView
                   target={target}
                   prefs={settings.prefs}
@@ -162,11 +187,7 @@ export default function App() {
                   }}
                 />
               ) : (
-                <HomeView
-                  hasTmdbKey={!!settings.tmdbKey}
-                  onOpen={(id) => openMovie({ kind: "id", id })}
-                  onOpenSettings={() => setView("settings")}
-                />
+                <HomeView hasTmdbKey={!!settings.tmdbKey} onOpenSettings={() => setView("settings")} />
               )}
             </div>
             {view === "library" && <LibraryView highlight={highlight} deleteAfterDays={settings.deleteAfterDays} />}
@@ -189,5 +210,7 @@ export default function App() {
         </div>
       </WatchlistContext.Provider>
     </DownloadsContext.Provider>
+    </FeedbackContext.Provider>
+    </NavContext.Provider>
   );
 }

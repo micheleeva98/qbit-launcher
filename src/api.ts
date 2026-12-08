@@ -40,6 +40,8 @@ export interface WatchItem {
   year: number | null;
   posterUrl: string | null;
   addedAt: number;
+  runtime?: number | null;
+  certification?: string | null;
   lastChecked?: number;
   /** best release found by the last check */
   found?: { name: string; seeds: number; size: number; at: number } | null;
@@ -66,6 +68,50 @@ export interface TmdbItem {
   imdbId: string | null;
   tmdbUrl: string;
   altTitles: string[];
+  collectionId: number | null;
+  collectionName: string | null;
+  genreRefs: NamedRef[];
+  keywords: NamedRef[];
+  certification: string | null;
+  cast: { id: number; name: string; character: string; profileUrl: string | null }[];
+  crew: { id: number; name: string; job: string }[];
+  similar: MovieHit[];
+}
+
+export interface NamedRef {
+  id: number;
+  name: string;
+}
+
+export interface Recommendation extends MovieHit {
+  score: number;
+  because: string;
+}
+
+export interface NextPart extends MovieHit {
+  collectionName: string;
+  after: string;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  biography: string;
+  profileUrl: string | null;
+  knownFor: string;
+  birthday: string | null;
+  deathday: string | null;
+  movies: (MovieHit & { role: string })[];
+}
+
+export interface BrowsePage {
+  results: MovieHit[];
+  totalPages: number;
+}
+
+export interface Feedback {
+  liked: { id: number; title: string; at: number }[];
+  disliked: { id: number; title: string; at: number }[];
 }
 
 export interface MovieHit {
@@ -95,6 +141,7 @@ export interface DownloadMeta {
   keep?: boolean;
   seedStopped?: boolean;
   subtitlePath?: string | null;
+  certification?: string | null;
 }
 
 export interface PlayResult {
@@ -169,7 +216,19 @@ export interface SearchResults {
   total: number;
 }
 
+export const today = () => new Date().toISOString().slice(0, 10);
+
 export const api = {
+  tmdbRecommend: (seeds: { id: number; title: string; weight: number }[], exclude: number[], limit: number) =>
+    invoke<Recommendation[]>("tmdb_recommend", { seeds, exclude, today: today(), limit }),
+  tmdbCollectionNext: (watched: number[], owned: number[]) =>
+    invoke<NextPart[]>("tmdb_collection_next", { watched, owned, today: today() }),
+  tmdbPerson: (id: number) => invoke<Person>("tmdb_person", { id }),
+  tmdbGenres: () => invoke<NamedRef[]>("tmdb_genres"),
+  tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
+    invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
+  getFeedback: () => invoke<Partial<Feedback>>("get_feedback"),
+  saveFeedback: (data: Feedback) => invoke<void>("save_feedback", { data }),
   loadSettings: () => invoke<StoredSettings>("load_settings"),
   connect: (url: string, username: string, password: string | null, rememberPassword: boolean) =>
     invoke<Connected>("connect", { url, username, password, rememberPassword }),

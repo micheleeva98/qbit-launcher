@@ -34,6 +34,8 @@ pub struct DownloadMeta {
     pub seed_stopped: bool,
     /// downloaded subtitle file
     pub subtitle_path: Option<String>,
+    /// age rating at download time (e.g. "VM14")
+    pub certification: Option<String>,
 }
 
 pub type MetaStore = HashMap<String, DownloadMeta>;

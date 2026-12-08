@@ -104,7 +104,7 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
     add: (m) =>
       persist([
         ...items.filter((x) => x.tmdbId !== m.id),
-        { tmdbId: m.id, title: m.title, year: m.year, posterUrl: m.posterUrl, addedAt: Date.now(), found: null },
+        { tmdbId: m.id, title: m.title, year: m.year, posterUrl: m.posterUrl, addedAt: Date.now(), runtime: m.runtime, certification: m.certification, found: null },
       ]),
     remove: (id) => persist(items.filter((x) => x.tmdbId !== id)),
     checkNow: () => checkAll(),

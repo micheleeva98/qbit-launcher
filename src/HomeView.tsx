@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
-import { api, MovieHit } from "./api";
+import { useEffect, useMemo, useState } from "react";
+import { api, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
+import { useNav } from "./nav";
+import { Poster, PosterRow, SuggestionActions } from "./Posters";
+import { useFeedbackCtx } from "./useFeedback";
+import { useDownloadsCtx } from "./useDownloads";
+import { useWatchlistCtx } from "./useWatchlist";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -9,21 +14,27 @@ const ROWS = [
   { title: "Popular on digital & Blu-ray", from: 3 * 365, minVotes: 300 },
 ];
 
-export default function HomeView({
-  hasTmdbKey,
-  onOpen,
-  onOpenSettings,
-}: {
-  hasTmdbKey: boolean;
-  onOpen: (id: number) => void;
-  onOpenSettings: () => void;
-}) {
+// Recommendation seeds: how much each signal counts, halving every 90 days.
+const WEIGHT = { watched: 1, liked: 1, library: 0.7, watchlist: 0.5, disliked: -0.8 };
+const HALF_LIFE_DAYS = 90;
+const decay = (atMs: number) => Math.pow(0.5, Math.max(0, Date.now() - atMs) / 86400_000 / HALF_LIFE_DAYS);
+
+export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: boolean; onOpenSettings: () => void }) {
+  const nav = useNav();
+  const downloads = useDownloadsCtx();
+  const watchlist = useWatchlistCtx();
   const [rows, setRows] = useState<(MovieHit[] | null)[]>(ROWS.map(() => null));
+  const [recs, setRecs] = useState<Recommendation[] | null>(null);
+  const [next, setNext] = useState<NextPart[]>([]);
+  const [genres, setGenres] = useState<NamedRef[]>([]);
+  const fb = useFeedbackCtx();
+  const feedback = fb.data;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasTmdbKey) return;
     const today = iso(new Date());
+    api.tmdbGenres().then(setGenres).catch(() => {});
     ROWS.forEach((r, i) =>
       api
         .tmdbDiscover(daysAgo(r.from), today, r.minVotes)
@@ -31,6 +42,61 @@ export default function HomeView({
         .catch((e) => setError(String(e))),
     );
   }, [hasTmdbKey]);
+
+  // Seeds from what you watched, downloaded, saved and rated.
+  const { seeds, exclude, watched, owned } = useMemo(() => {
+    const seeds = new Map<number, { id: number; title: string; weight: number }>();
+    const add = (id: number | null | undefined, title: string, w: number, atMs: number) => {
+      if (!id) return;
+      const weight = w * decay(atMs);
+      const cur = seeds.get(id);
+      if (!cur || Math.abs(weight) > Math.abs(cur.weight)) seeds.set(id, { id, title, weight });
+    };
+    const owned: number[] = [];
+    const watched: number[] = [];
+    for (const d of downloads.items) {
+      const m = d.meta;
+      if (!m?.tmdbId) continue;
+      owned.push(m.tmdbId);
+      if (m.watchedAt) {
+        watched.push(m.tmdbId);
+        add(m.tmdbId, m.title, WEIGHT.watched, m.watchedAt * 1000);
+      } else add(m.tmdbId, m.title, WEIGHT.library, (m.addedAt ?? 0) * 1000);
+    }
+    for (const w of watchlist.items) add(w.tmdbId, w.title, WEIGHT.watchlist, w.addedAt);
+    for (const s of feedback?.seen ?? []) {
+      watched.push(s.id);
+      add(s.id, s.title, WEIGHT.watched, s.at);
+    }
+    for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at);
+    for (const l of feedback?.disliked ?? []) add(l.id, l.title, WEIGHT.disliked, l.at);
+    const exclude = [
+      ...owned,
+      ...watchlist.items.map((w) => w.tmdbId),
+      ...(feedback?.liked ?? []).map((l) => l.id),
+      ...(feedback?.disliked ?? []).map((l) => l.id),
+      ...(feedback?.seen ?? []).map((l) => l.id),
+    ];
+    return { seeds: [...seeds.values()], exclude, watched, owned };
+  }, [downloads.items, watchlist.items, feedback]);
+
+  // Only refetch when the seed set actually changes (downloads poll every few seconds).
+  const seedKey = seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(",");
+  useEffect(() => {
+    if (!hasTmdbKey || !feedback) return;
+    if (!seeds.some((s) => s.weight > 0)) {
+      setRecs([]);
+      return;
+    }
+    api.tmdbRecommend(seeds, exclude, 20).then(setRecs).catch((e) => setError(String(e)));
+  }, [hasTmdbKey, seedKey, !!feedback]);
+
+  const ownedKey = [...watched, "|", ...owned].join(",");
+  useEffect(() => {
+    if (!hasTmdbKey || !watched.length) return setNext([]);
+    api.tmdbCollectionNext([...new Set(watched)], owned).then(setNext).catch(() => setNext([]));
+  }, [hasTmdbKey, ownedKey]);
+
 
   if (!hasTmdbKey)
     return (
@@ -44,29 +110,56 @@ export default function HomeView({
 
   return (
     <div className="discover">
-      <p className="muted small">
-        Movies already released for streaming, digital purchase or Blu-ray in your region (TMDB release dates), so a
-        good-quality release is likely to exist. Or type any title above.
-      </p>
+      <div className="chips">
+        {genres.map((g) => (
+          <button key={g.id} className="chip" onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
+        ))}
+      </div>
       {error && <div className="error">{error}</div>}
+
+      {next.length > 0 && (
+        <section>
+          <h2>Continue the series</h2>
+          <div className="row">
+            {next.filter((m) => !fb.hidden(m.id)).map((m) => (
+              <Poster key={m.id} m={m} sub={`after ${m.after}`}>
+                <SuggestionActions m={m} />
+              </Poster>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section>
+        <h2>Recommended for you</h2>
+        {recs === null ? (
+          <div className="muted small">Loading…</div>
+        ) : recs.length === 0 ? (
+          <div className="muted small">
+            Watch, download or add movies to your watchlist and recommendations will show up here.
+          </div>
+        ) : (
+          <div className="row">
+            {recs.filter((m) => !fb.hidden(m.id) && !fb.data?.liked.some((l) => l.id === m.id)).map((m) => (
+              <Poster key={m.id} m={m} sub={`like ${m.because}`}>
+                <SuggestionActions m={m} like />
+              </Poster>
+            ))}
+          </div>
+        )}
+      </section>
+
       {ROWS.map((r, i) => (
         <section key={r.title}>
           <h2>{r.title}</h2>
-          <div className="row">
-            {rows[i] === null ? (
-              <div className="muted small">Loading…</div>
-            ) : (
-              rows[i]!.map((m) => (
-                <button key={m.id} className="poster-btn" onClick={() => onOpen(m.id)} title={m.overview}>
-                  {m.posterUrl ? <img src={m.posterUrl} alt="" loading="lazy" /> : <div className="noposter">?</div>}
-                  <span className="pt">{m.title}</span>
-                  <span className="muted small">{m.year ?? ""}</span>
-                </button>
-              ))
-            )}
-          </div>
+          <PosterRow items={rows[i]} />
         </section>
       ))}
+      <p className="muted small">
+        Every row only lists movies already released for streaming, digital purchase or Blu-ray (TMDB release dates), so
+        a good-quality release is likely to exist. “✓ Seen” hides a movie everywhere and counts it as watched for
+        recommendations; 👍 means more like this; 👎 / ✕ hides it and steers away from similar ones. Undo in Library.
+      </p>
     </div>
   );
 }

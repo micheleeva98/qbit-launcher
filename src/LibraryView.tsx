@@ -1,12 +1,21 @@
+import { formatRuntime } from "./MovieView";
 import { useState } from "react";
 import { api, formatSize, formatSpeed } from "./api";
 import { formatDuration } from "./ready";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
+import { Rated, useFeedbackCtx } from "./useFeedback";
+import { useNav } from "./nav";
 
 export default function LibraryView({ highlight, deleteAfterDays }: { highlight: string | null; deleteAfterDays: number }) {
   const { items, error, freeSpace } = useDownloadsCtx();
   if (error) return <div className="notice error">Can't read downloads from qBittorrent: {error}</div>;
-  if (!items.length) return <div className="notice muted">Your library is empty. Search a movie and press Download &amp; play.</div>;
+  if (!items.length)
+    return (
+      <div className="library">
+        <div className="notice muted">Your library is empty. Search a movie and press Download &amp; play.</div>
+        <Ratings />
+      </div>
+    );
 
   const playable = (d: DownloadView) => d.complete || !!d.ready?.ready;
   const downloading = items.filter((d) => !playable(d) && !d.meta?.watchedAt);
@@ -48,6 +57,7 @@ export default function LibraryView({ highlight, deleteAfterDays }: { highlight:
           </div>
         </section>
       )}
+      <Ratings />
       <p className="muted small">
         “Ready to play” is an estimate from your download speed and the movie's length. If VLC catches up with the download,
         pause it for a minute.
@@ -118,6 +128,7 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
         {d.complete ? formatSize(d.mainFile?.size ?? d.size) : `Downloading ${((d.mainFile?.progress ?? d.progress) * 100).toFixed(0)}%`}
         {w && (d.meta?.keep ? " · kept" : daysLeft != null ? ` · deleted in ${daysLeft} d` : "")}
       </div>
+      <MetaLine d={d} />
       <SubLine d={d} />
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
@@ -178,6 +189,7 @@ function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean })
           <button className={ready ? "big" : "secondary"} disabled={!m} onClick={play}>
             {ready ? "▶ Play" : "Play anyway"}
           </button>
+          {d.meta?.runtime ? <span className="muted small">ends ~{endsAt(d.meta.runtime)}</span> : null}
           {!d.complete &&
             (d.paused ? (
               <button className="secondary" onClick={run(() => api.resumeDownload(d.hash))}>Resume</button>
@@ -189,5 +201,60 @@ function DownloadCard({ d, highlight }: { d: DownloadView; highlight: boolean })
         </div>
       </div>
     </div>
+  );
+}
+
+/** Local clock time when a movie started now would end, e.g. "21:47". */
+export function endsAt(runtimeMin: number) {
+  return new Date(Date.now() + runtimeMin * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function MetaLine({ d }: { d: DownloadView }) {
+  const m = d.meta;
+  if (!m?.runtime && !m?.certification) return null;
+  return (
+    <div className="muted small">
+      {m.certification && <span className="rating">{m.certification}</span>}
+      {m.runtime ? `${formatRuntime(m.runtime)} · ends ~${endsAt(m.runtime)}` : ""}
+    </div>
+  );
+}
+
+/** Movies marked from suggestions: watched elsewhere, liked, not interested. Undoable. */
+function Ratings() {
+  const fb = useFeedbackCtx();
+  const nav = useNav();
+  const [open, setOpen] = useState(false);
+  const d = fb.data;
+  if (!d || !(d.seen.length + d.liked.length + d.disliked.length)) return null;
+  const groups: [string, Rated[]][] = [
+    ["Watched elsewhere", d.seen],
+    ["Liked 👍", d.liked.filter((l) => !d.seen.some((s) => s.id === l.id))],
+    ["Not interested", d.disliked],
+  ];
+  return (
+    <section>
+      <button className="link ratings-toggle" onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} Your ratings ({d.seen.length} watched elsewhere, {d.liked.length} liked, {d.disliked.length} not interested)
+      </button>
+      {open &&
+        groups
+          .filter(([, l]) => l.length)
+          .map(([name, list]) => (
+            <div key={name} className="ratings">
+              <h3>{name}</h3>
+              {[...list].sort((a, b) => b.at - a.at).map((r) => (
+                <div key={r.id} className="rating-row">
+                  <button className="link" onClick={() => nav.go({ kind: "id", id: r.id })}>
+                    {r.title}
+                    {r.year ? ` (${r.year})` : ""}
+                  </button>
+                  <span className="muted small">{new Date(r.at).toLocaleDateString()}</span>
+                  <button className="link small" onClick={() => fb.undo(r.id)}>Undo</button>
+                </div>
+              ))}
+            </div>
+          ))}
+    </section>
   );
 }
