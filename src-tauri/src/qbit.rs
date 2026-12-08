@@ -461,6 +461,15 @@ impl QbitClient {
         Ok(true)
     }
 
+    /// Global speed limits in bytes/s (0 = unlimited).
+    pub async fn set_speed_limits(&self, download: i64, upload: i64) -> Result<()> {
+        let resp = self.authed(|| self.post("transfer/setDownloadLimit").form(&[("limit", download.to_string())])).await?;
+        Self::expect_ok(resp).await?;
+        let resp = self.authed(|| self.post("transfer/setUploadLimit").form(&[("limit", upload.to_string())])).await?;
+        Self::expect_ok(resp).await?;
+        Ok(())
+    }
+
     pub async fn stop(&self, hash: &str) -> Result<()> {
         self.post_renamed("stop", "pause", hash).await
     }

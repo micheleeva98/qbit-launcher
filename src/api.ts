@@ -21,6 +21,9 @@ export interface Settings {
   cleanupMinFreeGb: number;
   /** replace a download with no seeds and no progress for this many minutes; 0 = off */
   rescueAfterMin: number;
+  /** qBittorrent global limits, KB/s (1000 bytes); 0 = unlimited */
+  maxDownloadKbs: number;
+  maxUploadKbs: number;
   autoStartQbt: boolean;
   setupDone: boolean;
   /** TV: start downloading the next episode when you play one */

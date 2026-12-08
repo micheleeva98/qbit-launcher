@@ -38,6 +38,11 @@ pub struct Settings {
     /// A download with no seeds and no progress for this many minutes is
     /// replaced by the next-best release; 0 = off
     pub rescue_after_min: u32,
+    /// qBittorrent's global download limit, KB/s (1 KB = 1000 bytes); 0 = unlimited
+    pub max_download_kbs: u32,
+    /// qBittorrent's global upload limit, KB/s; 0 = unlimited. Low but not
+    /// near zero: peers send less to clients that upload nothing.
+    pub max_upload_kbs: u32,
     /// Start qBittorrent if it isn't reachable
     pub auto_start_qbt: bool,
     pub setup_done: bool,
@@ -107,6 +112,8 @@ impl Default for Settings {
             delete_after_days: 30,
             cleanup_min_free_gb: 0,
             rescue_after_min: 15,
+            max_download_kbs: 0,
+            max_upload_kbs: 100,
             auto_start_qbt: true,
             setup_done: false,
             auto_next_episode: true,

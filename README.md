@@ -190,7 +190,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    current file. If the launcher started VLC for that movie and VLC is still open, VLC is restarted at
    the same point (3 seconds earlier) with the new subtitle; otherwise press Play again. Each one uses
    one of your daily OpenSubtitles downloads.
-10. **📺 TV mode** (button in the top bar, or **F11**): full screen and bigger text, for a TV across
+10. **📺 TV mode** (button in the footer, bottom right, or **F11**): full screen and bigger text, for a TV across
    the room. Arrow keys (or a remote / air mouse that sends arrows) move a yellow highlight to the
    nearest button in that direction, **Enter** selects, **Esc**/Back goes back. F11 again leaves it.
 
@@ -199,7 +199,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    5 seconds before that point; **Start over** (or ⋮ → *Play from the start*) starts from 0. Watching
    to the last 7% (or last 2 minutes) clears it. For shows, the next episode you have appears here
    too. Only VLC reports its position: mpv and other players always start from the beginning.
-12. **⋮ menu** on every download: *Watch now* (pauses the other downloads until this one's file is
+12. **⋮ menu** on every download (shows the release name and size at the top): *Remove…* (delete the file, or keep it), *Watch now* (pauses the other downloads until this one's file is
    done, then they resume by themselves), *Play from the start*, *Show in folder*, *Keep*, *Copy
    release name*, and **⛔ Bad release: block and replace…**: pick what's wrong (fake, bad quality,
    audio out of sync, other); the release goes on the blocklist (never picked or listed again), the
@@ -222,8 +222,12 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 17. **Languages per show**: on a show page, *For this show: Audio / Subtitles* overrides your default
    languages for every episode of that show (release choice and VLC tracks). The first download from
    a show saves the languages you used, so later episodes keep them even if you change your defaults.
-18. **⧉ Mini window** (top bar): a small always-on-top window with download progress, "ready in" and
+18. **⧉ Mini window** (footer, bottom right): a small always-on-top window with download progress, "ready in" and
    ▶ Play. Click ⧉ again (or close it) to hide it.
+20. **⇅ Speed** (footer): qBittorrent's maximum download and upload speed. Upload defaults to
+   100 KB/s: it can't be 0 (0 means unlimited in qBittorrent), and peers send less to clients that
+   upload almost nothing, so going much lower slows your downloads. These are qBittorrent's global
+   limits, so they apply to every torrent, not only the launcher's.
 19. **🩺 Health check** (⚙ Settings): checks qBittorrent, search plugins, Python, TMDB, OpenSubtitles,
    VLC and disk space, with what to do for each problem.
 
@@ -320,7 +324,8 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Play an episode that's still downloading → the next episode appears *Queued*
 - [ ] 🔕 Follow on a running show → 🔔 → *Check now* (nothing new yet); Unfollow removes it
 - [ ] Show page → *For this show: Audio* = Italian → a new episode download picks an Italian release
-- [ ] ⧉ opens the mini window on top; ⧉ again closes it
+- [ ] Footer: ⧉ opens the mini window on top (again closes it); ⇅ Speed sets limits (check them in qBittorrent's status bar)
+- [ ] ⋮ on a poster in the first column opens fully inside the window
 - [ ] ⚙ Settings → 🩺 Health check: every line green, or a fix hint
 - [ ] Library disk meter shows library / watched / free; 🧹 Free up asks before deleting
 

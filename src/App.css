@@ -442,3 +442,71 @@ body.mini-body { overflow-y: auto; }
 .mini-item { display: flex; flex-direction: column; gap: 4px; }
 .mini-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-line { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+/* ---- v0.7.1 refresh: calmer surfaces, more air, bigger readable text ---- */
+:root {
+  font-size: 15px;
+  line-height: 1.45;
+  background: #111317;
+  --line: #23272e;
+  --panel: #171a1f;
+  --field: #1f2329;
+  --muted: #9aa2ad;
+}
+.app { background: #111317; }
+button { border-radius: 8px; }
+button.ghost { border-color: #2c3139; }
+button.xs { font-size: 12.5px; }
+input, select { border-radius: 8px; border-color: #2c3139; }
+.topbar { min-height: 56px; box-shadow: none; background: #0e1013; }
+.tab { font-weight: 600; }
+.small { font-size: 13px; }
+/* headings: plain and clear */
+.discover h2, .library h2 { font-size: 18px; font-weight: 650; letter-spacing: -0.1px; margin: 18px 0 10px; }
+.discover h2::before, .library h2::before { display: none; }
+.library { padding: 20px 28px; display: flex; flex-direction: column; gap: 6px; }
+.discover { padding: 20px 28px; }
+.lib-toolbar { background: transparent; border: none; padding: 0; }
+/* download cards */
+.dl { border-color: transparent; border-radius: 14px; padding: 14px 16px; gap: 16px; transition: border-color 0.15s; }
+.dl:hover { border-color: #2c3139; }
+.dl.is-ready { border-color: #1f5f30; }
+.dl-poster { width: 64px; height: 96px; border-radius: 8px; }
+.dl-title { font-size: 16px; }
+.dl-status { font-size: 14px; }
+.bar { height: 6px; border-radius: 3px; background: #252a31; }
+.dl-actions { margin-top: 2px; }
+.drag-row { margin-bottom: 10px; }
+.drag-handle { opacity: 0.35; }
+.drag-row:hover .drag-handle { opacity: 1; }
+/* tiles */
+.grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 26px 20px; }
+.tile-poster { border-radius: 10px; box-shadow: 0 8px 22px #0008; }
+.tile-title { font-size: 14.5px; margin-top: 6px; }
+.tile-actions { margin-top: 2px; opacity: 0.6; transition: opacity 0.15s; }
+.tile:hover .tile-actions, .tile:focus-within .tile-actions { opacity: 1; }
+.tile-badge { backdrop-filter: blur(4px); }
+/* ⋮ menu: fixed, positioned in JS so it stays inside the window */
+.more-menu { position: fixed; right: auto; top: auto; z-index: 100; min-width: 260px; max-width: min(340px, calc(100vw - 16px)); border-radius: 10px; padding: 6px; }
+.more-menu .more-head { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.more-menu .more-head .release-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.more-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+/* footer */
+.dock { min-height: 46px; padding: 6px 16px; background: rgba(14, 16, 19, 0.96); }
+.dock-item { border-radius: 10px; }
+.dock-side button.ghost { border-color: transparent; color: var(--muted); }
+.dock-side button.ghost:hover, .dock-side button.ghost.on { color: #fff; }
+.speed { position: relative; display: inline-flex; }
+.speed-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 60; width: 300px; background: var(--panel); border: 1px solid #2c3139; border-radius: 12px; padding: 14px; box-shadow: 0 -10px 30px #000a; display: flex; flex-direction: column; gap: 10px; }
+.speed-pop label { display: flex; flex-direction: column; gap: 4px; }
+.speed-pop p { margin: 0; }
+/* suggestion cards & rows */
+.poster-cell { border-color: transparent; background: var(--panel); border-radius: 12px; }
+.poster-cell:hover { border-color: #2c3139; }
+.cw-art { border-radius: 10px; }
+.best, .movie-section { border-color: transparent; background: var(--panel); border-radius: 14px; }
+.settings section { border-radius: 12px; }
+.info-note { margin-top: 18px; }
+.info-note summary { cursor: pointer; list-style: none; }
+.info-note summary::-webkit-details-marker { display: none; }
+.info-note p { margin: 6px 0 0; max-width: 820px; }

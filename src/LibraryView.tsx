@@ -1,5 +1,5 @@
 import { formatRuntime } from "./MovieView";
-import { createContext, DragEvent, useContext, useEffect, useRef, useState } from "react";
+import { createContext, DragEvent, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { epKey, formatClock, PlayPosition } from "./api";
 import { BlockReason } from "./useBlocklist";
 import { isStalled, useRescueCtx } from "./rescue";
@@ -142,9 +142,12 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
         <div className="notice muted">{t("Nothing matches.")}</div>
       )}
       <Ratings />
-      <p className="muted small">
-        {t("“Ready to play” is an estimate from your download speed and the movie's length. If VLC catches up with the download, pause it for a minute.")}
-      </p>
+      <details className="info-note">
+        <summary className="muted small">ⓘ {t("About “Ready to play”")}</summary>
+        <p className="muted small">
+          {t("“Ready to play” is an estimate from your download speed and the movie's length. If VLC catches up with the download, pause it for a minute.")}
+        </p>
+      </details>
     </div>
   );
 }
@@ -210,28 +213,6 @@ function SubLine({ d }: { d: DownloadView }) {
   );
 }
 
-function RemoveLinks({ d, run, size = "sm" }: { d: DownloadView; run: (f: () => Promise<unknown>) => () => void; size?: "sm" | "xs" }) {
-  const [confirm, setConfirm] = useState(false);
-  return !confirm ? (
-    <button className={`ghost danger ${size}`} title={t("Remove from the library")} onClick={() => setConfirm(true)}>
-      <span className="ic">🗑</span>
-      {size === "sm" && t("Remove")}
-    </button>
-  ) : (
-    <span className="confirm small">
-      <span className="confirm-q">{t("Remove?")}</span>
-      <button className={`ghost ${size}`} title={t("Remove from the library, keep the video file")} onClick={run(() => api.removeDownload(d.hash, false))}>
-        {t("Keep file")}
-      </button>
-      <button className={`danger-solid ${size}`} onClick={run(() => api.removeDownload(d.hash, true))}>
-        <span className="ic">🗑</span>
-        {t("Delete file")}
-      </button>
-      <button className={`ghost ${size}`} onClick={() => setConfirm(false)}>{t("Cancel")}</button>
-    </span>
-  );
-}
-
 function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterDays: number; highlight: boolean }) {
   const { err, info, play, playFromStart, run } = usePlay(d);
   const title = displayTitle(d);
@@ -257,18 +238,16 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
       </button>
       <div className="tile-title" title={title}>{title}</div>
       <div className="muted small">
-        {[d.meta?.year, d.meta?.runtime ? formatRuntime(d.meta.runtime) : null, formatSize(d.mainFile?.size ?? d.size)].filter(Boolean).join(" · ")}
+        {[d.meta?.year, d.meta?.runtime ? formatRuntime(d.meta.runtime) : null].filter(Boolean).join(" · ")}
       </div>
       <SubLine d={d} />
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
-      {pos && <div className="muted small">{t("Stopped at {t}", { t: formatClock(pos.sec) })}</div>}
       <div className="tile-actions">
         {d.meta?.media === "tv" && d.meta.tmdbId && (
           <button className="ghost xs" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
         )}
         {w && d.meta?.keep && <span className="muted small" title={t("Keep: never delete automatically")}>📌</span>}
-        <RemoveLinks d={d} run={run} size="xs" />
         <MoreMenu d={d} run={run} playFromStart={pos ? playFromStart : null} canKeep={!!w && deleteAfterDays > 0} />
       </div>
     </div>
@@ -314,14 +293,12 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
           <div className="bar-buffer" style={{ width: `${bufferPct}%` }} />
           {!d.complete && neededPct > 0 && <div className="bar-needed" style={{ left: `${neededPct}%` }} />}
         </div>
-        <div className="muted small">
-          {t("{p}% of {s}", { p: (fileProgress * 100).toFixed(1), s: formatSize(m?.size ?? d.size) })}
-          {!d.complete && !d.paused && ` · ${formatSpeed(d.speed)} · ${tn(d.numSeeds, "{n} seed", "{n} seeds")}`}
-          {d.ready?.runtimeGuessed && !d.complete && ` · ${t("runtime unknown, assumed 2 h")}`}
+        <div className="muted small" title={t("{n} seeds", { n: d.numSeeds })}>
+          {Math.round(fileProgress * 100)}%
+          {!d.complete && !d.paused && d.speed > 0 && ` · ${formatSpeed(d.speed)}`}
+          {pos && ` · ${t("Stopped at {t}", { t: formatClock(pos.sec) })}`}
         </div>
-        <div className="muted small release-name" title={d.meta?.releaseName ?? d.name}>{d.meta?.releaseName ?? d.name}</div>
         {isStalled(d) && !replacing && <div className="small warn-text">{t("No seeds and no progress. If it stays like this, another release is picked automatically (Settings).")}</div>}
-        {pos && <div className="muted small">{t("Stopped at {t}", { t: formatClock(pos.sec) })}</div>}
         <SubLine d={d} />
         {err && <div className="error small">{err}</div>}
         {info && <div className="muted small">{info}</div>}
@@ -331,7 +308,6 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
           ) : (
             <button className="secondary" disabled={!m} onClick={play}>{t("Play anyway")}</button>
           )}
-          {d.meta?.runtime ? <span className="muted small">{t("ends ~{t}", { t: endsAt(d.meta.runtime) })}</span> : null}
           {!d.complete &&
             (d.paused ? (
               <button className="ghost sm" onClick={run(() => api.resumeDownload(d.hash))}><span className="ic">⏵</span>{t("Resume")}</button>
@@ -341,7 +317,6 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
           {!compact && d.meta?.media === "tv" && d.meta.tmdbId && (
             <button className="ghost sm" onClick={() => nav.go({ kind: "tv", id: d.meta!.tmdbId! })}>{t("Episodes")}</button>
           )}
-          <RemoveLinks d={d} run={run} />
           <MoreMenu d={d} run={run} playFromStart={pos ? playFromStart : null} canKeep={false} />
         </div>
       </div>
@@ -349,7 +324,7 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
   );
 }
 
-/** ⋮ menu: less common actions for a download. */
+/** ⋮ menu: less common actions for a download. Positioned inside the window. */
 export function MoreMenu({
   d,
   run,
@@ -362,23 +337,48 @@ export function MoreMenu({
   canKeep: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [bad, setBad] = useState(false);
+  const [page, setPage] = useState<"main" | "bad" | "remove">("main");
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const rescue = useRescueCtx();
+  const close = () => {
+    setOpen(false);
+    setPage("main");
+    setPos(null);
+  };
+  // Place it below the button (above if there's no room), clamped to the window.
+  const place = () => {
+    if (!btn.current || !menu.current) return;
+    const b = btn.current.getBoundingClientRect();
+    const m = menu.current.getBoundingClientRect();
+    const pad = 8;
+    const left = Math.min(Math.max(pad, b.right - m.width), window.innerWidth - m.width - pad);
+    const below = b.bottom + 4;
+    const top = below + m.height > window.innerHeight - pad ? Math.max(pad, b.top - 4 - m.height) : below;
+    setPos({ left, top });
+  };
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) {
-        setOpen(false);
-        setBad(false);
-      }
+    const out = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && close();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("mousedown", out);
+    document.addEventListener("keydown", esc);
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", place, true);
+    return () => {
+      document.removeEventListener("mousedown", out);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", place, true);
     };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
   }, [open]);
+  useLayoutEffect(() => {
+    if (open) place();
+  }, [open, page]);
   const act = (f: () => void) => () => {
-    setOpen(false);
-    setBad(false);
+    close();
     f();
   };
   const REASONS: [BlockReason, string][] = [
@@ -387,13 +387,18 @@ export function MoreMenu({
     ["sync", t("Audio out of sync")],
     ["other", t("Other problem")],
   ];
+  const size = formatSize(d.mainFile?.size ?? d.size);
   return (
     <div className="more" ref={ref}>
-      <button className="ghost xs more-btn" title={t("More actions")} onClick={() => setOpen(!open)}>⋮</button>
+      <button ref={btn} className="ghost xs more-btn" title={t("More actions")} onClick={() => (open ? close() : setOpen(true))}>⋮</button>
       {open && (
-        <div className="more-menu">
-          {!bad ? (
+        <div ref={menu} className="more-menu" style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden", left: 0, top: 0 }}>
+          {page === "main" && (
             <>
+              <div className="more-head small muted" title={d.meta?.releaseName ?? d.name}>
+                <span className="release-name">{d.meta?.releaseName || d.name}</span>
+                <span>{size}</span>
+              </div>
               {playFromStart && <button onClick={act(playFromStart)}>⏮ {t("Play from the start")}</button>}
               {!d.complete && (
                 <button onClick={act(run(() => api.watchNow(d.hash)))} title={t("Pause the other downloads until this one is done")}>
@@ -407,15 +412,26 @@ export function MoreMenu({
                 </button>
               )}
               <button onClick={act(() => navigator.clipboard?.writeText(d.meta?.releaseName || d.name).catch(() => {}))}>📋 {t("Copy release name")}</button>
-              <button className="danger-text" onClick={() => setBad(true)}>⛔ {t("Bad release: block and replace…")}</button>
+              <div className="more-sep" />
+              <button className="danger-text" onClick={() => setPage("bad")}>⛔ {t("Bad release: block and replace…")}</button>
+              <button className="danger-text" onClick={() => setPage("remove")}>🗑 {t("Remove…")}</button>
             </>
-          ) : (
+          )}
+          {page === "bad" && (
             <>
               <div className="more-head small muted">{t("What's wrong? The release is never picked again, and the next-best one replaces it.")}</div>
               {REASONS.map(([r, label]) => (
                 <button key={r} onClick={act(() => rescue.replace(d, r))}>{label}</button>
               ))}
-              <button className="muted" onClick={() => setBad(false)}>← {t("Back")}</button>
+              <button className="muted" onClick={() => setPage("main")}>← {t("Back")}</button>
+            </>
+          )}
+          {page === "remove" && (
+            <>
+              <div className="more-head small muted">{t("Remove from the library?")}</div>
+              <button className="danger-text" onClick={act(run(() => api.removeDownload(d.hash, true)))}>🗑 {t("Delete the video file ({s})", { s: size })}</button>
+              <button onClick={act(run(() => api.removeDownload(d.hash, false)))}>{t("Remove, keep the file")}</button>
+              <button className="muted" onClick={() => setPage("main")}>← {t("Back")}</button>
             </>
           )}
         </div>

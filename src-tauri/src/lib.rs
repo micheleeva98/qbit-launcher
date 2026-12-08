@@ -100,6 +100,11 @@ async fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     };
     settings::save(&app, &merged)?;
     *state.settings.write().await = Some(merged.clone());
+    if cur.max_download_kbs != merged.max_download_kbs || cur.max_upload_kbs != merged.max_upload_kbs {
+        if let Some(c) = state.client.read().await.clone() {
+            apply_limits(&c, &merged).await?;
+        }
+    }
     if tmdb_changed {
         state.tmdb_cache.lock().await.clear();
     }
@@ -153,8 +158,15 @@ async fn connect(
     }
     *state.settings.write().await = Some(s);
     let url = c.base_url().to_string();
+    if let Some(s) = state.settings.read().await.clone() {
+        let _ = apply_limits(&c, &s).await;
+    }
     *state.client.write().await = Some(c);
     Ok(Connected { version, url })
+}
+
+async fn apply_limits(c: &QbitClient, s: &Settings) -> CmdResult<()> {
+    c.set_speed_limits(s.max_download_kbs as i64 * 1000, s.max_upload_kbs as i64 * 1000).await.map_err(err)
 }
 
 #[tauri::command]
@@ -551,9 +563,10 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
                             hash: st.hash.clone(),
                             watched_at: m.watched_at,
                             keep: m.keep,
-                            fully_watched: !m.is_tv()
-                                || (st.complete_all
-                                    && st.episodes.iter().all(|e| m.watched_episodes.contains(&downloads::ep_key(e.season, e.episode)))),
+                            // a movie played early is still downloading: not done yet
+                            fully_watched: st.complete_all
+                                && (!m.is_tv()
+                                    || st.episodes.iter().all(|e| m.watched_episodes.contains(&downloads::ep_key(e.season, e.episode)))),
                             size: st.size,
                         })
                     })
