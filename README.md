@@ -129,7 +129,8 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 *Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
 
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
-   cap, size (**Fastest to start**, the default / Smallest / Balanced / Best quality), max GB. *Fastest
+   cap, **Release priority** (**Fastest to start**, the default / Smallest file / Balanced / Best
+   quality: what decides between releases that pass your filters), max GB. *Fastest
    to start* favours the most seeded, smaller releases: it's an estimate from the seeder count, which
    plugins report but which isn't a measured speed. **Advanced ▾**: HDR defaults to **Prefer SDR**,
    which only ranks releases without an HDR/Dolby Vision tag higher (most non-HDR names don't say
@@ -163,7 +164,8 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
      the whole pack.
 6. **Library** tab: filter chips (All / Downloading / Ready to watch / Watched), title filter, sort, and how
    much space the library uses.
-   - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
+   - *Downloading*: everything not fully downloaded, including what you've already started
+     watching: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
      **Play anyway** is always there if you want to try earlier.
    - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
      click to play. A Windows notification is shown once when a
@@ -267,7 +269,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.7.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.7.1` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -298,7 +300,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Search "The Bear" → TV page; Download & play on an episode → best of single episode / season pack; from a pack only that episode downloads; another episode reuses the pack
 - [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
 - [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
-- [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release
+- [ ] Release priority = Fastest to start → pick moves to a well-seeded, smaller release; Smallest file / Best quality change the pick even when the bigger / smaller file has more seeds
 - [ ] Settings → Language → Italiano → the whole app switches to Italian; Save keeps it after restart
 - [ ] Download & play → you stay on the movie page with progress and ▶ Play; the dock at the bottom
       shows it on every page
@@ -308,6 +310,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Watched → 📊 Stats shows hours, genres, directors; a year chip shows its recap
 - [ ] 📺 (or F11) → full screen, arrows move the yellow highlight, Enter opens, Esc goes back
 - [ ] Portable zip: unzip, run, a `data` folder appears next to the exe
+- [ ] Play a movie early (while downloading) → it stays under Library → Downloading
 - [ ] 0.7.0: play a movie in VLC, close it after a few minutes → Home shows it under *Continue
       watching*; Play resumes there; ⋮ → *Play from the start* starts at 0
 - [ ] ⋮ → *Bad release* → *Audio out of sync* → another release starts, the old one is deleted, and

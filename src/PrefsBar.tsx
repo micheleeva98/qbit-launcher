@@ -67,10 +67,10 @@ export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: 
         </select>
       </label>
       <label>
-        {t("Size")}
-        <select value={prefs.sizeMode} onChange={(e) => set("sizeMode", e.target.value)}>
+        {t("Release priority")}
+        <select value={prefs.sizeMode} title={t("What decides between releases that match your filters")} onChange={(e) => set("sizeMode", e.target.value)}>
           <option value="fastest">{t("Fastest to start (est. from seeders)")}</option>
-          <option value="small">{t("Smallest")}</option>
+          <option value="small">{t("Smallest file")}</option>
           <option value="balanced">{t("Balanced")}</option>
           <option value="best">{t("Best quality")}</option>
         </select>

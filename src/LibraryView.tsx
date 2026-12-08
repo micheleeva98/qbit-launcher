@@ -61,9 +61,10 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
       </div>
     );
 
-  const playable = (d: DownloadView) => d.complete || !!d.ready?.ready;
+  // Anything not fully downloaded stays under Downloading (with progress,
+  // Pause and Watch now), even once it's playable or you've started watching.
   const group = (d: DownloadView): Exclude<Filter, "all"> =>
-    d.meta?.watchedAt ? "watched" : playable(d) ? "ready" : "downloading";
+    !d.complete ? "downloading" : d.meta?.watchedAt ? "watched" : "ready";
   const title = displayTitle;
   const needle = q.trim().toLowerCase();
   const sorted = items

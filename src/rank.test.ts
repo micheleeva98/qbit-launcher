@@ -213,3 +213,25 @@ describe("blocklist", () => {
     expect(rankReleases(RESULTS, dune, prefs).ranked[0].fileName).toBe(before);
   });
 });
+
+describe("release priority", () => {
+  const mk = (fileName: string, gb: number, nbSeeders: number) => ({ fileName, fileSize: gb * 1e9, nbSeeders, nbLeechers: 1, fileUrl: fileName, descrLink: "", siteUrl: "", engineName: "x" });
+  const movie = { title: "Dune: Part Two", originalTitle: "Dune: Part Two", altTitles: [], year: 2024, runtime: 166 };
+  // the biggest file has far more seeds: the priority must still decide
+  const R = [
+    mk("Dune.Part.Two.2024.1080p.BluRay.x264-BIG", 14, 2500),
+    mk("Dune.Part.Two.2024.1080p.WEB-DL.x264-MID", 6, 300),
+    mk("Dune.Part.Two.2024.1080p.WEB-DL.x264-SMALL", 2.2, 60),
+  ];
+  it("smallest picks the smallest well-seeded file", () => {
+    expect(rankReleases(R as never, movie, { ...prefs, sizeMode: "small" }).ranked[0].fileName).toMatch(/SMALL$/);
+  });
+  it("best quality picks the biggest bitrate", () => {
+    const flipped = [mk("Dune.Part.Two.2024.1080p.BluRay.x264-BIG", 14, 60), mk("Dune.Part.Two.2024.1080p.WEB-DL.x264-SMALL", 2.2, 2500)];
+    expect(rankReleases(flipped as never, movie, { ...prefs, sizeMode: "best" }).ranked[0].fileName).toMatch(/BIG$/);
+  });
+  it("still avoids nearly dead releases", () => {
+    const dead = [mk("Dune.Part.Two.2024.1080p.WEB-DL.x264-TINY", 1.5, 1), ...R];
+    expect(rankReleases(dead as never, movie, { ...prefs, sizeMode: "small" }).ranked[0].fileName).not.toMatch(/TINY$/);
+  });
+});

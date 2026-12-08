@@ -509,4 +509,7 @@ export const IT: Record<string, string> = {
   "Optional. Add an API key, username and password in Settings to get subtitles automatically.": "Facoltativo. Aggiungi chiave API, nome utente e password nelle Impostazioni per ottenere i sottotitoli in automatico.",
   "Install VLC (videolan.org) so the launcher can pick the audio/subtitle language and resume where you stopped.": "Installa VLC (videolan.org) così il launcher può scegliere la lingua di audio e sottotitoli e riprendere da dove avevi interrotto.",
   "Free some space: delete watched downloads in the Library (🧹 Free up), or turn on cleanup when space is low in Settings.": "Libera spazio: elimina i download già visti nella Libreria (🧹 Libera) o attiva la pulizia quando lo spazio è poco nelle Impostazioni.",
+  "Release priority": "Priorità release",
+  "What decides between releases that match your filters": "Cosa decide tra le release che rispettano i tuoi filtri",
+  "Smallest file": "File più piccolo",
 };
