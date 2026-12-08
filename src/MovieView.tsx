@@ -112,7 +112,7 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
   const [trailer, setTrailer] = useState(false);
   const nav = useNav();
   const fb = useFeedbackCtx();
-  const seen = !!fb.data?.seen.some((x) => x.id === t.id);
+  const seen = fb.isSeen(t.id);
   const hit = { id: t.id, title: t.title, originalTitle: t.originalTitle, year: t.year, posterUrl: t.posterUrl, overview: "", popularity: 0, voteCount: t.voteCount };
   return (
     <div className="hero" style={t.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${t.backdropUrl})` } : undefined}>
@@ -153,9 +153,11 @@ function Hero({ movie: t }: { movie: TmdbItem }) {
           <button className="secondary" onClick={() => (onList ? wl.remove(t.id) : wl.add(t))}>
             {onList ? "✓ On watchlist" : "+ Watchlist"}
           </button>
-          <button className="secondary" title="Watched outside the app: no longer suggested, used for recommendations" onClick={() => (seen ? fb.undo(t.id) : fb.markSeen(hit))}>
+          <button className="secondary" title="Watched outside the app: no longer suggested, used for recommendations" onClick={() => (seen ? fb.unsee(t.id) : fb.markSeen(hit))}>
             {seen ? "✓ Seen" : "Already watched"}
           </button>
+          <button className={`secondary ${fb.rating(t.id) === "liked" ? "on" : ""}`} title="Liked it / more like this" onClick={() => (fb.rating(t.id) === "liked" ? fb.clearRating(t.id) : fb.like(hit))}>👍</button>
+          <button className={`secondary ${fb.rating(t.id) === "disliked" ? "on" : ""}`} title="Didn't like it / not interested" onClick={() => (fb.rating(t.id) === "disliked" ? fb.clearRating(t.id) : fb.dislike(hit))}>👎</button>
           <button className="link" onClick={() => open(t.tmdbUrl)}>TMDB</button>
           {t.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${t.imdbId}/`)}>IMDb</button>}
           <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${t.id}/`)}>Letterboxd</button>
@@ -270,8 +272,12 @@ function BestRelease({
             </div>
             <div className="release-name muted small" title={best.fileName}>{best.fileName}</div>
           </div>
-          <button className="big" disabled={!!starting} onClick={() => start(best)}>
-            {starting === best.fileUrl ? "Starting…" : "Download & play"}
+          <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
+            <span className="play-cta-icon">▶</span>
+            <span>
+              {starting === best.fileUrl ? "Starting…" : "Download & play"}
+              <small>{formatSize(best.fileSize)} · starts early, plays while downloading</small>
+            </span>
           </button>
         </div>
       ) : null}

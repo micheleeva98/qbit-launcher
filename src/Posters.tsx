@@ -4,9 +4,19 @@ import { useNav } from "./nav";
 import { useFeedbackCtx } from "./useFeedback";
 
 /** One clickable poster: title, year and an optional extra line. */
-/** "Already watched" / "Not interested" buttons for suggestion cards. */
+/** "Already watched" / "Not interested" buttons for suggestion cards. After
+ * "Seen" the card stays for a few seconds and asks whether you liked it. */
 export function SuggestionActions({ m, like }: { m: MovieHit; like?: boolean }) {
   const fb = useFeedbackCtx();
+  if (fb.justSeen(m.id))
+    return (
+      <div className="rate seen-prompt">
+        <span className="small">Liked it?</span>
+        <button className="link" title="Liked it" onClick={() => fb.like(m)}>👍</button>
+        <button className="link" title="Didn't like it" onClick={() => fb.dislike(m)}>👎</button>
+        <button className="link small" title="Undo Seen" onClick={() => fb.unsee(m.id)}>Undo</button>
+      </div>
+    );
   return (
     <div className="rate">
       <button className="link" title="Already watched: stop suggesting it, and use it for recommendations" onClick={() => fb.markSeen(m)}>✓ Seen</button>

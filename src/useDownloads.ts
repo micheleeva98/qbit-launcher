@@ -1,3 +1,4 @@
+import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { api, DownloadStatus } from "./api";
@@ -65,6 +66,35 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       setSubs((x) => ({ ...x, [hash]: { state: "error", error: String(e) } }));
     }
   }
+  // Downloads missing their poster/info (e.g. info lost, or added before this
+  // version): look the movie up on TMDB once per session and store it.
+  const filling = useRef(new Set<string>());
+  async function fillInfo(v: DownloadStatus) {
+    filling.current.add(v.hash);
+    try {
+      let id = v.meta?.tmdbId ?? null;
+      if (!id) {
+        const p = parseRelease(v.meta?.releaseName || v.name);
+        if (!p.title) return;
+        const hits = await api.tmdbSearchMovies(p.title, p.year);
+        id = hits[0]?.id ?? null;
+      }
+      if (!id) return;
+      const m = await api.tmdbMovie(id);
+      await api.fillMeta(v.hash, {
+        tmdbId: m.id,
+        title: m.title,
+        year: m.year,
+        posterUrl: m.posterUrl,
+        backdropUrl: m.backdropUrl,
+        runtime: m.runtime,
+        releaseName: v.name,
+        certification: m.certification,
+      });
+    } catch {
+      // no TMDB key / not found: keep the plain name
+    }
+  }
   const speeds = useRef(new Map<string, number>());
   const notified = useRef(new Set<string>());
   const first = useRef(true);
@@ -106,6 +136,9 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         if (want && subsConfigured.current && v.ready?.ready && !v.meta?.subtitlePath && !subsRef.current[v.hash]) {
           getSubtitle(v.hash);
         }
+      }
+      for (const v of views) {
+        if ((!v.meta?.posterUrl || !v.meta?.runtime) && !filling.current.has(v.hash)) fillInfo(v);
       }
       setItems(views);
       setError(null);

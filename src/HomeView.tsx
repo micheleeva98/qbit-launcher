@@ -27,6 +27,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const [recs, setRecs] = useState<Recommendation[] | null>(null);
   const [next, setNext] = useState<NextPart[]>([]);
   const [genres, setGenres] = useState<NamedRef[]>([]);
+  const [genreRows, setGenreRows] = useState<{ genre: NamedRef; items: MovieHit[] }[]>([]);
   const fb = useFeedbackCtx();
   const feedback = fb.data;
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +70,8 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       add(s.id, s.title, WEIGHT.watched, s.at);
     }
     for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at);
-    for (const l of feedback?.disliked ?? []) add(l.id, l.title, WEIGHT.disliked, l.at);
+    // A thumbs-down overrides any positive signal for that movie.
+    for (const l of feedback?.disliked ?? []) seeds.set(l.id, { id: l.id, title: l.title, weight: WEIGHT.disliked * decay(l.at) });
     const exclude = [
       ...owned,
       ...watchlist.items.map((w) => w.tmdbId),
@@ -89,6 +91,30 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       return;
     }
     api.tmdbRecommend(seeds, exclude, 20).then(setRecs).catch((e) => setError(String(e)));
+  }, [hasTmdbKey, seedKey, !!feedback]);
+
+  // "Because you like <genre>": your top genres, best first, popular
+  // digital/Blu-ray movies you haven't seen or rejected.
+  useEffect(() => {
+    if (!hasTmdbKey || !feedback) return;
+    const positive = seeds.filter((s) => s.weight > 0);
+    if (!positive.length) return setGenreRows([]);
+    let cancelled = false;
+    api
+      .tmdbGenreAffinity(seeds)
+      .then(async (top) => {
+        const rows = await Promise.all(
+          top.slice(0, 4).map(async (g) => {
+            const p = await api.tmdbBrowse(g.id, null, 1).catch(() => null);
+            return { genre: { id: g.id, name: g.name }, items: (p?.results ?? []).filter((m) => !exclude.includes(m.id)) };
+          }),
+        );
+        if (!cancelled) setGenreRows(rows.filter((r) => r.items.length));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [hasTmdbKey, seedKey, !!feedback]);
 
   const ownedKey = [...watched, "|", ...owned].join(",");
@@ -140,7 +166,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
           </div>
         ) : (
           <div className="row">
-            {recs.filter((m) => !fb.hidden(m.id) && !fb.data?.liked.some((l) => l.id === m.id)).map((m) => (
+            {recs.filter((m) => !fb.hidden(m.id) && (fb.justSeen(m.id) || fb.rating(m.id) !== "liked")).map((m) => (
               <Poster key={m.id} m={m} sub={`like ${m.because}`}>
                 <SuggestionActions m={m} like />
               </Poster>
@@ -149,12 +175,25 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         )}
       </section>
 
-      {ROWS.map((r, i) => (
-        <section key={r.title}>
-          <h2>{r.title}</h2>
-          <PosterRow items={rows[i]} />
+      <section>
+        <h2>{ROWS[0].title}</h2>
+        <PosterRow items={rows[0]} />
+      </section>
+
+      {genreRows.map((r) => (
+        <section key={r.genre.id}>
+          <h2>
+            Because you like {r.genre.name}
+            <button className="link small" onClick={() => nav.go({ kind: "browse", genre: r.genre })}>See all</button>
+          </h2>
+          <PosterRow items={r.items} />
         </section>
       ))}
+
+      <section>
+        <h2>{ROWS[1].title}</h2>
+        <PosterRow items={rows[1]} />
+      </section>
       <p className="muted small">
         Every row only lists movies already released for streaming, digital purchase or Blu-ray (TMDB release dates), so
         a good-quality release is likely to exist. “✓ Seen” hides a movie everywhere and counts it as watched for

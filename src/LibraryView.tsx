@@ -6,8 +6,14 @@ import { DownloadView, useDownloadsCtx } from "./useDownloads";
 import { Rated, useFeedbackCtx } from "./useFeedback";
 import { useNav } from "./nav";
 
+type Filter = "all" | "downloading" | "ready" | "watched";
+type Sort = "added" | "title" | "year" | "size";
+
 export default function LibraryView({ highlight, deleteAfterDays }: { highlight: string | null; deleteAfterDays: number }) {
   const { items, error, freeSpace } = useDownloadsCtx();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("added");
+  const [q, setQ] = useState("");
   if (error) return <div className="notice error">Can't read downloads from qBittorrent: {error}</div>;
   if (!items.length)
     return (
@@ -18,44 +24,90 @@ export default function LibraryView({ highlight, deleteAfterDays }: { highlight:
     );
 
   const playable = (d: DownloadView) => d.complete || !!d.ready?.ready;
-  const downloading = items.filter((d) => !playable(d) && !d.meta?.watchedAt);
-  const ready = items.filter((d) => playable(d) && !d.meta?.watchedAt);
-  const watched = items
-    .filter((d) => d.meta?.watchedAt)
-    .sort((a, b) => (b.meta?.watchedAt ?? 0) - (a.meta?.watchedAt ?? 0));
+  const group = (d: DownloadView): Exclude<Filter, "all"> =>
+    d.meta?.watchedAt ? "watched" : playable(d) ? "ready" : "downloading";
+  const title = (d: DownloadView) => d.meta?.title ?? d.name;
+  const needle = q.trim().toLowerCase();
+  const sorted = items
+    .filter((d) => !needle || title(d).toLowerCase().includes(needle) || (d.meta?.releaseName ?? "").toLowerCase().includes(needle))
+    .sort((a, b) => {
+      switch (sort) {
+        case "title":
+          return title(a).localeCompare(title(b));
+        case "year":
+          return (b.meta?.year ?? 0) - (a.meta?.year ?? 0);
+        case "size":
+          return (b.mainFile?.size ?? b.size) - (a.mainFile?.size ?? a.size);
+        default:
+          // most recent activity first: watched time, else added time
+          return (b.meta?.watchedAt ?? b.meta?.addedAt ?? 0) - (a.meta?.watchedAt ?? a.meta?.addedAt ?? 0);
+      }
+    });
+  const by = (g: Exclude<Filter, "all">) => sorted.filter((d) => group(d) === g);
+  const counts = { all: items.length, downloading: by("downloading").length, ready: by("ready").length, watched: by("watched").length };
+  const totalSize = items.reduce((s, d) => s + (d.mainFile?.size ?? d.size), 0);
+  const show = (g: Exclude<Filter, "all">) => (filter === "all" || filter === g) && by(g).length > 0;
+  const FILTERS: [Filter, string][] = [
+    ["all", "All"],
+    ["downloading", "Downloading"],
+    ["ready", "Ready to watch"],
+    ["watched", "Watched"],
+  ];
 
   return (
     <div className="library">
+      <div className="lib-toolbar">
+        <div className="chips">
+          {FILTERS.map(([f, label]) => (
+            <button key={f} className={`chip ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}>
+              {label} <span className="chip-count">{counts[f]}</span>
+            </button>
+          ))}
+        </div>
+        <input className="lib-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by title…" />
+        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} title="Sort">
+          <option value="added">Recent first</option>
+          <option value="title">Title A–Z</option>
+          <option value="year">Newest movie first</option>
+          <option value="size">Largest first</option>
+        </select>
+        <span className="muted small lib-stats">
+          {formatSize(totalSize)} in library{freeSpace != null ? ` · ${formatSize(freeSpace)} free` : ""}
+        </span>
+      </div>
       {freeSpace != null && freeSpace < 10e9 && (
         <div className="warn">Low disk space: {formatSize(freeSpace)} free on qBittorrent's download drive.</div>
       )}
-      {downloading.length > 0 && (
+      {show("downloading") && (
         <section>
           <h2>Downloading</h2>
-          {downloading.map((d) => (
+          {by("downloading").map((d) => (
             <DownloadCard key={d.hash} d={d} highlight={d.hash === highlight} />
           ))}
         </section>
       )}
-      {ready.length > 0 && (
+      {show("ready") && (
         <section>
           <h2>Ready to watch</h2>
           <div className="grid">
-            {ready.map((d) => (
+            {by("ready").map((d) => (
               <Tile key={d.hash} d={d} deleteAfterDays={deleteAfterDays} highlight={d.hash === highlight} />
             ))}
           </div>
         </section>
       )}
-      {watched.length > 0 && (
+      {show("watched") && (
         <section>
-          <h2>Continue watching</h2>
+          <h2>Watched</h2>
           <div className="grid">
-            {watched.map((d) => (
+            {by("watched").map((d) => (
               <Tile key={d.hash} d={d} deleteAfterDays={deleteAfterDays} highlight={false} />
             ))}
           </div>
         </section>
+      )}
+      {(filter === "all" ? sorted.length : by(filter).length) === 0 && (
+        <div className="notice muted">Nothing matches.</div>
       )}
       <Ratings />
       <p className="muted small">
@@ -114,21 +166,24 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
   const title = d.meta?.title ?? d.name;
   const w = d.meta?.watchedAt;
   const daysLeft = w && deleteAfterDays > 0 ? Math.max(0, Math.ceil((w + deleteAfterDays * 86400 - Date.now() / 1000) / 86400)) : null;
+  const pct = Math.round((d.mainFile?.progress ?? d.progress) * 100);
+  const badge = w ? (d.meta?.keep ? "Kept" : daysLeft != null ? `Deleted in ${daysLeft} d` : "Watched") : d.complete ? "Ready" : `Ready · ${pct}%`;
   return (
     <div className={`tile ${highlight ? "hl" : ""}`}>
       <button className="tile-poster" onClick={play} title={`Play ${title}`}>
-        {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter">🎬</div>}
-        <span className="tile-play">▶</span>
-        {!d.complete && <div className="tile-bar" style={{ width: `${(d.mainFile?.progress ?? d.progress) * 100}%` }} />}
+        {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{title}</small></div>}
+        <span className={`tile-badge ${w ? "" : "ok"}`}>{badge}</span>
+        {d.meta?.certification && <span className="tile-cert">{d.meta.certification}</span>}
+        <span className="tile-play">
+          <span className="tile-play-btn">▶</span>
+          {d.meta?.runtime ? <span className="small">ends ~{endsAt(d.meta.runtime)}</span> : null}
+        </span>
+        {!d.complete && <div className="tile-bar" style={{ width: `${pct}%` }} />}
       </button>
-      <div className="tile-title" title={title}>
-        {title} {d.meta?.year && <span className="muted">({d.meta.year})</span>}
-      </div>
+      <div className="tile-title" title={title}>{title}</div>
       <div className="muted small">
-        {d.complete ? formatSize(d.mainFile?.size ?? d.size) : `Downloading ${((d.mainFile?.progress ?? d.progress) * 100).toFixed(0)}%`}
-        {w && (d.meta?.keep ? " · kept" : daysLeft != null ? ` · deleted in ${daysLeft} d` : "")}
+        {[d.meta?.year, d.meta?.runtime ? formatRuntime(d.meta.runtime) : null, formatSize(d.mainFile?.size ?? d.size)].filter(Boolean).join(" · ")}
       </div>
-      <MetaLine d={d} />
       <SubLine d={d} />
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
@@ -209,7 +264,7 @@ export function endsAt(runtimeMin: number) {
   return new Date(Date.now() + runtimeMin * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-function MetaLine({ d }: { d: DownloadView }) {
+export function MetaLine({ d }: { d: DownloadView }) {
   const m = d.meta;
   if (!m?.runtime && !m?.certification) return null;
   return (
@@ -226,16 +281,18 @@ function Ratings() {
   const nav = useNav();
   const [open, setOpen] = useState(false);
   const d = fb.data;
-  if (!d || !(d.seen.length + d.liked.length + d.disliked.length)) return null;
+  if (!d) return null;
+  // Seen movies live in the Watched tab; here: ratings of movies you haven't watched.
+  const unseen = (l: Rated[]) => l.filter((x) => !d.seen.some((s) => s.id === x.id));
   const groups: [string, Rated[]][] = [
-    ["Watched elsewhere", d.seen],
-    ["Liked 👍", d.liked.filter((l) => !d.seen.some((s) => s.id === l.id))],
-    ["Not interested", d.disliked],
+    ["Liked 👍 (more like this)", unseen(d.liked)],
+    ["Not interested", unseen(d.disliked)],
   ];
+  if (!groups.some(([, l]) => l.length)) return null;
   return (
     <section>
       <button className="link ratings-toggle" onClick={() => setOpen(!open)}>
-        {open ? "▾" : "▸"} Your ratings ({d.seen.length} watched elsewhere, {d.liked.length} liked, {d.disliked.length} not interested)
+        {open ? "▾" : "▸"} Suggestions you rated ({groups[0][1].length} liked, {groups[1][1].length} not interested)
       </button>
       {open &&
         groups

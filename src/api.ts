@@ -227,6 +227,9 @@ export const api = {
   tmdbGenres: () => invoke<NamedRef[]>("tmdb_genres"),
   tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
     invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
+  tmdbGenreAffinity: (seeds: { id: number; title: string; weight: number }[]) =>
+    invoke<{ id: number; name: string; score: number }[]>("tmdb_genre_affinity", { seeds }),
+  fillMeta: (hash: string, info: DownloadMeta) => invoke<void>("fill_meta", { hash, info }),
   getFeedback: () => invoke<Partial<Feedback>>("get_feedback"),
   saveFeedback: (data: Feedback) => invoke<void>("save_feedback", { data }),
   loadSettings: () => invoke<StoredSettings>("load_settings"),

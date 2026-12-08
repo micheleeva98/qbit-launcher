@@ -16,9 +16,10 @@ import { DownloadsContext, useDownloads } from "./useDownloads";
 import { useWatchlist, WatchlistContext } from "./useWatchlist";
 import { FeedbackContext, useFeedback } from "./useFeedback";
 import WatchlistView from "./WatchlistView";
+import WatchedView from "./WatchedView";
 import "./App.css";
 
-type View = "home" | "library" | "watchlist" | "settings";
+type View = "home" | "library" | "watchlist" | "watched" | "settings";
 
 export default function App() {
   const [conn, setConn] = useState<Connected | null>(null);
@@ -142,21 +143,22 @@ export default function App() {
               <button type="submit">Search</button>
             </form>
             <nav>
-              {tab("home", "Home")}
+              {tab("home", <><span className="tab-icon">⌂</span>Home</>)}
               {tab(
                 "library",
                 <>
-                  Library
+                  <span className="tab-icon">▤</span>Library
                   {active > 0 && <span className={`count ${readyCount ? "ready" : ""}`}>{active}</span>}
                 </>,
               )}
               {tab(
                 "watchlist",
                 <>
-                  Watchlist
+                  <span className="tab-icon">☆</span>Watchlist
                   {found > 0 && <span className="count ready">{found}</span>}
                 </>,
               )}
+              {tab("watched", <><span className="tab-icon">✓</span>Watched</>)}
               {tab("settings", "⚙", "Settings")}
             </nav>
           </header>
@@ -193,6 +195,7 @@ export default function App() {
               )}
             </div>
             {view === "library" && <LibraryView highlight={highlight} deleteAfterDays={settings.deleteAfterDays} />}
+            {view === "watched" && <WatchedView />}
             {view === "watchlist" && <WatchlistView onOpen={(id) => openMovie({ kind: "id", id })} />}
             {view === "settings" && (
               <SettingsScreen

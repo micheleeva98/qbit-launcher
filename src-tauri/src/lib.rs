@@ -251,6 +251,40 @@ async fn tmdb_browse(
 }
 
 #[derive(Serialize)]
+struct GenreScore {
+    id: i64,
+    name: String,
+    score: f64,
+}
+
+/// Your favourite genres: sum of seed weights over each seed movie's genres.
+#[tauri::command]
+async fn tmdb_genre_affinity(app: AppHandle, state: State<'_, AppState>, seeds: Vec<tmdb::Seed>) -> CmdResult<Vec<GenreScore>> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let mut seeds = seeds;
+    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
+    let mut scores: HashMap<i64, (String, f64)> = HashMap::new();
+    let fetched = futures_util::future::join_all(seeds.iter().take(25).map(|s| {
+        let t = t.clone();
+        let lang = lang.clone();
+        let state = &state;
+        async move { (s.weight, cached_movie(&t, &lang, state, s.id).await) }
+    }))
+    .await;
+    for (w, m) in fetched {
+        let Ok(m) = m else { continue };
+        for g in m.genre_refs {
+            let e = scores.entry(g.id).or_insert((g.name, 0.0));
+            e.1 += w;
+        }
+    }
+    let mut out: Vec<GenreScore> =
+        scores.into_iter().filter(|(_, (_, s))| *s > 0.0).map(|(id, (name, score))| GenreScore { id, name, score }).collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NextPart {
     #[serde(flatten)]
@@ -533,6 +567,32 @@ async fn set_keep(app: AppHandle, state: State<'_, AppState>, hash: String, keep
     Ok(())
 }
 
+/// Fills in missing movie info (poster, year, runtime…) for a download, e.g.
+/// one whose info was lost or added before the app tracked it. Never
+/// overwrites what's already there.
+#[tauri::command]
+async fn fill_meta(app: AppHandle, state: State<'_, AppState>, hash: String, info: DownloadMeta) -> CmdResult<()> {
+    with_store(&app, &state, |s| {
+        let m = s.entry(hash.clone()).or_insert_with(|| DownloadMeta { added_at: now(), ..Default::default() });
+        if m.tmdb_id.is_none() {
+            m.tmdb_id = info.tmdb_id;
+        }
+        if m.title.is_empty() {
+            m.title = info.title;
+        }
+        m.year = m.year.or(info.year);
+        m.poster_url = m.poster_url.take().or(info.poster_url);
+        m.backdrop_url = m.backdrop_url.take().or(info.backdrop_url);
+        m.runtime = m.runtime.or(info.runtime);
+        m.certification = m.certification.take().or(info.certification);
+        if m.release_name.is_empty() {
+            m.release_name = info.release_name;
+        }
+    })
+    .await;
+    Ok(())
+}
+
 #[tauri::command]
 async fn free_space(state: State<'_, AppState>) -> CmdResult<Option<i64>> {
     client(&state).await?.free_space().await.map_err(err)
@@ -766,6 +826,8 @@ pub fn run() {
             tmdb_check,
             tmdb_recommend,
             tmdb_collection_next,
+            fill_meta,
+            tmdb_genre_affinity,
             tmdb_person,
             tmdb_genres,
             tmdb_browse,
