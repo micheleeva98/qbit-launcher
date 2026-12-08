@@ -206,7 +206,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         ) : (
           <div className="row">
             {recs.filter((m) => !fb.hidden(m.id) && (fb.justSeen(m.id) || fb.rating(m.id) !== "liked")).map((m) => (
-              <Poster key={m.id} m={m} sub={t("like {x}", { x: m.because })}>
+              <Poster key={m.id} m={m} sub={t("Similar to {x}", { x: m.because })}>
                 <SuggestionActions m={m} like />
               </Poster>
             ))}

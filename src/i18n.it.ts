@@ -310,7 +310,7 @@ export const IT: Record<string, string> = {
   "from {y}": "dal {y}",
   "hours watched (est.)": "ore guardate (stima)",
   "is available (you have {v}).": "è disponibile (hai la {v}).",
-  "like {x}": "come {x}",
+  "Similar to {x}": "Simile a {x}",
   "max {n} GB": "max {n} GB",
   "max {r}": "max {r}",
   "movie": "film",

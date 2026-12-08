@@ -206,10 +206,11 @@ often don't list them. If nothing matches, the app tells you which preference ru
 and offers to drop it.
 
 How "ready to play" is estimated: the torrent downloads in order, first and last pieces first, and
-only the movie file (samples/extras are skipped). The app knows how much of the file is there
-without gaps from the start. Using the movie's length from TMDB (2 h assumed if unknown) and 75% of
-your current speed, it's *ready* when the rest should arrive before playback reaches it, with at
-least 90 seconds buffered. It's an estimate: if speed drops, VLC may pause to buffer.
+only the movie file (samples/extras are skipped). Using the movie's length from TMDB (2 h assumed
+if unknown) and 90% of your speed (the higher of the last-2-minutes average and the current
+speed), it's *ready* when what's still missing should arrive before playback reaches it, with at
+least 60 seconds on disk without gaps from the start. Once a download is *ready*, it stays ready
+(Play doesn't flip back to *Play anyway*). It's an estimate: if speed drops, VLC may pause to buffer.
 
 ### 8. Updates
 
@@ -224,7 +225,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.6.1` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.6.2` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
