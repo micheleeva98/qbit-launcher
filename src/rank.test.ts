@@ -166,6 +166,16 @@ describe("TV episode ranking", () => {
     expect(out.singles.map((r) => r.fileName).sort()).toEqual(["The.Bear.S03E01-E10.1080p.WEB.h264-GRP", "The.Bear.S03E05.1080p.WEB.h264-ETHEL"]);
     expect(out.packs.map((r) => r.fileName)).toEqual(["The Bear S03 1080p WEB-DL x265 [10 episodes]"]);
   });
+  it("ranks singles, ranges and packs together on the per-episode size", () => {
+    const out = rankEpisodeReleases(R as never, show, 3, 5, prefs, 10);
+    expect(out.best).toHaveLength(3);
+    const pack = out.best.find((r) => r.fileName.includes("[10 episodes]"))!;
+    expect(pack.pack).toBe(true);
+    expect(out.best.find((r) => r.fileName.includes("E01-E10"))!.pack).toBe(true);
+    expect(out.best.find((r) => r.fileName.includes("S03E05"))!.pack).toBe(false);
+    // 80 seeds and 1.2 GB per episode beat 40 seeds at 1.5 GB in Fastest mode
+    expect(rankEpisodeReleases(R as never, show, 3, 5, { ...prefs, sizeMode: "fastest" }, 10).best[0].fileName).toBe(pack.fileName);
+  });
   it("whole season: packs only", () => {
     const out = rankEpisodeReleases(R as never, show, 3, null, prefs, 10);
     expect(out.singles).toHaveLength(0);

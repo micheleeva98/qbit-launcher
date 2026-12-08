@@ -43,6 +43,10 @@ pub struct DownloadMeta {
     pub episode: Option<i32>,
     /// episodes played, as "S01E03"
     pub watched_episodes: Vec<String>,
+    /// Season pack used for single episodes: only these ("S01E05") are
+    /// downloaded, the other episode files are set to "do not download".
+    /// Empty = every episode in the torrent.
+    pub wanted_episodes: Vec<String>,
     /// video path -> OpenSubtitles file ids tried for it, current one last
     pub subtitle_tried: HashMap<String, Vec<i64>>,
 }
@@ -158,8 +162,17 @@ pub struct DownloadStatus {
     pub main_file: Option<MainFile>,
     /// Files other than the movie that are still set to download.
     pub other_file_ids: Vec<i64>,
-    /// TV: every episode file, in order
+    /// TV: wanted episode files still set to "do not download" (to turn on)
+    pub want_file_ids: Vec<i64>,
+    /// TV: the episode files being downloaded (or done), in order
     pub episodes: Vec<EpisodeFile>,
+    /// TV: every episode in the torrent ("S01E05"), including skipped ones,
+    /// so a later episode can reuse this season pack
+    pub pack_episodes: Vec<String>,
+}
+
+pub fn ep_key(s: i32, e: i32) -> String {
+    format!("S{:02}E{:02}", s, e)
 }
 
 const VIDEO_EXT: &[&str] = &["mkv", "mp4", "avi", "m4v", "mov", "wmv", "ts", "m2ts", "webm", "mpg", "mpeg"];
@@ -241,37 +254,66 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         }
     };
     let tv = meta.as_ref().is_some_and(|m| m.is_tv());
-    let mut episodes: Vec<EpisodeFile> = if tv {
+    // TV: every episode file in the torrent, with its (season, episode).
+    let mut all_eps: Vec<(i32, i32, &TorrentFile)> = if tv {
         files
             .iter()
             .filter(|f| is_video(&f.name) && !is_sample(&f.name))
             .filter_map(|f| {
                 let file_name = f.name.rsplit(['/', '\\']).next().unwrap_or(&f.name);
                 let (s, e) = parse_episode(file_name).or_else(|| parse_episode(&f.name))?;
-                Some(EpisodeFile { season: s, episode: e, file: to_main(f) })
+                Some((s, e, f))
             })
             .collect()
     } else {
         Vec::new()
     };
-    episodes.sort_by_key(|e| (e.season, e.episode));
-    // TV: the "main" file is the first episode not watched yet (what Play opens).
+    all_eps.sort_by_key(|(s, e, _)| (*s, *e));
+    let wanted = meta.as_ref().map(|m| m.wanted_episodes.clone()).unwrap_or_default();
+    // Only restrict when at least one wanted episode is in the torrent (if the
+    // names can't be matched, download everything rather than nothing).
+    let restrict = !wanted.is_empty() && all_eps.iter().any(|(s, e, _)| wanted.contains(&ep_key(*s, *e)));
+    let is_wanted = |s: i32, e: i32| !restrict || wanted.contains(&ep_key(s, e));
+    let pack_episodes: Vec<String> = all_eps.iter().map(|(s, e, _)| ep_key(*s, *e)).collect();
+    let want_file_ids: Vec<i64> =
+        all_eps.iter().filter(|(s, e, f)| restrict && is_wanted(*s, *e) && f.priority == 0).filter_map(|(_, _, f)| f.index).collect();
+    let episodes: Vec<EpisodeFile> = all_eps
+        .iter()
+        .filter(|(s, e, _)| is_wanted(*s, *e))
+        .map(|(s, e, f)| EpisodeFile { season: *s, episode: *e, file: to_main(f) })
+        .collect();
+    // TV: the "main" file (what Play opens, and what the ready estimate is
+    // for) is the first unwatched episode still downloading, else the first
+    // unwatched one, else the last.
     let main = if tv && !episodes.is_empty() {
         let watched = meta.as_ref().map(|m| m.watched_episodes.clone()).unwrap_or_default();
+        let unwatched = |e: &&EpisodeFile| !watched.contains(&ep_key(e.season, e.episode));
         episodes
             .iter()
-            .find(|e| !watched.contains(&format!("S{:02}E{:02}", e.season, e.episode)))
+            .filter(unwatched)
+            .find(|e| e.file.progress < 1.0)
+            .or_else(|| episodes.iter().find(unwatched))
             .or(episodes.last())
             .map(|e| e.file.clone())
     } else {
         pick_main(files).map(to_main)
     };
-    // Files to skip: for a movie everything but the movie; for TV only non-video files.
+    // Files to skip: for a movie everything but the movie; for TV non-video
+    // files, and episodes that weren't asked for (season pack, one episode).
     let other_file_ids = match &main {
         Some(m) => files
             .iter()
             .filter(|f| f.index != Some(m.index) && f.priority != 0)
-            .filter(|f| !tv || !is_video(&f.name) || is_sample(&f.name))
+            .filter(|f| {
+                if !tv || !is_video(&f.name) || is_sample(&f.name) {
+                    return true;
+                }
+                let file_name = f.name.rsplit(['/', '\\']).next().unwrap_or(&f.name);
+                match parse_episode(file_name).or_else(|| parse_episode(&f.name)) {
+                    Some((s, e)) => !is_wanted(s, e),
+                    None => false,
+                }
+            })
             .filter_map(|f| f.index)
             .collect(),
         None => Vec::new(),
@@ -292,7 +334,9 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         complete_all: t.progress >= 1.0,
         main_file: main,
         other_file_ids,
+        want_file_ids,
         episodes,
+        pack_episodes,
     }
 }
 
@@ -328,6 +372,41 @@ mod tests {
         assert_eq!(st.main_file.unwrap().index, 0); // E02 is file 0
         // only the sample and the nfo are skipped, not the other episode
         assert_eq!(st.other_file_ids, vec![2, 3]);
+    }
+
+    #[test]
+    fn season_pack_downloads_only_the_wanted_episode() {
+        let mut files = vec![
+            file(0, "Show.S01/Show.S01E01.mkv", 500, [0, 4], 0.0),
+            file(1, "Show.S01/Show.S01E02.mkv", 500, [5, 9], 0.0),
+            file(2, "Show.S01/Show.S01E03.mkv", 500, [10, 14], 0.0),
+        ];
+        let t = TorrentInfo { hash: "h".into(), name: "Show.S01".into(), ..Default::default() };
+        let meta = DownloadMeta { media: Some("tv".into()), wanted_episodes: vec!["S01E02".into()], ..Default::default() };
+        let st = status(&t, &files, &[0; 15], Some(meta.clone()));
+        assert_eq!(st.main_file.as_ref().unwrap().index, 1);
+        assert_eq!(st.other_file_ids, vec![0, 2]);
+        assert_eq!(st.episodes.len(), 1);
+        assert_eq!(st.pack_episodes, vec!["S01E01", "S01E02", "S01E03"]);
+        assert!(st.want_file_ids.is_empty());
+
+        // E02 done and watched, E03 added later: it gets turned back on and
+        // becomes what Play opens.
+        files[0].priority = 0;
+        files[2].priority = 0;
+        files[1].progress = 1.0;
+        let meta = DownloadMeta { watched_episodes: vec!["S01E02".into()], wanted_episodes: vec!["S01E02".into(), "S01E03".into()], ..meta };
+        let st = status(&t, &files, &[0; 15], Some(meta));
+        assert_eq!(st.want_file_ids, vec![2]);
+        assert!(st.other_file_ids.is_empty());
+        assert_eq!(st.main_file.unwrap().index, 2);
+
+        // Names that don't match the wanted episode: download everything.
+        let meta = DownloadMeta { media: Some("tv".into()), wanted_episodes: vec!["S02E01".into()], ..Default::default() };
+        let files = vec![file(0, "a/Show.S01E01.mkv", 5, [0, 0], 0.0), file(1, "a/Show.S01E02.mkv", 5, [1, 1], 0.0)];
+        let st = status(&t, &files, &[0, 0], Some(meta));
+        assert!(st.other_file_ids.is_empty());
+        assert_eq!(st.episodes.len(), 2);
     }
 
     #[test]

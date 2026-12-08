@@ -372,3 +372,9 @@ body.tvmode .poster-btn:focus img { transform: scale(1.06); }
 .poster-cell .seen-prompt { flex-wrap: wrap; justify-content: flex-start; background: #2a2414; border: 1px solid #5a4a20; border-radius: 6px; padding: 5px 6px; }
 .poster-grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 14px; }
 .poster-grid .poster-cell { width: auto; }
+
+/* Episodes (v0.6.3) */
+button.season-dl { margin-left: auto; padding: 9px 18px; font-weight: 600; }
+.ep-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 190px; }
+.ep-progress .dock-bar { width: 100%; }
+.ep-status { font-size: 12px; color: #f0c674; text-align: right; }

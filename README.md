@@ -150,13 +150,17 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    writers / composer and cast (click a name for their filmography), genre and keyword chips (click to
    browse), *Similar movies*, *Part of … collection*, and **Already watched**. It has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
    stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
-5. **TV show page**: season chips with how many episodes you've watched, and each episode with
-   **⬇ Find** (best single-episode release, and the best season pack as an alternative), **▶ Play**
-   when you have it, and **Mark watched**. **⬇ Whole season** finds a season pack; **Mark season
-   watched** ticks them all. Playing an episode marks it watched, and with *TV: when you play an episode, start downloading the next one*
-   (⚙ Settings, on by default) the next one is searched and started in the background
-   (single-episode releases only, never a whole season). For a season pack, Play opens the first
-   episode you haven't watched.
+5. **TV show page**: season chips with how many episodes you've watched, **⬇ Download entire season**
+   at the top, and next to each episode **⬇ Download & play** (the next one to get is green), then
+   progress, *ready in ~X (estimate)*, *Play anyway* → **▶ Play**, and **Mark watched**.
+   - For one episode, single-episode torrents and season packs are ranked together: a well-seeded
+     pack often starts faster. From a pack (or an E01-E10 range) **only that episode's file is
+     downloaded**; the others are set to "do not download" in qBittorrent once it knows the files.
+   - Another episode that's in a pack you already have is taken from that pack (no new search).
+   - Playing an episode marks it watched, and with *TV: when you play an episode, start downloading
+     the next one* (⚙ Settings, on by default) the next one is started in the background, the same way.
+   - If the files in a pack aren't named S01E05 / 1x05, the app can't tell them apart and downloads
+     the whole pack.
 6. **Library** tab: filter chips (All / Downloading / Ready to watch / Watched), title filter, sort, and how
    much space the library uses.
    - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
@@ -225,7 +229,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.6.2` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.6.3` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -253,7 +257,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] After Play the movie is under *Continue watching* with "deleted in 30 d"; Keep hides that
 - [ ] + Watchlist on a movie → Watchlist tab → Check now → green outline + notification if found
 - [ ] Pause / Resume / Remove work; app restart keeps the Library
-- [ ] Search "The Bear" → TV page; Find on an episode → single episode or season pack offered
+- [ ] Search "The Bear" → TV page; Download & play on an episode → best of single episode / season pack; from a pack only that episode downloads; another episode reuses the pack
 - [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
 - [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
 - [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release

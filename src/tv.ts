@@ -38,8 +38,23 @@ export function libraryEpisodes(items: DownloadView[], showId: number): Map<stri
   return out;
 }
 
-export function tvMeta(show: TmdbItem, r: Ranked, season: number, episode: number | null, prefs: Prefs): DownloadMeta {
+/** A season pack in the library that has this episode but isn't downloading it. */
+export function packWith(items: DownloadView[], showId: number, key: string): DownloadView | null {
+  return (
+    items.find(
+      (d) =>
+        d.meta?.media === "tv" &&
+        d.meta.tmdbId === showId &&
+        (d.packEpisodes ?? []).includes(key) &&
+        !(d.episodes ?? []).some((e) => epKey(e.season, e.episode) === key),
+    ) ?? null
+  );
+}
+
+/** `onlyThisEpisode`: from a pack or range, download just this episode's file. */
+export function tvMeta(show: TmdbItem, r: Ranked, season: number, episode: number | null, prefs: Prefs, onlyThisEpisode = false): DownloadMeta {
   return {
+    wantedEpisodes: onlyThisEpisode && episode !== null ? [epKey(season, episode)] : [],
     tmdbId: show.id,
     media: "tv",
     season,
@@ -70,8 +85,9 @@ export async function nextEpisode(show: TmdbItem, season: number, episode: numbe
 }
 
 /**
- * After an episode is played: find the next one and start the best
- * single-episode release (never a whole season on its own). Returns a short
+ * After an episode is played: find the next one and start it (from a season
+ * pack already in the library, else the best release; from a pack only that
+ * episode is downloaded). Returns a short
  * message for the UI, or null when nothing was needed.
  */
 export async function queueNextEpisode(meta: DownloadMeta, season: number, episode: number, prefs: Prefs, items: DownloadView[]): Promise<string | null> {
@@ -87,6 +103,11 @@ export async function queueNextEpisode(meta: DownloadMeta, season: number, episo
       ((d.meta.season === next.season && d.meta.episode === next.episode) || d.episodes?.some((e) => epKey(e.season, e.episode) === key)),
   );
   if (queued) return null;
+  const pack = packWith(items, show.id, key);
+  if (pack) {
+    await api.wantEpisode(pack.hash, key);
+    return t("Next episode {e} is downloading.", { e: key });
+  }
   const results: SearchResult[] = await searchReleases(episodeQueries(show, next.season, next.episode), undefined, 60_000).done;
   const out = rankEpisodeReleases(
     results,
@@ -96,8 +117,8 @@ export async function queueNextEpisode(meta: DownloadMeta, season: number, episo
     prefs,
     next.count,
   );
-  const best = out.singles[0];
+  const best = out.best[0];
   if (!best) return t("Next episode {e}: no release found yet.", { e: key });
-  await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, next.season, next.episode, prefs));
+  await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, next.season, next.episode, prefs, best.pack));
   return t("Next episode {e} is downloading.", { e: key });
 }
