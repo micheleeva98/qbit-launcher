@@ -13,6 +13,40 @@ export interface Settings {
   savePath: string;
   category: string;
   prefs: Prefs;
+  osApiKey: string;
+  osUsername: string;
+  stopSeeding: boolean;
+  deleteAfterDays: number;
+  autoStartQbt: boolean;
+  setupDone: boolean;
+  /** TV: start downloading the next episode when you play one */
+  autoNextEpisode: boolean;
+}
+
+export interface SubtitleFetched {
+  path: string;
+  release: string;
+  hashMatch: boolean;
+  remaining: number | null;
+}
+
+export interface SetupStatus {
+  qbittorrentPath: string | null;
+  pythonPath: string | null;
+  player: Player | null;
+}
+
+export interface WatchItem {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  addedAt: number;
+  runtime?: number | null;
+  certification?: string | null;
+  lastChecked?: number;
+  /** best release found by the last check */
+  found?: { name: string; seeds: number; size: number; at: number } | null;
 }
 
 export interface StoredSettings extends Settings {
@@ -36,10 +70,58 @@ export interface TmdbItem {
   imdbId: string | null;
   tmdbUrl: string;
   altTitles: string[];
+  collectionId: number | null;
+  collectionName: string | null;
+  genreRefs: NamedRef[];
+  keywords: NamedRef[];
+  certification: string | null;
+  cast: { id: number; name: string; character: string; profileUrl: string | null }[];
+  crew: { id: number; name: string; job: string }[];
+  similar: MovieHit[];
+  /** TV only */
+  seasons: SeasonInfo[];
+}
+
+export interface NamedRef {
+  id: number;
+  name: string;
+}
+
+export interface Recommendation extends MovieHit {
+  score: number;
+  because: string;
+}
+
+export interface NextPart extends MovieHit {
+  collectionName: string;
+  after: string;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  biography: string;
+  profileUrl: string | null;
+  knownFor: string;
+  birthday: string | null;
+  deathday: string | null;
+  movies: (MovieHit & { role: string })[];
+}
+
+export interface BrowsePage {
+  results: MovieHit[];
+  totalPages: number;
+}
+
+export interface Feedback {
+  liked: { id: number; title: string; at: number }[];
+  disliked: { id: number; title: string; at: number }[];
 }
 
 export interface MovieHit {
   id: number;
+  /** "movie" or "tv" (missing = movie) */
+  media?: string;
   title: string;
   originalTitle: string;
   year: number | null;
@@ -61,6 +143,17 @@ export interface DownloadMeta {
   focused?: boolean;
   audioLanguage?: string;
   subtitleLanguage?: string;
+  watchedAt?: number | null;
+  keep?: boolean;
+  seedStopped?: boolean;
+  subtitlePath?: string | null;
+  certification?: string | null;
+  /** TV: "tv"; tmdbId is the show */
+  media?: string | null;
+  season?: number | null;
+  /** null = season pack */
+  episode?: number | null;
+  watchedEpisodes?: string[];
 }
 
 export interface PlayResult {
@@ -96,7 +189,30 @@ export interface DownloadStatus {
   complete: boolean;
   meta: DownloadMeta | null;
   mainFile: MainFile | null;
+  /** whole torrent done (TV packs: every episode) */
+  completeAll: boolean;
+  /** TV: every episode file, in order */
+  episodes: (MainFile & { season: number; episode: number })[];
 }
+
+export interface SeasonInfo {
+  number: number;
+  name: string;
+  episodeCount: number;
+  airDate: string | null;
+}
+
+export interface Episode {
+  season: number;
+  episode: number;
+  name: string;
+  overview: string;
+  airDate: string | null;
+  runtime: number | null;
+  stillUrl: string | null;
+}
+
+export const epKey = (s: number, e: number) => `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
 
 export interface Connected {
   version: string;
@@ -135,7 +251,22 @@ export interface SearchResults {
   total: number;
 }
 
+export const today = () => new Date().toISOString().slice(0, 10);
+
 export const api = {
+  tmdbRecommend: (seeds: { id: number; title: string; weight: number }[], exclude: number[], limit: number) =>
+    invoke<Recommendation[]>("tmdb_recommend", { seeds, exclude, today: today(), limit }),
+  tmdbCollectionNext: (watched: number[], owned: number[]) =>
+    invoke<NextPart[]>("tmdb_collection_next", { watched, owned, today: today() }),
+  tmdbPerson: (id: number) => invoke<Person>("tmdb_person", { id }),
+  tmdbGenres: () => invoke<NamedRef[]>("tmdb_genres"),
+  tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
+    invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
+  tmdbGenreAffinity: (seeds: { id: number; title: string; weight: number }[]) =>
+    invoke<{ id: number; name: string; score: number }[]>("tmdb_genre_affinity", { seeds }),
+  fillMeta: (hash: string, info: DownloadMeta) => invoke<void>("fill_meta", { hash, info }),
+  getFeedback: () => invoke<Partial<Feedback>>("get_feedback"),
+  saveFeedback: (data: Feedback) => invoke<void>("save_feedback", { data }),
   loadSettings: () => invoke<StoredSettings>("load_settings"),
   connect: (url: string, username: string, password: string | null, rememberPassword: boolean) =>
     invoke<Connected>("connect", { url, username, password, rememberPassword }),
@@ -155,12 +286,27 @@ export const api = {
   startDownload: (url: string, downloader: string | null, meta: DownloadMeta) =>
     invoke<string>("start_download", { url, downloader, meta }),
   listDownloads: () => invoke<DownloadStatus[]>("list_downloads"),
-  playDownload: (hash: string) => invoke<PlayResult>("play_download", { hash }),
+  playDownload: (hash: string, file?: number) => invoke<PlayResult>("play_download", { hash, file: file ?? null }),
+  tmdbSearchTv: (query: string, year?: number) => invoke<MovieHit[]>("tmdb_search_tv", { query, year: year ?? null }),
+  tmdbTv: (id: number) => invoke<TmdbItem>("tmdb_tv", { id }),
+  tmdbSeason: (id: number, season: number) => invoke<Episode[]>("tmdb_season", { id, season }),
   detectPlayer: () => invoke<Player | null>("detect_player"),
   showInFolder: (hash: string) => invoke<void>("show_in_folder", { hash }),
   pauseDownload: (hash: string) => invoke<void>("pause_download", { hash }),
   resumeDownload: (hash: string) => invoke<void>("resume_download", { hash }),
   removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
+  setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
+  freeSpace: () => invoke<number | null>("free_space"),
+  fetchSubtitle: (hash: string, file?: number) => invoke<SubtitleFetched>("fetch_subtitle", { hash, file: file ?? null }),
+  opensubsCheck: (apiKey: string, username: string, password: string) =>
+    invoke<void>("opensubs_check", { apiKey, username, password }),
+  opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),
+  getWatchlist: () => invoke<WatchItem[]>("get_watchlist"),
+  saveWatchlist: (items: WatchItem[]) => invoke<void>("save_watchlist", { items }),
+  tmdbDiscover: (from: string | null, to: string, minVotes: number) =>
+    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes }),
+  setupStatus: () => invoke<SetupStatus>("setup_status"),
+  startQbittorrent: () => invoke<string>("start_qbittorrent"),
 };
 
 export function formatSpeed(bps: number): string {

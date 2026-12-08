@@ -44,7 +44,7 @@ fn lang_codes(code: &str) -> Vec<&'static str> {
 
 /// Command-line arguments (before the file). `audio`: ISO 639-1 or "any";
 /// `subs`: ISO 639-1 or "none".
-pub fn args(kind: Kind, audio: &str, subs: &str) -> Vec<String> {
+pub fn args(kind: Kind, audio: &str, subs: &str, sub_file: Option<&str>) -> Vec<String> {
     let a = lang_codes(audio).join(",");
     let s = lang_codes(subs).join(",");
     let mut out = Vec::new();
@@ -53,7 +53,9 @@ pub fn args(kind: Kind, audio: &str, subs: &str) -> Vec<String> {
             if !a.is_empty() {
                 out.push(format!("--audio-language={a}"));
             }
-            if !s.is_empty() {
+            if let Some(f) = sub_file {
+                out.push(format!("--sub-file={f}"));
+            } else if !s.is_empty() {
                 out.push(format!("--sub-language={s}"));
             }
             // A new VLC process, so the language options apply even if VLC
@@ -64,7 +66,9 @@ pub fn args(kind: Kind, audio: &str, subs: &str) -> Vec<String> {
             if !a.is_empty() {
                 out.push(format!("--alang={a}"));
             }
-            if !s.is_empty() {
+            if let Some(f) = sub_file {
+                out.push(format!("--sub-file={f}"));
+            } else if !s.is_empty() {
                 out.push(format!("--slang={s}"));
             }
             // a partly downloaded file: wait for data instead of quitting
@@ -112,8 +116,8 @@ pub fn detect() -> Option<Player> {
     None
 }
 
-pub fn launch(player: &Player, file: &str, audio: &str, subs: &str) -> std::io::Result<()> {
-    std::process::Command::new(&player.path).args(args(player.kind, audio, subs)).arg(file).spawn().map(|_| ())
+pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Option<&str>) -> std::io::Result<()> {
+    std::process::Command::new(&player.path).args(args(player.kind, audio, subs, sub_file)).arg(file).spawn().map(|_| ())
 }
 
 #[cfg(test)]
@@ -123,15 +127,19 @@ mod tests {
     #[test]
     fn vlc_args() {
         assert_eq!(
-            args(Kind::Vlc, "it", "en"),
+            args(Kind::Vlc, "it", "en", None),
             vec!["--audio-language=it,ita", "--sub-language=en,eng", "--no-one-instance"]
         );
-        assert_eq!(args(Kind::Vlc, "any", "none"), vec!["--no-one-instance"]);
+        assert_eq!(args(Kind::Vlc, "any", "none", None), vec!["--no-one-instance"]);
+        assert_eq!(
+            args(Kind::Vlc, "it", "en", Some("C:/m/Dune.en.srt")),
+            vec!["--audio-language=it,ita", "--sub-file=C:/m/Dune.en.srt", "--no-one-instance"]
+        );
     }
 
     #[test]
     fn mpv_args() {
-        assert_eq!(args(Kind::Mpv, "de", "none"), vec!["--alang=de,ger,deu", "--cache=yes", "--force-window=yes"]);
+        assert_eq!(args(Kind::Mpv, "de", "none", None), vec!["--alang=de,ger,deu", "--cache=yes", "--force-window=yes"]);
     }
 
     #[test]

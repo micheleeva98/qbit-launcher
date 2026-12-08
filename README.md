@@ -1,9 +1,13 @@
 # qBit Launcher
 
-Movie launcher for Windows on top of your own qBittorrent. Type a movie title, set your
+Movie and TV launcher for Windows on top of your own qBittorrent. Type a movie or show title, set your
 audio language / subtitles / quality once, and it picks the best release found by the
 search plugins you installed in qBittorrent, downloads it in order (so you can start
-watching early), tells you when it's ready to play, and opens it in VLC in your language.
+watching early), tells you when it's ready to play, and opens it in VLC in your language, with
+subtitles fetched from OpenSubtitles if you want them. A home page shows movies already out on
+digital/Blu-ray, a watchlist tells you when a good release appears, and finished movies stop
+seeding and are cleaned up after you watch them. TV shows work per episode or per season, and the
+next episode is queued for you.
 It hosts and indexes nothing itself.
 
 Stack: Tauri 2 (Rust backend, React + TypeScript frontend).
@@ -18,7 +22,7 @@ Pick one:
 
 - **From a build (any branch/PR):** GitHub → this repo → **Actions** → **build** → latest green run →
   *Artifacts* → `qbit-launcher-windows` (a zip with `qBit Launcher_x.y.z_x64-setup.exe` and an `.msi`).
-- **From a release:** push a tag like `v0.2.0` on `main`; the **release** workflow publishes a GitHub
+- **From a release:** push a tag like `v0.5.0` on `main`; the **release** workflow publishes a GitHub
   Release with both installers attached.
 
 Run the `-setup.exe`. It installs per user (no admin). It is unsigned, so SmartScreen warns:
@@ -49,34 +53,117 @@ the launcher can connect.
 
 The key is required: movie search starts from TMDB.
 
-### 4. Install VLC (recommended)
+### 4. OpenSubtitles account (optional, for subtitles)
+
+Skip this if you don't need subtitles, or are happy with the ones inside the release.
+
+1. Create a free account at <https://www.opensubtitles.com/en/users/sign_up> and confirm the email.
+2. Logged in, open <https://www.opensubtitles.com/en/consumers> → **New consumer**: name
+   `qBit Launcher`, leave the rest default → copy the **API key**.
+3. In the launcher (setup wizard or ⚙ Settings → OpenSubtitles): API key, username, password →
+   **Test**. The password is stored in Windows Credential Manager.
+
+**Quota:** free accounts can download only a few subtitles a day (users report roughly 5–20/day;
+OpenSubtitles changes it, so check your profile page). One movie uses one download, retries
+included. The app shows how many are left after each download. VIP (paid) raises the limit.
+
+### 5. Install VLC (recommended)
 
 <https://www.videolan.org/vlc/>. With VLC installed, **Play** starts the movie with your audio
 and subtitle language. Other players open through Windows and pick their own audio track.
 
-### 5. First run
+### 6. First run: the setup wizard
 
-1. Start **qBit Launcher**.
-2. Connect screen: address `http://localhost:8080`, your Web UI username and password, keep
-   **Remember password** ticked (stored in Windows Credential Manager). **Connect**.
-   Next launches connect automatically.
-3. **⚙ Settings**: paste the TMDB key → **Test** → *Key works*. Check the **Player** box says VLC.
-   Optional: save folder, category. **Save**.
+The first start opens a checklist; each step shows ✓ or ✗ and what to do if it fails:
 
-### 6. Using it
+1. **qBittorrent installed**: found in the usual folders, with a *Start qBittorrent* button.
+2. **Web UI**: address `http://localhost:8080`, username, password → **Connect**.
+3. **Search plugins**: counts the enabled ones; tells you if Python is missing.
+4. **VLC**: found or not.
+5. **TMDB key**: paste → **Test** (required).
+6. **OpenSubtitles** (optional): API key, username, password → **Test**.
+7. **Preferences**.
 
-1. **Preferences bar** (saved automatically): audio language, subtitles, quality cap, size
-   (Smallest / Balanced / Best quality), max GB.
+**Finish** needs steps 2 and 5. Later: ⚙ Settings → Housekeeping → *Run setup again*.
+Next launches connect automatically, and **start qBittorrent for you** if it isn't running
+(Settings → Housekeeping to turn off).
+
+### 7. Using it
+
+**Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
+release, not a cinema cam, should exist):
+- **Genre chips** at the top open *Browse* (most popular first, *Load more*).
+- **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
+- **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
+  you don't have yet.
+- **Recommended for you**: TMDB's recommendations for the movies you watched (weight 1), downloaded
+  (0.7), put on the watchlist (0.5) or liked (1), each counting half as much every 90 days; movies
+  you rejected push their recommendations down. "like X" says which movie it came from.
+- *New on digital & Blu-ray* (last 90 days).
+- **Because you like <genre>**: one row for each of your 4 favourite genres (from what you watched,
+  downloaded and liked; most-liked first).
+- *Popular on digital & Blu-ray* (last 3 years), for your TMDB language's country.
+
+Every suggestion has **✓ Seen** (watched elsewhere: never suggested again, counts as watched for
+recommendations), **✕ / 👎** (not interested: hidden, and its similar movies are pushed down) and,
+on recommendations, **👍** (more like this). After **✓ Seen** the card stays for 10 seconds and asks
+*Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
+
+1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
+   cap, size (Smallest / Balanced / Best quality / **Fastest to start**), max GB. *Fastest to start*
+favours the most seeded, smaller releases: it's an estimate from the seeder count, which plugins
+report but which isn't a measured speed. **Advanced ▾** adds strict filters: HDR
+   (SDR only / HDR10 / Dolby Vision), codec (H.264 / H.265 / AV1), source (Remux / Blu-ray / WEB-DL /
+   any web), audio format (5.1+ / lossless / Atmos), bit depth and minimum seeds. A release whose name
+   doesn't mention the feature is skipped, so these can rule out everything: the app then offers to
+   drop the filter that's in the way. Dolby-Vision-only releases are ranked down unless you ask for
+   Dolby Vision, because VLC often shows them with purple/green colours.
 2. Type a movie title and press Enter. Add a year to pick a specific one (`Dune 1984`).
-   The top TMDB match is selected; "Not this one?" lets you switch.
+   The top TMDB match is selected; "Not this one?" lets you switch. Shows appear there too, tagged
+   **TV**. Audio = English also accepts releases with no language in the name (the usual convention
+   for English scene releases).
 3. The launcher searches your plugins with the title (localized and original, plus year) and shows
    **Best release for you**, with why it was picked. **Download & play** starts it.
    "Show other releases" lists the rest if you disagree.
-4. **Downloads** tab: progress, speed, and status:
-   - *Buffering · ready in ~X (estimate)*: still filling the buffer;
-   - *Ready to play*: a Windows notification is shown once; press **▶ Play**;
-   - *Downloaded*: complete.
-   **Play anyway** is always there if you want to try earlier.
+4. The movie page also shows the age rating for your country (else the US one), runtime, director /
+   writers / composer and cast (click a name for their filmography), genre and keyword chips (click to
+   browse), *Similar movies*, *Part of … collection*, and **Already watched**. It has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
+   stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
+5. **TV show page**: season chips with how many episodes you've watched, and each episode with
+   **⬇ Find** (best single-episode release, and the best season pack as an alternative), **▶ Play**
+   when you have it, and **Mark watched**. **⬇ Whole season** finds a season pack; **Mark season
+   watched** ticks them all. Playing an episode marks it watched, and with *TV: when you play an episode, start downloading the next one*
+   (⚙ Settings, on by default) the next one is searched and started in the background
+   (single-episode releases only, never a whole season). For a season pack, Play opens the first
+   episode you haven't watched.
+6. **Library** tab: filter chips (All / Downloading / Ready to watch / Watched), title filter, sort, and how
+   much space the library uses.
+   - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
+     **Play anyway** is always there if you want to try earlier.
+   - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
+     click to play. A Windows notification is shown once when a
+     movie becomes ready.
+   - *Continue watching*: movies you've started, with "deleted in N days".
+   - If you chose a subtitle language and set up OpenSubtitles, the subtitle is downloaded as soon as
+     the movie is ready (matched to the exact file by hash when possible, otherwise by release name),
+     saved next to the movie as `Movie.it.srt`, and loaded by VLC. The card shows which one, or the
+     error with a **retry** link.
+   - A yellow warning appears when less than 10 GB is free on qBittorrent's download drive; the
+     movie page warns before a download that wouldn't fit.
+7. **Watchlist** tab (filters: All / Available / Waiting, title filter, sort): movies you added. While the app is open it checks them every 6 hours (first
+   check 1 minute after start; *Check now* for an immediate one) with your current preferences. When a
+   matching release with at least 5 seeds appears, the movie gets a green outline and you get a
+   Windows notification. It does not download by itself. Nothing is checked while the app is closed.
+8. **Watched** tab: everything you played here or marked ✓ Seen, plus your TV shows with episode
+   counts. Filter by where you watched it and by rating, change 👍/👎, or **Remove** a title.
+
+**Housekeeping** (⚙ Settings):
+- *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
+  complete. The app checks while it's open, so a download that finishes while it's closed is stopped
+  at next start.
+- *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
+  **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
+- *Start qBittorrent automatically* (on by default).
 
 How the pick works: releases must be this movie (title/original/alternative title, year ±1), not
 CAM/TS, with at least one seed, and match your audio language, quality cap and max size. Among those,
@@ -91,15 +178,51 @@ without gaps from the start. Using the movie's length from TMDB (2 h assumed if 
 your current speed, it's *ready* when the rest should arrive before playback reaches it, with at
 least 90 seconds buffered. It's an estimate: if speed drops, VLC may pause to buffer.
 
-### 7. Test checklist
+### 8. Updates
 
-- [ ] Search "Dune" → Dune: Part Two selected, poster/plot/trailer shown, other Dunes under "Not this one?"
+Installed apps check for a new version at start and every 12 hours, and show a blue bar:
+**Install and restart**. Needs, once:
+1. The repo is **public** (Settings → General → Danger Zone → Change visibility). The app downloads
+   `latest.json` and the installer from this repo's Releases without any login.
+2. The secret **TAURI_SIGNING_PRIVATE_KEY** (repo → Settings → Secrets and variables → Actions → New
+   repository secret) holds the private half of the key whose public half is `plugins.updater.pubkey`
+   in `src-tauri/tauri.conf.json`. The app refuses updates not signed with it. Keep a copy somewhere
+   safe: if it's lost, installed apps can't update anymore and everyone must reinstall by hand once.
+
+To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
+`src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
+*Choose a tag* → type `v0.6.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
+15 minutes). Installed apps see the update once those files are attached.
+
+### 9. Test checklist
+
+- [ ] First start → setup wizard; all steps ✓ except the optional ones you skipped; Finish → Home
+- [ ] Home shows two rows of posters; clicking one opens the movie page
+- [ ] After watching or downloading a movie, *Recommended for you* fills; ✓ Seen / ✕ remove a movie from
+      every row; Library → Your ratings → Undo brings it back
+- [ ] Watch a first part (e.g. Dune 2021) → *Continue the series* offers the next one
+- [ ] Movie page: click the director → filmography; click a genre → Browse; Similar movies row
+- [ ] (after a second release) the update bar appears and Install and restart updates the app
+- [ ] Close qBittorrent, restart the launcher → qBittorrent starts and the launcher connects (up to ~25 s)
+- [ ] Search "Dune" → Dune: Part Two selected, poster/plot shown, other Dunes under "Not this one?"
+- [ ] ▶ Trailer plays inside the app (or the fallback link opens YouTube); Letterboxd link opens the film
+- [ ] Advanced → HDR = SDR only → pick changes to a non-HDR release; Codec = AV1 → "Drop …" offered
 - [ ] Best release matches your preferences (set Audio = Italian and check the pick has ITA)
 - [ ] A preference nothing matches (e.g. Audio = Korean) → explanation + "Drop …" button
 - [ ] Download & play → Downloads tab, buffering status, then "Ready to play" + notification
 - [ ] ▶ Play → VLC opens with Italian audio (multi-language release)
 - [ ] Only the movie file is downloading in qBittorrent (samples set to "Do not download")
-- [ ] Pause / Resume / Remove work; app restart keeps the Downloads list
+- [ ] Subtitles = Italian + OpenSubtitles set → card shows "✓ subtitles …", a `.it.srt` next to the
+      file, and VLC shows them
+- [ ] When complete: qBittorrent shows the torrent as stopped (not seeding)
+- [ ] After Play the movie is under *Continue watching* with "deleted in 30 d"; Keep hides that
+- [ ] + Watchlist on a movie → Watchlist tab → Check now → green outline + notification if found
+- [ ] Pause / Resume / Remove work; app restart keeps the Library
+- [ ] Search "The Bear" → TV page; Find on an episode → single episode or season pack offered
+- [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
+- [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
+- [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release
 
 ### Troubleshooting
 
@@ -112,11 +235,18 @@ least 90 seconds buffered. It's an estimate: if speed drops, VLC may pause to bu
 | Wrong audio in VLC | The release has no track tagged with your language (check the release name), or VLC wasn't found (Settings → Player). |
 | VLC stops to buffer | Download slower than estimated. Pause VLC for a minute. |
 | "File not found on this PC" | qBittorrent saves to another machine or a path this PC can't see. |
+| Subtitles: "daily limit" | OpenSubtitles quota used up; it resets after 24 h. Retry later. |
+| Subtitles: "login failed" | Wrong OpenSubtitles username/password, or the API key belongs to another account. Settings → Test. |
+| Subtitles: "none found" | Nobody uploaded that language for this movie. Pick another language or use the release's own. |
+| Trailer stays blank | YouTube refused the embed. Use *Not playing? Open on YouTube*. |
+| qBittorrent doesn't auto-start | Installed in an unusual folder. Start it yourself, or reinstall to the default location. |
+| Home is empty | Few movies with digital/Blu-ray dates for your country. Change the TMDB language (e.g. en-US). |
 
 ### Sharing with a friend
 
 They need the installer (send the `.exe` or give them access to the repo/release) and their own
-qBittorrent with the Web UI enabled. Each person enters their own TMDB key.
+qBittorrent with the Web UI enabled. Each person enters their own TMDB key, and their own
+OpenSubtitles account if they want subtitles (a shared account would share the daily quota).
 
 ---
 
@@ -139,7 +269,8 @@ cd src-tauri
 QBT_URL=http://localhost:8080 QBT_USER=admin QBT_PASS=... cargo test --test live_qbittorrent -- --ignored --nocapture
 ```
 
-`QBL_TMDB_BASE` overrides the TMDB API base URL (for a local mock server).
+`QBL_TMDB_BASE` and `QBL_OS_BASE` override the TMDB and OpenSubtitles API base URLs (for a local
+mock server).
 
 ## Layout
 
@@ -148,11 +279,15 @@ QBT_URL=http://localhost:8080 QBT_USER=admin QBT_PASS=... cargo test --test live
 - `src-tauri/src/settings.rs`: settings JSON in the app config dir, password in Windows Credential Manager
 - `src-tauri/src/lib.rs`: Tauri commands, TMDB cache
 - `src-tauri/src/downloads.rs`: launcher downloads: movie file pick, contiguous bytes, path on disk
-- `src-tauri/src/player.rs`: VLC/mpv detection and language arguments
+- `src-tauri/src/player.rs`: VLC/mpv detection and language/subtitle arguments
+- `src-tauri/src/opensubs.rs`: OpenSubtitles search, ranking (file hash, release name), download
+- `src-tauri/src/system.rs`: find/start qBittorrent, find Python
 - `src/parse.ts`: release-name parser
 - `src/rank.ts`: movie matching + best-release ranking
 - `src/ready.ts`: ready-to-play estimate
-- `src/useReleaseSearch.ts`, `src/useDownloads.ts`: search and download polling
-- `src/MovieView.tsx`, `DownloadsView.tsx`, `PrefsBar.tsx`, `SettingsScreen.tsx`, `ConnectScreen.tsx`: UI
-
-Subtitles (OpenSubtitles) are planned for after v1.
+- `src/useReleaseSearch.ts`, `src/useDownloads.ts`, `src/useWatchlist.ts`, `src/useFeedback.ts`: search,
+  download polling (+ subtitles, notifications), watchlist checks, seen/liked/not-interested ratings
+- `src/nav.ts`: Home-tab navigation (movie, person, browse) with Back
+- `src/HomeView.tsx`, `MovieView.tsx`, `LibraryView.tsx`, `WatchlistView.tsx`, `PrefsBar.tsx`,
+  `SettingsScreen.tsx`, `SetupWizard.tsx`, `ConnectScreen.tsx`, `TrailerModal.tsx`, `PersonView.tsx`,
+  `BrowseView.tsx`, `Posters.tsx`, `UpdateBanner.tsx`: UI

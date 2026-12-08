@@ -12,11 +12,34 @@ export interface Prefs {
   subtitleLanguage: string;
   /** "2160p" | "1080p" | "720p" | "any" */
   resolution: string;
-  /** "small" | "balanced" | "best" */
+  /** "small" | "balanced" | "best" | "fastest" */
   sizeMode: string;
   /** GB, 0 = no limit */
   maxSizeGb: number;
+  // ---- advanced (hard filters; a release whose name doesn't say is excluded,
+  // except for SDR and 8-bit, which are what an untagged release usually is)
+  /** "any" | "sdr" | "hdr" (HDR10/HDR10+, DV hybrids ok) | "dv" */
+  dynamicRange: string;
+  /** "any" | "AVC" | "HEVC" | "AV1" */
+  codec: string;
+  /** "any" | "remux" | "bluray" (incl. remux) | "webdl" | "web" (any web) */
+  source: string;
+  /** "any" | "surround" (5.1+) | "lossless" | "atmos" */
+  audioFormat: string;
+  /** "any" | "10" | "8" */
+  bitDepth: string;
+  /** 0 = any (at least 1) */
+  minSeeds: number;
 }
+
+export const DEFAULT_ADVANCED = {
+  dynamicRange: "any",
+  codec: "any",
+  source: "any",
+  audioFormat: "any",
+  bitDepth: "any",
+  minSeeds: 0,
+} satisfies Partial<Prefs>;
 
 export interface MovieRef {
   title: string;
@@ -36,7 +59,8 @@ export interface Ranked extends SearchResult {
   mbps: number | null;
 }
 
-export type Blocker = "audioLanguage" | "resolution" | "maxSizeGb";
+export type Blocker = "audioLanguage" | "resolution" | "maxSizeGb" | AdvancedKey;
+export type AdvancedKey = keyof typeof DEFAULT_ADVANCED;
 
 export interface RankOutput {
   /** releases that match the movie and all preferences, best first */
@@ -88,7 +112,9 @@ export function matchesMovie(p: Parsed, m: MovieRef, titles = titleSet(m)): bool
 }
 
 function passesAudio(p: Parsed, prefs: Prefs) {
-  return prefs.audioLanguage === "any" || p.languages.includes(prefs.audioLanguage);
+  if (prefs.audioLanguage === "any" || p.languages.includes(prefs.audioLanguage)) return true;
+  // Scene/P2P releases with no language tag are English by convention.
+  return prefs.audioLanguage === "en" && p.languages.length === 0;
 }
 
 function passesRes(p: Parsed, prefs: Prefs) {
@@ -99,6 +125,38 @@ function passesRes(p: Parsed, prefs: Prefs) {
 
 function passesSize(r: SearchResult, prefs: Prefs) {
   return !prefs.maxSizeGb || r.fileSize <= 0 || r.fileSize <= prefs.maxSizeGb * 1e9;
+}
+
+const LOSSLESS = ["TrueHD", "DTS-HD", "FLAC"];
+const isDvOnly = (p: Parsed) => p.hdr.includes("DV") && !p.hdr.some((h) => h !== "DV");
+
+export function passesAdvanced(k: AdvancedKey, r: SearchResult, p: Parsed, prefs: Prefs): boolean {
+  const v = prefs[k] ?? DEFAULT_ADVANCED[k];
+  if (v === "any" || v === 0) return true;
+  switch (k) {
+    case "dynamicRange":
+      if (v === "sdr") return p.hdr.length === 0;
+      if (v === "hdr") return p.hdr.some((h) => h !== "DV");
+      return p.hdr.includes("DV");
+    case "codec":
+      return p.codec === v;
+    case "source":
+      if (v === "remux") return p.source === "Remux";
+      if (v === "bluray") return p.source === "BluRay" || p.source === "Remux";
+      if (v === "webdl") return p.source === "WEB-DL";
+      return p.source === "WEB-DL" || p.source === "WEBRip" || p.source === "WEB";
+    case "audioFormat":
+      if (v === "atmos") return p.audio.includes("Atmos");
+      if (v === "lossless") return p.audio.some((a) => LOSSLESS.includes(a));
+      return (
+        (!!p.channels && Number(p.channels[0]) >= 5) ||
+        p.audio.some((a) => a === "Atmos" || LOSSLESS.includes(a) || a === "DTS")
+      );
+    case "bitDepth":
+      return v === "10" ? p.tenBit : !p.tenBit;
+    case "minSeeds":
+      return r.nbSeeders >= (v as number);
+  }
 }
 
 const TARGET_MBPS: Record<string, number> = { "2160p": 16, "1080p": 6, "720p": 3, SD: 1.5 };
@@ -137,6 +195,13 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
     if (mbps) s -= 8 * Math.abs(Math.log2(mbps / target));
     else if (gb) s -= 8 * Math.abs(Math.log2(gb / ((target * 2 * 3600) / 8000)));
     if (efficient) s += 3;
+  } else if (prefs.sizeMode === "fastest") {
+    // Time to "ready to play" ~ size of the buffer / download speed. Speed is
+    // unknown before starting, so seeders stand in for it (estimate).
+    s += 25 * Math.log10(1 + seeds);
+    if (mbps) s -= 1.2 * mbps;
+    else if (gb) s -= 1.5 * gb;
+    if (efficient) s += 3;
   } else {
     if (mbps) s += 5 * Math.log2(Math.max(mbps, 1));
     else if (gb) s += 4 * Math.log2(Math.max(gb, 1));
@@ -156,6 +221,12 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
     }
   }
   if (!p.year) s -= 5; // weaker title match
+  // Dolby Vision without an HDR10 layer (profile 5) often shows purple/green
+  // colours in VLC and on non-DV screens: avoid unless asked for.
+  if (isDvOnly(p) && prefs.dynamicRange !== "dv") {
+    s -= 15;
+    reasons.push("Dolby Vision only: colours may be wrong in VLC");
+  }
 
   return { score: s, reasons, mbps };
 }
@@ -181,6 +252,9 @@ export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Pr
     audioLanguage: (x) => passesAudio(x.p, prefs),
     resolution: (x) => passesRes(x.p, prefs),
     maxSizeGb: (x) => passesSize(x.r, prefs),
+    ...(Object.fromEntries(
+      (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (x: { r: SearchResult; p: Parsed }) => passesAdvanced(k, x.r, x.p, prefs)]),
+    ) as Record<AdvancedKey, (x: { r: SearchResult; p: Parsed }) => boolean>),
   };
   const keys = Object.keys(checks) as Blocker[];
   const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
@@ -208,6 +282,98 @@ export function describe(r: Ranked): string {
     p.codec,
     p.source,
     p.hdr.length ? p.hdr.join("/") : undefined,
+    p.tenBit ? "10-bit" : undefined,
+    p.audio.length ? p.audio.join("/") + (p.channels ? ` ${p.channels}` : "") : p.channels,
   ];
   return bits.filter(Boolean).join(" · ");
+}
+
+// ---- TV ---------------------------------------------------------------------
+
+export interface EpisodeRankOutput {
+  /** single-episode releases (or ranges) containing the episode, best first */
+  singles: Ranked[];
+  /** whole-season packs, best first */
+  packs: Ranked[];
+  matchedCount: number;
+  blockers: { pref: Blocker; wouldMatch: number }[];
+}
+
+/**
+ * Releases of one episode (episode != null) or a whole season (episode == null)
+ * of a show. Season packs are offered in both cases. Same preferences and
+ * scoring as movies; a pack's bitrate is estimated over the whole season.
+ */
+export function rankEpisodeReleases(
+  results: SearchResult[],
+  show: MovieRef,
+  season: number,
+  episode: number | null,
+  prefs: Prefs,
+  episodesInSeason: number,
+): EpisodeRankOutput {
+  const titles = titleSet(show);
+  const seen = new Set<string>();
+  const matched: { r: SearchResult; p: Parsed; pack: boolean }[] = [];
+  for (const r of results) {
+    const key = `${r.fileName}|${r.fileSize}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const p = parseRelease(r.fileName);
+    if (p.season !== season || p.source === "CAM" || r.nbSeeders === 0) continue;
+    const n = normTitle(p.title);
+    if (!titles.has(n) && !titles.has(n.replace(/ /g, "")) && !(n.startsWith("the ") && titles.has(n.slice(4)))) continue;
+    const pack = p.episode === undefined;
+    if (!pack) {
+      if (episode === null) continue;
+      if (episode < p.episode! || episode > (p.episodeEnd ?? p.episode!)) continue;
+    }
+    matched.push({ r, p, pack });
+  }
+  const epRuntime = show.runtime;
+  const checks: Record<Blocker, (x: { r: SearchResult; p: Parsed; pack: boolean }) => boolean> = {
+    audioLanguage: (x) => passesAudio(x.p, prefs),
+    resolution: (x) => passesRes(x.p, prefs),
+    // for packs, compare the average episode size
+    maxSizeGb: (x) => passesSize(x.pack ? { ...x.r, fileSize: x.r.fileSize / Math.max(1, episodesInSeason) } : x.r, prefs),
+    ...(Object.fromEntries(
+      (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).map((k) => [k, (x: { r: SearchResult; p: Parsed }) => passesAdvanced(k, x.r, x.p, prefs)]),
+    ) as Record<AdvancedKey, (x: { r: SearchResult; p: Parsed }) => boolean>),
+  };
+  const keys = Object.keys(checks) as Blocker[];
+  const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
+  const rank = (xs: typeof passing) =>
+    xs
+      .map(({ r, p, pack }) => {
+        const runtime = epRuntime ? (pack ? epRuntime * Math.max(1, episodesInSeason) : epRuntime * ((p.episodeEnd ?? p.episode ?? 0) - (p.episode ?? 0) + 1)) : null;
+        return { ...r, p, ...score(r, p, prefs, runtime) };
+      })
+      .sort((a, b) => b.score - a.score);
+  const blockers = passing.length
+    ? []
+    : keys
+        .map((k) => ({ pref: k, wouldMatch: matched.filter((x) => keys.every((o) => o === k || checks[o](x))).length }))
+        .filter((b) => b.wouldMatch > 0)
+        .sort((a, b) => b.wouldMatch - a.wouldMatch);
+  return {
+    singles: rank(passing.filter((x) => !x.pack)),
+    packs: rank(passing.filter((x) => x.pack)),
+    matchedCount: matched.length,
+    blockers,
+  };
+}
+
+/** Search queries for an episode / season: "Show S01E03" and "Show S01". */
+export function episodeQueries(show: { title: string; originalTitle: string }, season: number, episode: number | null): string[] {
+  const s = `S${String(season).padStart(2, "0")}`;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of [show.originalTitle, show.title]) {
+    const q = t.replace(/[:\-–—,!?.]/g, " ").replace(/\s+/g, " ").trim();
+    if (!q || seen.has(normTitle(q))) continue;
+    seen.add(normTitle(q));
+    if (episode !== null) out.push(`${q} ${s}E${String(episode).padStart(2, "0")}`);
+    out.push(`${q} ${s}`);
+  }
+  return out;
 }

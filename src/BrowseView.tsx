@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import { api, MovieHit, NamedRef } from "./api";
+import { useNav } from "./nav";
+import { Poster } from "./Posters";
+
+export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keyword?: NamedRef }) {
+  const nav = useNav();
+  const [items, setItems] = useState<MovieHit[]>([]);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [genres, setGenres] = useState<NamedRef[]>([]);
+
+  useEffect(() => {
+    api.tmdbGenres().then(setGenres).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setItems([]);
+    setPage(1);
+    load(1, true);
+  }, [genre?.id, keyword?.id]);
+
+  function load(p: number, reset = false) {
+    setLoading(true);
+    setError(null);
+    api
+      .tmdbBrowse(genre?.id ?? null, keyword?.id ?? null, p)
+      .then((r) => {
+        setItems((x) => {
+          const merged = reset ? r.results : [...x, ...r.results];
+          return merged.filter((m, i) => merged.findIndex((y) => y.id === m.id) === i);
+        });
+        setPages(r.totalPages);
+        setPage(p);
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setLoading(false));
+  }
+
+  const title = [genre?.name, keyword && `“${keyword.name}”`].filter(Boolean).join(" · ");
+  return (
+    <div className="discover">
+      <h1 className="browse-title">{title || "Browse"}</h1>
+      <div className="chips">
+        {genres.map((g) => (
+          <button key={g.id} className={`chip ${g.id === genre?.id ? "on" : ""}`} onClick={() => nav.go({ kind: "browse", genre: g, keyword })}>
+            {g.name}
+          </button>
+        ))}
+        {keyword && (
+          <button className="chip on" onClick={() => nav.go({ kind: "browse", genre })} title="Remove keyword">
+            {keyword.name} ✕
+          </button>
+        )}
+      </div>
+      <p className="muted small">Most popular first. Only movies already out on digital or Blu-ray.</p>
+      {error && <div className="error">{error}</div>}
+      <div className="poster-grid">
+        {items.map((m) => (
+          <Poster key={m.id} m={m} />
+        ))}
+      </div>
+      {!loading && !error && items.length === 0 && <div className="muted">No movies found.</div>}
+      {page < pages && (
+        <button className="secondary load-more" disabled={loading} onClick={() => load(page + 1)}>
+          {loading ? "Loading…" : "Load more"}
+        </button>
+      )}
+    </div>
+  );
+}

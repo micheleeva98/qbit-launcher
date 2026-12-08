@@ -1,5 +1,7 @@
 mod downloads;
+mod opensubs;
 mod player;
+mod system;
 mod qbit;
 mod settings;
 mod tmdb;
@@ -19,6 +21,10 @@ struct AppState {
     settings: RwLock<Option<Settings>>,
     /// key: "lang|id" -> movie details
     tmdb_cache: Mutex<HashMap<String, TmdbItem>>,
+    /// "lang|id" -> TMDB recommendations for that movie
+    recs_cache: Mutex<HashMap<String, Vec<MovieHit>>>,
+    /// id -> has a digital/physical release (checked this session)
+    released_cache: Mutex<HashMap<i64, bool>>,
     /// hash (or "tag:<unique tag>" while qBittorrent is still adding) -> movie info
     downloads: Mutex<Option<MetaStore>>,
 }
@@ -110,7 +116,27 @@ async fn connect(
         None => settings::saved_password(&s).unwrap_or_default(),
     };
     let mut c = QbitClient::new(&s.url).map_err(err)?;
-    let version = c.login(&s.username, &pw).await.map_err(err)?;
+    let version = match c.login(&s.username, &pw).await {
+        Err(qbit::QbitError::Unreachable(_)) if s.auto_start_qbt && system::find_qbittorrent().is_some() => {
+            system::start_qbittorrent()?;
+            // qBittorrent takes a few seconds to open its Web UI.
+            let mut last = String::new();
+            let mut ok = None;
+            for _ in 0..25 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                match c.login(&s.username, &pw).await {
+                    Ok(v) => {
+                        ok = Some(v);
+                        break;
+                    }
+                    Err(e @ qbit::QbitError::Unreachable(_)) => last = e.to_string(),
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            ok.ok_or_else(|| format!("Started qBittorrent, but its Web UI didn't answer: {last}"))?
+        }
+        r => r.map_err(err)?,
+    };
 
     settings::save(&app, &s)?;
     if remember_password && !s.username.is_empty() {
@@ -173,13 +199,161 @@ async fn tmdb_search_movies(
 #[tauri::command]
 async fn tmdb_movie(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
     let (t, lang) = tmdb_client(&app, &state).await?;
+    cached_movie(&t, &lang, &state, id).await.map_err(err)
+}
+
+async fn cached_movie(t: &Tmdb, lang: &str, state: &AppState, id: i64) -> Result<TmdbItem, tmdb::TmdbError> {
     let key = format!("{lang}|{id}");
     if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
         return Ok(hit.clone());
     }
-    let item = t.movie(id).await.map_err(err)?;
+    let item = t.movie(id).await?;
     state.tmdb_cache.lock().await.insert(key, item.clone());
     Ok(item)
+}
+
+async fn cached_released(t: &Tmdb, state: &AppState, id: i64, today: &str) -> bool {
+    if let Some(&b) = state.released_cache.lock().await.get(&id) {
+        return b;
+    }
+    match t.released_at_home(id, today).await {
+        Ok(b) => {
+            state.released_cache.lock().await.insert(id, b);
+            b
+        }
+        Err(_) => false,
+    }
+}
+
+#[tauri::command]
+async fn tmdb_person(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<tmdb::Person> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.person(id).await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_genres(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<tmdb::NamedRef>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.genres().await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_browse(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    genre: Option<i64>,
+    keyword: Option<i64>,
+    today: String,
+    page: u32,
+) -> CmdResult<tmdb::BrowsePage> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.browse(genre, keyword, &today, page).await.map_err(err)
+}
+
+#[derive(Serialize)]
+struct GenreScore {
+    id: i64,
+    name: String,
+    score: f64,
+}
+
+/// Your favourite genres: sum of seed weights over each seed movie's genres.
+#[tauri::command]
+async fn tmdb_genre_affinity(app: AppHandle, state: State<'_, AppState>, seeds: Vec<tmdb::Seed>) -> CmdResult<Vec<GenreScore>> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let mut seeds = seeds;
+    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
+    let mut scores: HashMap<i64, (String, f64)> = HashMap::new();
+    let fetched = futures_util::future::join_all(seeds.iter().take(25).map(|s| {
+        let t = t.clone();
+        let lang = lang.clone();
+        let state = &state;
+        async move { (s.weight, cached_movie(&t, &lang, state, s.id).await) }
+    }))
+    .await;
+    for (w, m) in fetched {
+        let Ok(m) = m else { continue };
+        for g in m.genre_refs {
+            let e = scores.entry(g.id).or_insert((g.name, 0.0));
+            e.1 += w;
+        }
+    }
+    let mut out: Vec<GenreScore> =
+        scores.into_iter().filter(|(_, (_, s))| *s > 0.0).map(|(id, (name, score))| GenreScore { id, name, score }).collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NextPart {
+    #[serde(flatten)]
+    hit: MovieHit,
+    collection_name: String,
+    /// title of the part you watched
+    after: String,
+}
+
+/// "Continue the series": for each watched movie in a TMDB collection, the
+/// first later part that you don't have yet and that is out on digital/disc.
+#[tauri::command]
+async fn tmdb_collection_next(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    watched: Vec<i64>,
+    owned: Vec<i64>,
+    today: String,
+) -> CmdResult<Vec<NextPart>> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let owned: std::collections::HashSet<i64> = owned.into_iter().chain(watched.iter().copied()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for id in watched.into_iter().take(30) {
+        let Ok(m) = cached_movie(&t, &lang, &state, id).await else { continue };
+        let Some(cid) = m.collection_id else { continue };
+        if !seen.insert(cid) {
+            continue;
+        }
+        let Ok(c) = t.collection(cid).await else { continue };
+        // last part you have watched/own, then the first later one you don't
+        let Some(last) = c.parts.iter().rposition(|(p, _)| owned.contains(&p.id)) else { continue };
+        let after = c.parts[last].0.title.clone();
+        for (p, date) in &c.parts[last + 1..] {
+            if owned.contains(&p.id) {
+                continue;
+            }
+            let out_now = date.as_deref().is_some_and(|d| d <= today.as_str());
+            if out_now && cached_released(&t, &state, p.id, &today).await {
+                out.push(NextPart { hit: p.clone(), collection_name: c.name.clone(), after: after.clone() });
+            }
+            break; // only the immediate next part
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn tmdb_search_tv(app: AppHandle, state: State<'_, AppState>, query: String, year: Option<i32>) -> CmdResult<Vec<MovieHit>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.search_tv(&query, year).await.map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_tv(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let key = format!("{lang}|tv|{id}");
+    if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
+        return Ok(hit.clone());
+    }
+    let item = t.tv(id).await.map_err(err)?;
+    state.tmdb_cache.lock().await.insert(key, item.clone());
+    Ok(item)
+}
+
+#[tauri::command]
+async fn tmdb_season(app: AppHandle, state: State<'_, AppState>, id: i64, season: i32) -> CmdResult<Vec<tmdb::Episode>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.season(id, season).await.map_err(err)
 }
 
 #[tauri::command]
@@ -267,13 +441,31 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
     }
 
     let metas = with_store(&app, &state, |s| s.clone()).await;
+    let settings = current_settings(&app, &state).await;
     let mut out = Vec::new();
     let mut newly_focused = Vec::new();
+    let mut deleted = Vec::new();
+    let mut seed_stopped = Vec::new();
     for t in &torrents {
         let files = c.torrent_files(&t.hash).await.unwrap_or_default();
         let pieces = if t.progress < 1.0 { c.piece_states(&t.hash).await.unwrap_or_default() } else { Vec::new() };
         let meta = metas.get(&t.hash).cloned();
         let st = downloads::status(t, &files, &pieces, meta.clone());
+        if let Some(m) = &meta {
+            // Auto-delete N days after first Play.
+            if settings.delete_after_days > 0 && !m.keep {
+                if let Some(w) = m.watched_at {
+                    if now() - w > settings.delete_after_days as i64 * 86400 && c.delete(&t.hash, true).await.is_ok() {
+                        deleted.push(t.hash.clone());
+                        continue;
+                    }
+                }
+            }
+            // Stop seeding once complete.
+            if settings.stop_seeding && st.complete_all && !st.paused && !m.seed_stopped && c.stop(&t.hash).await.is_ok() {
+                seed_stopped.push(t.hash.clone());
+            }
+        }
         // Only download the movie file (skip samples/extras), once.
         if let Some(m) = &meta {
             if !m.focused && files.len() > 1 && !st.other_file_ids.is_empty() {
@@ -284,12 +476,20 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
         }
         out.push(st);
     }
-    if !newly_focused.is_empty() {
+    if !newly_focused.is_empty() || !deleted.is_empty() || !seed_stopped.is_empty() {
         with_store(&app, &state, |s| {
             for h in newly_focused {
                 if let Some(m) = s.get_mut(&h) {
                     m.focused = true;
                 }
+            }
+            for h in seed_stopped {
+                if let Some(m) = s.get_mut(&h) {
+                    m.seed_stopped = true;
+                }
+            }
+            for h in deleted {
+                s.remove(&h);
             }
         })
         .await;
@@ -297,7 +497,12 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
     Ok(out)
 }
 
+/// Path of the file to play: `file` (an index, for a TV episode) or the main file.
 async fn main_path(state: &State<'_, AppState>, hash: &str) -> CmdResult<(String, TorrentInfo)> {
+    file_path(state, hash, None).await.map(|(p, t, _)| (p, t))
+}
+
+async fn file_path(state: &State<'_, AppState>, hash: &str, file: Option<i64>) -> CmdResult<(String, TorrentInfo, String)> {
     let c = client(state).await?;
     let t = c
         .torrents_by_tag(TAG)
@@ -307,9 +512,16 @@ async fn main_path(state: &State<'_, AppState>, hash: &str) -> CmdResult<(String
         .find(|t| t.hash == hash)
         .ok_or("Download not found in qBittorrent")?;
     let files = c.torrent_files(hash).await.map_err(err)?;
-    let st = downloads::status(&t, &files, &[], None);
-    match st.main_file.and_then(|m| m.path) {
-        Some(p) => Ok((p, t)),
+    let chosen = match file {
+        Some(i) => files.iter().find(|f| f.index == Some(i)).map(|f| f.name.clone()),
+        None => {
+            let meta = state.downloads.lock().await.as_ref().and_then(|s| s.get(hash).cloned());
+            downloads::status(&t, &files, &[], meta).main_file.map(|m| m.name)
+        }
+    }
+    .ok_or("File not found in this download")?;
+    match downloads::resolve_path(&t, &chosen, files.len() == 1) {
+        Some(p) => Ok((p, t, chosen)),
         None => Err(format!(
             "File not found on this PC (qBittorrent save path: {}). Is qBittorrent on another machine?",
             t.save_path
@@ -327,14 +539,35 @@ struct PlayResult {
 }
 
 #[tauri::command]
-async fn play_download(app: AppHandle, state: State<'_, AppState>, hash: String) -> CmdResult<PlayResult> {
-    let (path, _) = main_path(&state, &hash).await?;
+async fn play_download(app: AppHandle, state: State<'_, AppState>, hash: String, file: Option<i64>) -> CmdResult<PlayResult> {
+    let (path, _, name) = file_path(&state, &hash, file).await?;
     let prefs = current_settings(&app, &state).await.prefs;
     let meta = with_store(&app, &state, |s| s.get(&hash).cloned()).await;
     let audio = meta.as_ref().and_then(|m| m.audio_language.clone()).unwrap_or(prefs.audio_language);
     let subs = meta.as_ref().and_then(|m| m.subtitle_language.clone()).unwrap_or(prefs.subtitle_language);
+    let episode = meta
+        .as_ref()
+        .filter(|m| m.is_tv())
+        .and_then(|_| downloads::parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(&name)))
+        .map(|(s, e)| format!("S{s:02}E{e:02}"));
+    // Subtitle saved next to this exact video (Movie.it.srt / Show.S01E02.it.srt).
+    let sub_file = Some(opensubs::subtitle_path(std::path::Path::new(&path), &subs))
+        .map(|p| p.to_string_lossy().into_owned())
+        .filter(|p| subs != "none" && std::path::Path::new(p).is_file())
+        .or_else(|| meta.as_ref().and_then(|m| m.subtitle_path.clone()).filter(|p| episode.is_none() && std::path::Path::new(p).is_file()));
+    with_store(&app, &state, |s| {
+        if let Some(m) = s.get_mut(&hash) {
+            m.watched_at.get_or_insert(now());
+            if let Some(e) = &episode {
+                if !m.watched_episodes.contains(e) {
+                    m.watched_episodes.push(e.clone());
+                }
+            }
+        }
+    })
+    .await;
     if let Some(p) = player::detect() {
-        player::launch(&p, &path, &audio, &subs).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        player::launch(&p, &path, &audio, &subs, sub_file.as_deref()).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
         let kind = if p.kind == player::Kind::Vlc { "vlc" } else { "mpv" };
         return Ok(PlayResult { player: kind.into(), language_forced: audio != "any" || subs != "none" });
     }
@@ -370,11 +603,270 @@ async fn remove_download(app: AppHandle, state: State<'_, AppState>, hash: Strin
     Ok(())
 }
 
+#[tauri::command]
+async fn set_keep(app: AppHandle, state: State<'_, AppState>, hash: String, keep: bool) -> CmdResult<()> {
+    with_store(&app, &state, |s| {
+        if let Some(m) = s.get_mut(&hash) {
+            m.keep = keep;
+        }
+    })
+    .await;
+    Ok(())
+}
+
+/// Fills in missing movie info (poster, year, runtime…) for a download, e.g.
+/// one whose info was lost or added before the app tracked it. Never
+/// overwrites what's already there.
+#[tauri::command]
+async fn fill_meta(app: AppHandle, state: State<'_, AppState>, hash: String, info: DownloadMeta) -> CmdResult<()> {
+    with_store(&app, &state, |s| {
+        let m = s.entry(hash.clone()).or_insert_with(|| DownloadMeta { added_at: now(), ..Default::default() });
+        if m.tmdb_id.is_none() {
+            m.tmdb_id = info.tmdb_id;
+        }
+        if m.title.is_empty() {
+            m.title = info.title;
+        }
+        m.year = m.year.or(info.year);
+        m.poster_url = m.poster_url.take().or(info.poster_url);
+        m.backdrop_url = m.backdrop_url.take().or(info.backdrop_url);
+        m.runtime = m.runtime.or(info.runtime);
+        m.certification = m.certification.take().or(info.certification);
+        if m.release_name.is_empty() {
+            m.release_name = info.release_name;
+        }
+    })
+    .await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn free_space(state: State<'_, AppState>) -> CmdResult<Option<i64>> {
+    client(&state).await?.free_space().await.map_err(err)
+}
+
+// ---- subtitles -------------------------------------------------------------
+
+async fn opensubs_client(app: &AppHandle, state: &State<'_, AppState>) -> CmdResult<opensubs::OpenSubs> {
+    let s = current_settings(app, state).await;
+    let pw = settings::os_password(&s.os_username).unwrap_or_default();
+    opensubs::OpenSubs::new(&s.os_api_key, &s.os_username, &pw).map_err(err)
+}
+
+/// Download the subtitle for a launcher download in its chosen language.
+#[tauri::command]
+async fn fetch_subtitle(app: AppHandle, state: State<'_, AppState>, hash: String, file: Option<i64>) -> CmdResult<opensubs::Fetched> {
+    let meta = with_store(&app, &state, |s| s.get(&hash).cloned()).await.ok_or("Not a launcher download")?;
+    let lang = meta
+        .subtitle_language
+        .clone()
+        .filter(|l| l != "none")
+        .ok_or("No subtitle language chosen for this movie")?;
+    let tmdb_id = meta.tmdb_id.ok_or("No TMDB id for this download")?;
+    let (path, _, name) = file_path(&state, &hash, file).await?;
+    let os = opensubs_client(&app, &state).await?;
+    let episode = if meta.is_tv() {
+        Some(downloads::parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(&name)).ok_or("Can't tell which episode this file is")?)
+    } else {
+        None
+    };
+    let f = os
+        .fetch(tmdb_id, episode, &lang, std::path::Path::new(&path), &meta.release_name)
+        .await
+        .map_err(err)?;
+    if episode.is_none() {
+        with_store(&app, &state, |s| {
+            if let Some(m) = s.get_mut(&hash) {
+                m.subtitle_path = Some(f.path.clone());
+            }
+        })
+        .await;
+    }
+    Ok(f)
+}
+
+/// Check an OpenSubtitles key + login, and store the password if it works.
+#[tauri::command]
+async fn opensubs_check(api_key: String, username: String, password: String) -> CmdResult<()> {
+    let pw = if password.is_empty() { settings::os_password(&username).unwrap_or_default() } else { password };
+    let os = opensubs::OpenSubs::new(&api_key, &username, &pw).map_err(err)?;
+    os.login().await.map_err(err)?;
+    settings::store_os_password(username.trim(), &pw);
+    Ok(())
+}
+
+#[tauri::command]
+async fn opensubs_has_password(username: String) -> bool {
+    settings::os_password(username.trim()).is_some()
+}
+
+// ---- watchlist / discover / setup -----------------------------------------
+
+fn watchlist_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("watchlist.json"))
+}
+
+#[tauri::command]
+fn get_watchlist(app: AppHandle) -> serde_json::Value {
+    watchlist_path(&app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!([]))
+}
+
+#[tauri::command]
+fn save_watchlist(app: AppHandle, items: serde_json::Value) -> CmdResult<()> {
+    let p = watchlist_path(&app).ok_or("No config folder")?;
+    std::fs::write(p, serde_json::to_string_pretty(&items).map_err(err)?).map_err(err)
+}
+
+#[tauri::command]
+async fn tmdb_discover(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    from: Option<String>,
+    to: String,
+    min_votes: u32,
+) -> CmdResult<Vec<MovieHit>> {
+    let (t, lang) = tmdb_client(&app, &state).await?;
+    let region = lang.split('-').nth(1).unwrap_or("US").to_uppercase();
+    t.discover_released(&region, from.as_deref(), &to, min_votes).await.map_err(err)
+}
+
+/// Personal "Recommended for you" row: TMDB recommendations of the seeds,
+/// merged by weight, limited to movies already out on digital or disc.
+#[tauri::command]
+async fn tmdb_recommend(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    seeds: Vec<tmdb::Seed>,
+    exclude: Vec<i64>,
+    today: String,
+    limit: usize,
+) -> CmdResult<Vec<tmdb::Recommendation>> {
+    use futures_util::future::join_all;
+    let (t, lang) = tmdb_client(&app, &state).await?;
+
+    // Strongest seeds first; cap the number of API calls.
+    let mut seeds = seeds;
+    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
+    seeds.truncate(12);
+
+    // Recommendations per seed (cached), fetched concurrently.
+    let cached: HashMap<i64, Vec<MovieHit>> = {
+        let c = state.recs_cache.lock().await;
+        seeds.iter().filter_map(|s| c.get(&format!("{lang}|{}", s.id)).map(|v| (s.id, v.clone()))).collect()
+    };
+    let missing: Vec<i64> = seeds.iter().map(|s| s.id).filter(|id| !cached.contains_key(id)).collect();
+    let fetched = join_all(missing.iter().map(|&id| {
+        let t = t.clone();
+        async move { (id, t.recommendations(id).await.ok()) }
+    }))
+    .await;
+    let mut recs = cached;
+    {
+        let mut c = state.recs_cache.lock().await;
+        for (id, v) in fetched {
+            if let Some(v) = v {
+                c.insert(format!("{lang}|{id}"), v.clone());
+                recs.insert(id, v);
+            }
+        }
+    }
+    let lists: Vec<(tmdb::Seed, Vec<MovieHit>)> =
+        seeds.into_iter().filter_map(|s| recs.get(&s.id).cloned().map(|v| (s, v))).collect();
+
+    let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
+    let candidates = tmdb::aggregate(&lists, &exclude);
+
+    // Check release types for the best candidates only, in batches, until we have enough.
+    let mut out = Vec::new();
+    for chunk in candidates.chunks(8) {
+        let known: HashMap<i64, bool> = {
+            let c = state.released_cache.lock().await;
+            chunk.iter().filter_map(|r| c.get(&r.hit.id).map(|&b| (r.hit.id, b))).collect()
+        };
+        let checked = join_all(chunk.iter().filter(|r| !known.contains_key(&r.hit.id)).map(|r| {
+            let t = t.clone();
+            let today = today.clone();
+            let id = r.hit.id;
+            async move { (id, t.released_at_home(id, &today).await) }
+        }))
+        .await;
+        let mut ok = known;
+        {
+            let mut c = state.released_cache.lock().await;
+            for (id, res) in checked {
+                // Don't cache API errors.
+                if let Ok(b) = res {
+                    c.insert(id, b);
+                    ok.insert(id, b);
+                }
+            }
+        }
+        out.extend(chunk.iter().filter(|r| ok.get(&r.hit.id) == Some(&true)).cloned());
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out.truncate(limit);
+    Ok(out)
+}
+
+#[tauri::command]
+fn get_feedback(app: AppHandle) -> serde_json::Value {
+    config_json(&app, "feedback.json").unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[tauri::command]
+fn save_feedback(app: AppHandle, data: serde_json::Value) -> CmdResult<()> {
+    let p = config_file(&app, "feedback.json").ok_or("No config folder")?;
+    std::fs::write(p, serde_json::to_string_pretty(&data).map_err(err)?).map_err(err)
+}
+
+fn config_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    let dir = app.path().app_config_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(name))
+}
+
+fn config_json(app: &AppHandle, name: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&std::fs::read_to_string(config_file(app, name)?).ok()?).ok()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupStatus {
+    qbittorrent_path: Option<String>,
+    python_path: Option<String>,
+    player: Option<player::Player>,
+}
+
+#[tauri::command]
+fn setup_status() -> SetupStatus {
+    SetupStatus {
+        qbittorrent_path: system::find_qbittorrent().map(|p| p.to_string_lossy().into_owned()),
+        python_path: system::find_python().map(|p| p.to_string_lossy().into_owned()),
+        player: player::detect(),
+    }
+}
+
+#[tauri::command]
+fn start_qbittorrent() -> CmdResult<String> {
+    system::start_qbittorrent()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
@@ -389,6 +881,18 @@ pub fn run() {
             tmdb_search_movies,
             tmdb_movie,
             tmdb_check,
+            tmdb_search_tv,
+            tmdb_tv,
+            tmdb_season,
+            tmdb_recommend,
+            tmdb_collection_next,
+            fill_meta,
+            tmdb_genre_affinity,
+            tmdb_person,
+            tmdb_genres,
+            tmdb_browse,
+            get_feedback,
+            save_feedback,
             start_download,
             list_downloads,
             play_download,
@@ -397,6 +901,16 @@ pub fn run() {
             pause_download,
             resume_download,
             remove_download,
+            set_keep,
+            free_space,
+            fetch_subtitle,
+            opensubs_check,
+            opensubs_has_password,
+            get_watchlist,
+            save_watchlist,
+            tmdb_discover,
+            setup_status,
+            start_qbittorrent,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

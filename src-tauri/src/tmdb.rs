@@ -47,12 +47,141 @@ pub struct TmdbItem {
     pub tmdb_url: String,
     /// Other known titles (other countries/languages), used to match release names.
     pub alt_titles: Vec<String>,
+    /// TMDB collection (film series) this movie belongs to
+    pub collection_id: Option<i64>,
+    pub collection_name: Option<String>,
+    pub genre_refs: Vec<NamedRef>,
+    pub keywords: Vec<NamedRef>,
+    /// Age rating for the TMDB language's country (else US), e.g. "VM14", "PG-13"
+    pub certification: Option<String>,
+    pub cast: Vec<CastMember>,
+    pub crew: Vec<CrewMember>,
+    /// TMDB recommendations for this movie ("similar movies")
+    pub similar: Vec<MovieHit>,
+    /// TV only: seasons (specials, season 0, last)
+    pub seasons: Vec<SeasonInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonInfo {
+    #[serde(alias = "season_number")]
+    pub number: i32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, alias = "episode_count")]
+    pub episode_count: i32,
+    #[serde(default, alias = "air_date")]
+    pub air_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Episode {
+    pub season: i32,
+    pub episode: i32,
+    pub name: String,
+    pub overview: String,
+    pub air_date: Option<String>,
+    pub runtime: Option<i64>,
+    pub still_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawSeason {
+    #[serde(default)]
+    episodes: Vec<RawEpisode>,
+}
+
+#[derive(Deserialize)]
+struct RawEpisode {
+    #[serde(default)]
+    season_number: i32,
+    #[serde(default)]
+    episode_number: i32,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    overview: String,
+    air_date: Option<String>,
+    runtime: Option<i64>,
+    still_path: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ContentRatings {
+    #[serde(default)]
+    results: Vec<ContentRating>,
+}
+
+#[derive(Deserialize)]
+struct ContentRating {
+    #[serde(default)]
+    iso_3166_1: String,
+    #[serde(default)]
+    rating: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct NamedRef {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default, alias = "title")]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CastMember {
+    pub id: i64,
+    pub name: String,
+    pub character: String,
+    pub profile_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CrewMember {
+    pub id: i64,
+    pub name: String,
+    pub job: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub id: i64,
+    pub name: String,
+    pub biography: String,
+    pub profile_url: Option<String>,
+    pub known_for: String,
+    pub birthday: Option<String>,
+    pub deathday: Option<String>,
+    /// Movies, newest first; `role` is the character or the job(s)
+    pub movies: Vec<PersonCredit>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonCredit {
+    #[serde(flatten)]
+    pub hit: MovieHit,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowsePage {
+    pub results: Vec<MovieHit>,
+    pub total_pages: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MovieHit {
     pub id: i64,
+    /// "movie" (default) or "tv"
+    pub media: String,
     pub title: String,
     pub original_title: String,
     pub year: Option<i32>,
@@ -70,10 +199,11 @@ struct MovieSearchPage {
 #[derive(Deserialize)]
 struct MovieSearchHit {
     id: i64,
-    #[serde(default)]
+    #[serde(default, alias = "name")]
     title: String,
-    #[serde(default)]
+    #[serde(default, alias = "original_name")]
     original_title: String,
+    #[serde(alias = "first_air_date")]
     release_date: Option<String>,
     poster_path: Option<String>,
     #[serde(default)]
@@ -100,7 +230,55 @@ struct AltTitles {
 
 #[derive(Deserialize, Default)]
 struct Genre {
+    #[serde(default)]
+    id: i64,
     name: String,
+}
+
+#[derive(Deserialize, Default)]
+struct Credits {
+    #[serde(default)]
+    cast: Vec<RawCast>,
+    #[serde(default)]
+    crew: Vec<RawCrew>,
+}
+
+#[derive(Deserialize)]
+struct RawCast {
+    id: i64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    character: String,
+    profile_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawCrew {
+    id: i64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    job: String,
+}
+
+#[derive(Deserialize, Default)]
+struct Keywords {
+    // movies: "keywords", tv: "results"
+    #[serde(default, alias = "results")]
+    keywords: Vec<NamedRef>,
+}
+
+#[derive(Deserialize, Default)]
+struct Images {
+    #[serde(default)]
+    posters: Vec<Image>,
+}
+
+#[derive(Deserialize)]
+struct Image {
+    file_path: String,
+    iso_639_1: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -141,6 +319,7 @@ struct Details {
     first_air_date: Option<String>,
     #[serde(default)]
     episode_run_time: Vec<i64>,
+    belongs_to_collection: Option<CollectionRef>,
     // both
     #[serde(default)]
     overview: String,
@@ -158,6 +337,206 @@ struct Details {
     external_ids: ExternalIds,
     #[serde(default)]
     alternative_titles: AltTitles,
+    #[serde(default)]
+    original_language: String,
+    #[serde(default)]
+    credits: Credits,
+    #[serde(default)]
+    keywords: Keywords,
+    #[serde(default)]
+    images: Images,
+    recommendations: Option<MovieSearchPage>,
+    release_dates: Option<ReleaseDates>,
+    // tv
+    #[serde(default)]
+    seasons: Vec<SeasonInfo>,
+    #[serde(default)]
+    content_ratings: ContentRatings,
+}
+
+#[derive(Deserialize)]
+struct CollectionRef {
+    id: i64,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CollectionPage {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    parts: Vec<MovieSearchHit>,
+}
+
+/// A film series: its name and parts ordered by release date (undated last).
+#[derive(Debug, Clone)]
+pub struct Collection {
+    pub name: String,
+    pub parts: Vec<(MovieHit, Option<String>)>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseDates {
+    #[serde(default)]
+    results: Vec<CountryReleases>,
+}
+
+#[derive(Deserialize)]
+struct CountryReleases {
+    #[serde(default)]
+    iso_3166_1: String,
+    #[serde(default)]
+    release_dates: Vec<ReleaseDate>,
+}
+
+#[derive(Deserialize)]
+struct ReleaseDate {
+    #[serde(rename = "type")]
+    kind: u8,
+    #[serde(default)]
+    release_date: String,
+    #[serde(default)]
+    certification: String,
+}
+
+fn certification(r: &ReleaseDates, country: &str) -> Option<String> {
+    let pick = |c: &str| {
+        r.results
+            .iter()
+            .filter(|x| x.iso_3166_1 == c)
+            .flat_map(|x| &x.release_dates)
+            .map(|d| d.certification.trim())
+            .find(|s| !s.is_empty())
+            .map(String::from)
+    };
+    pick(country).or_else(|| pick("US"))
+}
+
+const CREW_JOBS: [&str; 6] = ["Director", "Screenplay", "Writer", "Novel", "Original Music Composer", "Director of Photography"];
+
+#[derive(Deserialize)]
+struct RawPerson {
+    id: i64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    biography: String,
+    profile_path: Option<String>,
+    #[serde(default)]
+    known_for_department: String,
+    birthday: Option<String>,
+    deathday: Option<String>,
+    #[serde(default)]
+    movie_credits: RawPersonCredits,
+}
+
+#[derive(Deserialize, Default)]
+struct RawPersonCredits {
+    #[serde(default)]
+    cast: Vec<PersonMovie>,
+    #[serde(default)]
+    crew: Vec<PersonMovie>,
+}
+
+#[derive(Deserialize)]
+struct PersonMovie {
+    #[serde(flatten)]
+    hit: MovieSearchHit,
+    #[serde(default)]
+    character: String,
+    #[serde(default)]
+    job: String,
+}
+
+#[derive(Deserialize)]
+struct GenreList {
+    #[serde(default)]
+    genres: Vec<NamedRef>,
+}
+
+#[derive(Deserialize)]
+struct PagedHits {
+    #[serde(default)]
+    results: Vec<MovieSearchHit>,
+    #[serde(default)]
+    total_pages: i64,
+}
+
+/// One seed of the recommender: a movie the user watched/kept/liked
+/// (positive weight) or rejected (negative weight).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seed {
+    pub id: i64,
+    pub title: String,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recommendation {
+    #[serde(flatten)]
+    pub hit: MovieHit,
+    pub score: f64,
+    /// title of the seed that contributed most
+    pub because: String,
+}
+
+/// Merges per-seed recommendation lists. A movie earns `weight * (1 - rank/25)`
+/// from every seed that recommends it, so movies recommended by several
+/// recent favourites rise to the top; negative seeds push theirs down.
+pub fn aggregate(lists: &[(Seed, Vec<MovieHit>)], exclude: &std::collections::HashSet<i64>) -> Vec<Recommendation> {
+    let mut by_id: std::collections::HashMap<i64, (MovieHit, f64, f64, String)> = Default::default();
+    for (seed, hits) in lists {
+        for (rank, h) in hits.iter().enumerate() {
+            if exclude.contains(&h.id) {
+                continue;
+            }
+            let pts = seed.weight * (1.0 - rank as f64 / 25.0);
+            let e = by_id.entry(h.id).or_insert_with(|| (h.clone(), 0.0, f64::MIN, String::new()));
+            e.1 += pts;
+            if pts > e.2 {
+                e.2 = pts;
+                e.3 = seed.title.clone();
+            }
+        }
+    }
+    let mut out: Vec<Recommendation> = by_id
+        .into_values()
+        .filter(|(_, score, best, _)| *score > 0.0 && *best > 0.0)
+        // small tie-breaker for well-known movies
+        .map(|(hit, score, _, because)| {
+            let score = score + (hit.vote_count.max(1) as f64).log10() * 0.02;
+            Recommendation { hit, score, because }
+        })
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    out
+}
+
+fn hits(page: MovieSearchPage, n: usize) -> Vec<MovieHit> {
+    page.results.into_iter().take(n).map(to_hit).collect()
+}
+
+fn profile(p: Option<String>) -> Option<String> {
+    p.map(|p| format!("https://image.tmdb.org/t/p/w185{p}"))
+}
+
+fn to_hit(h: MovieSearchHit) -> MovieHit {
+    {
+        MovieHit {
+            id: h.id,
+            media: "movie".into(),
+            year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
+            title: h.title,
+            original_title: h.original_title,
+            poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
+            overview: h.overview,
+            popularity: h.popularity,
+            vote_count: h.vote_count,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -221,19 +600,160 @@ impl Tmdb {
             rb = rb.query(&[("year", y.to_string())]);
         }
         let page: MovieSearchPage = self.json(rb).await?;
-        Ok(page
-            .results
+        Ok(hits(page, 10))
+    }
+
+    /// Movies already out digitally or on disc (TMDB release types 4 and 5)
+    /// in `region`, between the given dates (YYYY-MM-DD), most popular first.
+    pub async fn discover_released(&self, region: &str, from: Option<&str>, to: &str, min_votes: u32) -> Result<Vec<MovieHit>> {
+        let mut rb = self.get("discover/movie").query(&[
+            ("language", self.language.as_str()),
+            ("region", region),
+            ("with_release_type", "4|5"),
+            ("release_date.lte", to),
+            ("sort_by", "popularity.desc"),
+            ("include_adult", "false"),
+            ("vote_count.gte", &min_votes.to_string()),
+        ]);
+        if let Some(f) = from {
+            rb = rb.query(&[("release_date.gte", f)]);
+        }
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(hits(page, 20))
+    }
+
+    /// TMDB's "if you liked this" list for one movie (first page, up to 20).
+    pub async fn recommendations(&self, id: i64) -> Result<Vec<MovieHit>> {
+        let rb = self.get(&format!("movie/{id}/recommendations")).query(&[("language", self.language.as_str())]);
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(hits(page, 20))
+    }
+
+    /// True if the movie has a digital (4) or physical (5) release dated on or
+    /// before `today` (YYYY-MM-DD) in any country.
+    pub async fn released_at_home(&self, id: i64, today: &str) -> Result<bool> {
+        let r: ReleaseDates = self.json(self.get(&format!("movie/{id}/release_dates"))).await?;
+        Ok(r.results.iter().flat_map(|c| &c.release_dates).any(|d| {
+            (d.kind == 4 || d.kind == 5) && d.release_date.get(0..10).is_some_and(|day| day <= today)
+        }))
+    }
+
+    pub async fn collection(&self, id: i64) -> Result<Collection> {
+        let rb = self.get(&format!("collection/{id}")).query(&[("language", self.language.as_str())]);
+        let page: CollectionPage = self.json(rb).await?;
+        let dates: Vec<Option<String>> = page.parts.iter().map(|p| p.release_date.clone().filter(|d| !d.is_empty())).collect();
+        let n = page.parts.len();
+        let hits = hits(MovieSearchPage { results: page.parts }, n);
+        let mut parts: Vec<_> = hits.into_iter().zip(dates).collect();
+        parts.sort_by(|a, b| match (&a.1, &b.1) {
+            (Some(x), Some(y)) => x.cmp(y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        Ok(Collection { name: page.name, parts })
+    }
+
+    pub async fn person(&self, id: i64) -> Result<Person> {
+        let rb = self
+            .get(&format!("person/{id}"))
+            .query(&[("language", self.language.as_str()), ("append_to_response", "movie_credits")]);
+        let mut p: RawPerson = self.json(rb).await?;
+        if p.biography.trim().is_empty() && !self.language.starts_with("en") {
+            if let Ok(en) = self.json::<RawPerson>(self.get(&format!("person/{id}")).query(&[("language", "en-US")])).await {
+                p.biography = en.biography;
+            }
+        }
+        // Merge acting + crew credits per movie: "Paul Atreides", "Director, Writer".
+        let mut by_id: std::collections::HashMap<i64, (MovieHit, Option<String>, Vec<String>)> = Default::default();
+        let credits = p.movie_credits;
+        for (m, acting) in credits.cast.into_iter().map(|m| (m, true)).chain(credits.crew.into_iter().map(|m| (m, false))) {
+            let role = if acting { if m.character.is_empty() { "Actor".to_string() } else { m.character.clone() } } else { m.job.clone() };
+            let date = m.hit.release_date.clone().filter(|d| !d.is_empty());
+            let e = by_id.entry(m.hit.id).or_insert_with(|| (to_hit(m.hit), date, Vec::new()));
+            if !role.is_empty() && !e.2.contains(&role) {
+                e.2.push(role);
+            }
+        }
+        let mut movies: Vec<_> = by_id.into_values().collect();
+        // newest first, undated (announced) at the top
+        movies.sort_by(|a, b| match (&a.1, &b.1) {
+            (Some(x), Some(y)) => y.cmp(x),
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            _ => b.0.popularity.total_cmp(&a.0.popularity),
+        });
+        Ok(Person {
+            id: p.id,
+            name: p.name,
+            biography: p.biography,
+            profile_url: profile(p.profile_path),
+            known_for: p.known_for_department,
+            birthday: p.birthday,
+            deathday: p.deathday,
+            movies: movies.into_iter().map(|(hit, _, roles)| PersonCredit { hit, role: roles.join(", ") }).collect(),
+        })
+    }
+
+    pub async fn genres(&self) -> Result<Vec<NamedRef>> {
+        let g: GenreList = self.json(self.get("genre/movie/list").query(&[("language", self.language.as_str())])).await?;
+        Ok(g.genres)
+    }
+
+    /// Movies out on digital/disc (any country) with a genre and/or keyword,
+    /// most popular first.
+    pub async fn browse(&self, genre: Option<i64>, keyword: Option<i64>, today: &str, page: u32) -> Result<BrowsePage> {
+        let mut rb = self.get("discover/movie").query(&[
+            ("language", self.language.as_str()),
+            ("with_release_type", "4|5"),
+            ("release_date.lte", today),
+            ("sort_by", "popularity.desc"),
+            ("include_adult", "false"),
+            ("vote_count.gte", "30"),
+            ("page", &page.max(1).to_string()),
+        ]);
+        if let Some(g) = genre {
+            rb = rb.query(&[("with_genres", g.to_string())]);
+        }
+        if let Some(k) = keyword {
+            rb = rb.query(&[("with_keywords", k.to_string())]);
+        }
+        let p: PagedHits = self.json(rb).await?;
+        Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
+    }
+
+    pub async fn search_tv(&self, query: &str, year: Option<i32>) -> Result<Vec<MovieHit>> {
+        let mut rb = self
+            .get("search/tv")
+            .query(&[("query", query), ("language", &self.language), ("include_adult", "false")]);
+        if let Some(y) = year {
+            rb = rb.query(&[("first_air_date_year", y.to_string())]);
+        }
+        let page: MovieSearchPage = self.json(rb).await?;
+        Ok(hits(page, 10).into_iter().map(|mut h| {
+            h.media = "tv".into();
+            h
+        }).collect())
+    }
+
+    pub async fn tv(&self, id: i64) -> Result<TmdbItem> {
+        self.details("tv", id).await
+    }
+
+    pub async fn season(&self, tv_id: i64, season: i32) -> Result<Vec<Episode>> {
+        let rb = self.get(&format!("tv/{tv_id}/season/{season}")).query(&[("language", self.language.as_str())]);
+        let s: RawSeason = self.json(rb).await?;
+        Ok(s
+            .episodes
             .into_iter()
-            .take(10)
-            .map(|h| MovieHit {
-                id: h.id,
-                year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
-                title: h.title,
-                original_title: h.original_title,
-                poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
-                overview: h.overview,
-                popularity: h.popularity,
-                vote_count: h.vote_count,
+            .map(|e| Episode {
+                season: e.season_number,
+                episode: e.episode_number,
+                name: e.name,
+                overview: e.overview,
+                air_date: e.air_date.filter(|d| !d.is_empty()),
+                runtime: e.runtime,
+                still_url: e.still_path.map(|p| format!("https://image.tmdb.org/t/p/w300{p}")),
             })
             .collect())
     }
@@ -247,18 +767,48 @@ impl Tmdb {
         let videos_langs = format!("{lang_short},en,null");
         let rb = self.get(&format!("{kind}/{id}")).query(&[
             ("language", self.language.as_str()),
-            ("append_to_response", "videos,external_ids,alternative_titles"),
+            (
+                "append_to_response",
+                if kind == "tv" {
+                    "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,content_ratings"
+                } else {
+                    "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,release_dates"
+                },
+            ),
             ("include_video_language", videos_langs.as_str()),
+            ("include_image_language", videos_langs.as_str()),
         ]);
         let mut d: Details = self.json(rb).await?;
 
-        // No plot in the chosen language: fall back to English.
-        if d.overview.trim().is_empty() && lang_short != "en" {
-            let en: Details = self
-                .json(self.get(&format!("{kind}/{id}")).query(&[("language", "en-US")]))
-                .await?;
-            d.overview = en.overview;
+        // No plot, or no translated title, in the chosen language: fall back to English.
+        let untranslated_title =
+            d.title.is_some() && d.title == d.original_title && d.original_language != lang_short && d.original_language != "en";
+        if lang_short != "en" && (d.overview.trim().is_empty() || untranslated_title) {
+            if let Ok(en) = self.json::<Details>(self.get(&format!("{kind}/{id}")).query(&[("language", "en-US")])).await {
+                if d.overview.trim().is_empty() {
+                    d.overview = en.overview;
+                }
+                if untranslated_title && en.title.as_deref().is_some_and(|t| !t.is_empty()) {
+                    d.title = en.title;
+                }
+            }
         }
+        // Poster in the chosen language if TMDB has one, else English, else the default.
+        let poster = d
+            .images
+            .posters
+            .iter()
+            .find(|i| i.iso_639_1.as_deref() == Some(lang_short.as_str()))
+            .or_else(|| if d.poster_path.is_none() { d.images.posters.iter().find(|i| i.iso_639_1.as_deref() == Some("en")) } else { None })
+            .map(|i| i.file_path.clone())
+            .or(d.poster_path.clone());
+        let country = self.language.split('-').nth(1).unwrap_or("US").to_uppercase();
+        let certification = d.release_dates.as_ref().and_then(|r| certification(r, &country)).or_else(|| {
+            let pick = |c: &str| {
+                d.content_ratings.results.iter().find(|r| r.iso_3166_1 == c && !r.rating.is_empty()).map(|r| r.rating.clone())
+            };
+            pick(&country).or_else(|| pick("US"))
+        });
 
         let trailer_key = pick_trailer(&d.videos.results, &lang_short);
         let is_tv = kind == "tv";
@@ -274,11 +824,38 @@ impl Tmdb {
             original_title,
             year,
             overview: d.overview,
-            poster_url: d.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
+            poster_url: poster.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
             backdrop_url: d.backdrop_path.map(|p| format!("https://image.tmdb.org/t/p/w780{p}")),
             vote_average: d.vote_average,
             vote_count: d.vote_count,
-            genres: d.genres.into_iter().map(|g| g.name).collect(),
+            genres: d.genres.iter().map(|g| g.name.clone()).collect(),
+            genre_refs: d.genres.into_iter().map(|g| NamedRef { id: g.id, name: g.name }).collect(),
+            keywords: d.keywords.keywords.into_iter().take(12).collect(),
+            certification,
+            cast: d
+                .credits
+                .cast
+                .into_iter()
+                .take(15)
+                .map(|c| CastMember { id: c.id, name: c.name, character: c.character, profile_url: profile(c.profile_path) })
+                .collect(),
+            crew: {
+                let mut v: Vec<CrewMember> = Vec::new();
+                for job in CREW_JOBS {
+                    for c in d.credits.crew.iter().filter(|c| c.job == job) {
+                        if v.len() < 8 && !v.iter().any(|x| x.id == c.id && x.job == c.job) {
+                            v.push(CrewMember { id: c.id, name: c.name.clone(), job: c.job.clone() });
+                        }
+                    }
+                }
+                v
+            },
+            similar: d.recommendations.map(|p| hits(p, 20)).unwrap_or_default(),
+            seasons: {
+                let mut s = d.seasons;
+                s.sort_by_key(|x| if x.number == 0 { i32::MAX } else { x.number });
+                s
+            },
             runtime: if is_tv { d.episode_run_time.first().copied() } else { d.runtime },
             trailer_key,
             imdb_id: d.imdb_id.or(d.external_ids.imdb_id),
@@ -290,6 +867,8 @@ impl Tmdb {
                 .chain(d.alternative_titles.results)
                 .map(|t| t.title)
                 .collect(),
+            collection_id: d.belongs_to_collection.as_ref().map(|c| c.id),
+            collection_name: d.belongs_to_collection.map(|c| c.name),
         })
     }
 }
@@ -347,7 +926,7 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/3/movie/693134"))
-            .and(query_param("append_to_response", "videos,external_ids,alternative_titles"))
+            .and(query_param("append_to_response", "videos,external_ids,alternative_titles,credits,keywords,images,recommendations,release_dates"))
             .respond_with(ResponseTemplate::new(200).set_body_string(
                 r#"{"id":693134,"title":"Dune - Parte due","overview":"o","alternative_titles":{"titles":[{"iso_3166_1":"IT","title":"Dune: Parte Due"},{"iso_3166_1":"US","title":"Dune 2"}]}}"#,
             ))
@@ -360,6 +939,138 @@ mod tests {
         assert_eq!(hits[1].year, None);
         let m = c.movie(693134).await.unwrap();
         assert_eq!(m.alt_titles, vec!["Dune: Parte Due", "Dune 2"]);
+    }
+
+    #[tokio::test]
+    async fn discover_filters_release_types() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/discover/movie"))
+            .and(query_param("with_release_type", "4|5"))
+            .and(query_param("region", "IT"))
+            .and(query_param("release_date.lte", "2026-12-08"))
+            .and(query_param("release_date.gte", "2026-09-08"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"id":1,"title":"A","release_date":"2026-10-01","poster_path":"/a.jpg"}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let r = client(&server, "k").discover_released("IT", Some("2026-09-08"), "2026-12-08", 0).await.unwrap();
+        assert_eq!(r[0].title, "A");
+    }
+
+    #[tokio::test]
+    async fn recommendations_and_release_check() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/7/recommendations"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[{"id":8,"title":"B","release_date":"2020-01-01"}]}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/8/release_dates"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"iso_3166_1":"US","release_dates":[{"type":3,"release_date":"2026-11-01T00:00:00.000Z"},{"type":4,"release_date":"2027-01-10T00:00:00.000Z"}]},
+                               {"iso_3166_1":"IT","release_dates":[{"type":5,"release_date":"2026-12-01T00:00:00.000Z"}]}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let c = client(&server, "k");
+        assert_eq!(c.recommendations(7).await.unwrap()[0].id, 8);
+        assert!(c.released_at_home(8, "2026-12-08").await.unwrap());
+        assert!(!c.released_at_home(8, "2026-11-30").await.unwrap()); // only cinema by then
+    }
+
+    fn hit(id: i64) -> MovieHit {
+        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10 }
+    }
+
+    #[test]
+    fn aggregate_weights_seeds() {
+        let seed = |id, w: f64| Seed { id, title: format!("S{id}"), weight: w };
+        let lists = vec![
+            (seed(1, 1.0), vec![hit(10), hit(11), hit(12)]),
+            (seed(2, 0.5), vec![hit(11), hit(13)]),
+            (seed(3, -0.8), vec![hit(12)]),
+        ];
+        let exclude = [13].into_iter().collect();
+        let r = aggregate(&lists, &exclude);
+        let ids: Vec<i64> = r.iter().map(|x| x.hit.id).collect();
+        assert_eq!(ids, vec![11, 10, 12]); // 11 from two seeds; 13 excluded; 12 pushed down
+        assert_eq!(r[0].because, "S1");
+        // a movie only recommended by a disliked seed never shows
+        let r = aggregate(&[(seed(3, -0.8), vec![hit(20)])], &Default::default());
+        assert!(r.is_empty());
+    }
+
+    #[tokio::test]
+    async fn collection_parts_in_release_order() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/collection/9"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"name":"Dune Collection","parts":[{"id":3,"title":"Dune: Part Three","release_date":""},
+                   {"id":2,"title":"Dune: Part Two","release_date":"2024-02-27"},{"id":1,"title":"Dune","release_date":"2021-09-15"}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let c = client(&server, "k").collection(9).await.unwrap();
+        assert_eq!(c.name, "Dune Collection");
+        let ids: Vec<i64> = c.parts.iter().map(|p| p.0.id).collect();
+        assert_eq!(ids, vec![1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn details_credits_rating_localized_poster() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/5"))
+            .and(query_param("language", "it-IT"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"id":5,"title":"Parasite","original_title":"기생충","original_language":"ko","overview":"Trama.","poster_path":"/default.jpg",
+                   "genres":[{"id":18,"name":"Dramma"}],"keywords":{"keywords":[{"id":1,"name":"class"}]},
+                   "images":{"posters":[{"file_path":"/en.jpg","iso_639_1":"en"},{"file_path":"/it.jpg","iso_639_1":"it"}]},
+                   "credits":{"cast":[{"id":10,"name":"Song Kang-ho","character":"Ki-taek","profile_path":"/p.jpg"}],
+                              "crew":[{"id":11,"name":"Bong Joon-ho","job":"Writer"},{"id":11,"name":"Bong Joon-ho","job":"Director"},{"id":12,"name":"X","job":"Grip"}]},
+                   "recommendations":{"results":[{"id":6,"title":"Memories of Murder"}]},
+                   "release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":3,"certification":"R"}]},{"iso_3166_1":"IT","release_dates":[{"type":3,"certification":"VM14"}]}]}}"#,
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/5"))
+            .and(query_param("language", "en-US"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":5,"title":"Parasite EN","original_title":"기생충","overview":"Plot."}"#))
+            .mount(&server)
+            .await;
+        let m = client(&server, "k").movie(5).await.unwrap();
+        assert_eq!(m.poster_url.as_deref(), Some("https://image.tmdb.org/t/p/w342/it.jpg"));
+        assert_eq!(m.certification.as_deref(), Some("VM14"));
+        assert_eq!(m.cast[0].character, "Ki-taek");
+        assert_eq!(m.crew.iter().map(|c| c.job.as_str()).collect::<Vec<_>>(), vec!["Director", "Writer"]);
+        assert_eq!(m.similar[0].id, 6);
+        assert_eq!(m.genre_refs[0], NamedRef { id: 18, name: "Dramma".into() });
+        assert_eq!(m.keywords[0].name, "class");
+        assert_eq!(m.overview, "Trama.");
+    }
+
+    #[tokio::test]
+    async fn person_merges_credits_newest_first() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/person/11"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"id":11,"name":"Bong Joon-ho","biography":"Bio","known_for_department":"Directing",
+                   "movie_credits":{"cast":[{"id":1,"title":"Old","release_date":"2003-01-01","character":"Himself"}],
+                   "crew":[{"id":2,"title":"New","release_date":"2019-05-30","job":"Director"},{"id":2,"title":"New","release_date":"2019-05-30","job":"Writer"},
+                           {"id":3,"title":"Next","release_date":"","job":"Director"}]}}"#,
+            ))
+            .mount(&server)
+            .await;
+        let p = client(&server, "k").person(11).await.unwrap();
+        let ids: Vec<i64> = p.movies.iter().map(|m| m.hit.id).collect();
+        assert_eq!(ids, vec![3, 2, 1]);
+        assert_eq!(p.movies[1].role, "Director, Writer");
     }
 
     #[test]

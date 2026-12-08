@@ -1,20 +1,33 @@
+import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { api, DownloadStatus } from "./api";
 import { estimateReady, ReadyEstimate, smooth } from "./ready";
 
+export type SubState = { state: "fetching" } | { state: "ok"; info: string } | { state: "error"; error: string };
+
 export interface DownloadView extends DownloadStatus {
   speed: number;
   ready: ReadyEstimate | null;
+  sub?: SubState;
 }
 
 export interface DownloadsCtx {
   items: DownloadView[];
   error: string | null;
+  /** bytes free on qBittorrent's download disk (null = unknown) */
+  freeSpace: number | null;
   refresh: () => void;
+  retrySubtitle: (hash: string) => void;
 }
 
-export const DownloadsContext = createContext<DownloadsCtx>({ items: [], error: null, refresh: () => {} });
+export const DownloadsContext = createContext<DownloadsCtx>({
+  items: [],
+  error: null,
+  freeSpace: null,
+  refresh: () => {},
+  retrySubtitle: () => {},
+});
 export const useDownloadsCtx = () => useContext(DownloadsContext);
 
 const POLL_MS = 1500;
@@ -30,9 +43,60 @@ async function notify(title: string, body: string) {
 }
 
 /** Polls the launcher's downloads, smooths speeds, estimates readiness, notifies once when ready. */
-export function useDownloads(enabled: boolean): DownloadsCtx {
+export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): DownloadsCtx {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [freeSpace, setFreeSpace] = useState<number | null>(null);
+  const [subs, setSubs] = useState<Record<string, SubState>>({});
+  const subsRef = useRef(subs);
+  subsRef.current = subs;
+  const subsConfigured = useRef(subtitlesConfigured);
+  subsConfigured.current = subtitlesConfigured;
+  const lastSpace = useRef(0);
+
+  // keyed by hash (movies) or hash#fileIndex (TV episodes)
+  async function getSubtitle(hash: string, file?: number) {
+    const key = file === undefined ? hash : `${hash}#${file}`;
+    setSubs((x) => ({ ...x, [key]: { state: "fetching" } }));
+    try {
+      const f = await api.fetchSubtitle(hash, file);
+      const info = `Subtitles from OpenSubtitles${f.hashMatch ? " (exact match for this file)" : `, made for “${f.release}”`}${
+        f.remaining != null ? ` · ${f.remaining} downloads left today` : ""
+      }`;
+      setSubs((x) => ({ ...x, [key]: { state: "ok", info } }));
+    } catch (e) {
+      setSubs((x) => ({ ...x, [key]: { state: "error", error: String(e) } }));
+    }
+  }
+  // Downloads missing their poster/info (e.g. info lost, or added before this
+  // version): look the movie up on TMDB once per session and store it.
+  const filling = useRef(new Set<string>());
+  async function fillInfo(v: DownloadStatus) {
+    filling.current.add(v.hash);
+    try {
+      let id = v.meta?.tmdbId ?? null;
+      if (!id) {
+        const p = parseRelease(v.meta?.releaseName || v.name);
+        if (!p.title) return;
+        const hits = await api.tmdbSearchMovies(p.title, p.year);
+        id = hits[0]?.id ?? null;
+      }
+      if (!id) return;
+      const m = v.meta?.media === "tv" ? await api.tmdbTv(id) : await api.tmdbMovie(id);
+      await api.fillMeta(v.hash, {
+        tmdbId: m.id,
+        title: m.title,
+        year: m.year,
+        posterUrl: m.posterUrl,
+        backdropUrl: m.backdropUrl,
+        runtime: m.runtime,
+        releaseName: v.name,
+        certification: m.certification,
+      });
+    } catch {
+      // no TMDB key / not found: keep the plain name
+    }
+  }
   const speeds = useRef(new Map<string, number>());
   const notified = useRef(new Set<string>());
   const first = useRef(true);
@@ -67,8 +131,25 @@ export function useDownloads(enabled: boolean): DownloadsCtx {
         notified.current.add(v.hash);
       }
       first.current = false;
+      // Subtitles: once the movie is playable (both ends are on disk, so the
+      // file hash works), fetch them once if the user asked for a language.
+      for (const v of views) {
+        const want = v.meta?.subtitleLanguage && v.meta.subtitleLanguage !== "none";
+        const tv = v.meta?.media === "tv";
+        const key = tv && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash;
+        if (want && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
+          getSubtitle(v.hash, tv ? v.mainFile?.index : undefined);
+        }
+      }
+      for (const v of views) {
+        if ((!v.meta?.posterUrl || !v.meta?.runtime) && !filling.current.has(v.hash)) fillInfo(v);
+      }
       setItems(views);
       setError(null);
+      if (Date.now() - lastSpace.current > 30_000) {
+        lastSpace.current = Date.now();
+        api.freeSpace().then(setFreeSpace).catch(() => {});
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -88,5 +169,14 @@ export function useDownloads(enabled: boolean): DownloadsCtx {
     return () => window.clearTimeout(timer.current);
   }, [enabled]);
 
-  return { items, error, refresh: () => poll() };
+  const withSubs = items.map((v) => {
+    const st = subs[v.meta?.media === "tv" && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash];
+    if (st) return { ...v, sub: st };
+    if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: "Subtitles downloaded" } as SubState };
+    return v;
+  });
+  return { items: withSubs, error, freeSpace, refresh: () => poll(), retrySubtitle: (h) => {
+      const v = items.find((x) => x.hash === h);
+      getSubtitle(h, v?.meta?.media === "tv" ? v.mainFile?.index : undefined);
+    } };
 }

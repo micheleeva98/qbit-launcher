@@ -107,7 +107,7 @@ pub struct AddOptions {
     pub tags: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct TorrentInfo {
     pub hash: String,
     pub name: String,
@@ -460,6 +460,14 @@ impl QbitClient {
             })
             .await?;
         Self::expect_ok(resp).await.map(|_| ())
+    }
+
+
+    /// Free space on qBittorrent's default save disk, in bytes (None if unknown).
+    pub async fn free_space(&self) -> Result<Option<i64>> {
+        let resp = self.authed(|| self.get("sync/maindata").query(&[("rid", "0")])).await?;
+        let v: serde_json::Value = Self::expect_ok(resp).await?.json().await?;
+        Ok(v.get("server_state").and_then(|s| s.get("free_space_on_disk")).and_then(|x| x.as_i64()))
     }
 
 }
