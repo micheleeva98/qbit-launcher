@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Episode, epKey, formatSize, TmdbItem } from "./api";
 import { BLOCKER_LABEL, Hero, RELAX } from "./MovieView";
 import { describe, episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
-import { libraryEpisodes, tvMeta } from "./tv";
+import { libraryEpisodes, packWith, tvMeta } from "./tv";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
 import { searchReleases } from "./useReleaseSearch";
@@ -73,6 +73,18 @@ export default function ShowView({
     }
   }
 
+  async function fromPack(k: string) {
+    const d = packWith(items, id, k);
+    if (!d) return;
+    setPlayErr(null);
+    try {
+      await api.wantEpisode(d.hash, k);
+      refresh();
+    } catch (err) {
+      setPlayErr(String(err));
+    }
+  }
+
   const seasonInfo = show.seasons.find((s) => s.number === season);
   const started = (hash: string) => {
     setPanel(null);
@@ -114,8 +126,8 @@ export default function ShowView({
             <button className="ghost sm" onClick={() => fb.setEpisodes(ref, seasonKeys, !allWatched)}>
               {allWatched ? t("Mark season unwatched") : `✓ ${t("Mark season watched")}`}
             </button>
-            <button className="secondary" onClick={() => setPanel(panel === "season" ? null : "season")}>
-              ⬇ {t("Whole season")}
+            <button className={panel === "season" ? "secondary season-dl" : "season-dl"} onClick={() => setPanel(panel === "season" ? null : "season")}>
+              {panel === "season" ? t("Close") : `⬇ ${t("Download entire season")}`}
             </button>
           </div>
         )}
@@ -128,6 +140,12 @@ export default function ShowView({
         ) : (
           <div className="episodes">
             {episodes.map((e) => {
+              // the next episode to get is highlighted, the others are quieter
+              const nextUp = episodes.find((x) => {
+                const xk = epKey(x.season, x.episode);
+                return !watched.has(xk) && !lib.has(xk) && !!x.airDate && x.airDate <= today;
+              });
+              const cta = nextUp === e ? "play-cta small-cta" : "secondary";
               const k = epKey(e.season, e.episode);
               const have = lib.get(k);
               const seen = watched.has(k);
@@ -152,16 +170,22 @@ export default function ShowView({
                         <button className="play-cta small-cta" onClick={() => play(k)}>▶ {t("Play")}</button>
                       ) : have ? (
                         <span className="ep-progress">
-                          <span className="dock-bar"><span style={{ width: `${have.progress * 100}%` }} /></span>
-                          <span className="muted small">
-                            {Math.round(have.progress * 100)}%
-                            {have.etaSec != null ? ` · ${t("ready in ~{t}", { t: formatDuration(have.etaSec) })}` : ""}
+                          <span className="ep-status">
+                            {have.etaSec != null
+                              ? t("Buffering · ready in ~{t} (estimate)", { t: formatDuration(have.etaSec) })
+                              : t("Downloading…")}
                           </span>
-                          <button className="ghost xs" onClick={() => play(k)}>{t("Play anyway")}</button>
+                          <span className="dock-bar"><span style={{ width: `${have.progress * 100}%` }} /></span>
+                          <span className="muted small">{Math.round(have.progress * 100)}%</span>
+                          <button className="secondary sm" onClick={() => play(k)}>{t("Play anyway")}</button>
                         </span>
+                      ) : aired && packWith(items, id, k) ? (
+                        <button className={cta} title={t("This episode is in a season pack you already have: only its file is downloaded")} onClick={() => fromPack(k)}>
+                          ⬇ {t("Download & play")}
+                        </button>
                       ) : aired ? (
-                        <button className="secondary" onClick={() => setPanel(panel === e.episode ? null : e.episode)}>
-                          {panel === e.episode ? t("Close") : `⬇ ${t("Find")}`}
+                        <button className={panel === e.episode ? "secondary" : cta} onClick={() => setPanel(panel === e.episode ? null : e.episode)}>
+                          {panel === e.episode ? t("Close") : `⬇ ${t("Download & play")}`}
                         </button>
                       ) : null}
                       <button className="ghost xs" onClick={() => fb.setEpisodes(ref, [k], !seen)}>
@@ -235,11 +259,12 @@ function EpisodeRelease({
     [results, prefs, season, episode],
   );
 
-  async function start(r: Ranked, pack: boolean) {
+  /** whole: the entire season pack; otherwise this episode (only its file, from a pack) */
+  async function start(r: Ranked, whole: boolean, onlyThis = false) {
     setStarting(r.fileUrl);
     setError(null);
     try {
-      onStarted(await api.startDownload(r.fileUrl, r.engineName ?? null, tvMeta(show, r, season, pack ? null : episode, prefs)));
+      onStarted(await api.startDownload(r.fileUrl, r.engineName ?? null, tvMeta(show, r, season, whole ? null : episode, prefs, onlyThis)));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -247,7 +272,7 @@ function EpisodeRelease({
     }
   }
 
-  const single = out.singles[0];
+  const best = episode === null ? undefined : out.best[0];
   const pack = out.packs[0];
   const label = episode === null ? t("Season {n}", { n: season }) : epKey(season, episode);
   return (
@@ -258,13 +283,20 @@ function EpisodeRelease({
           : t("{n} results, {m} match {l}", { n: results.length, m: out.matchedCount, l: label })}
       </div>
       {error && <div className="error small">{error}</div>}
-      {single && (
-        <ReleaseRow r={single} label={t("Episode {n}", { n: episode ?? 0 })} primary busy={starting === single.fileUrl} onStart={() => start(single, false)} />
+      {best && (
+        <ReleaseRow
+          r={best}
+          label={t("Episode {n}", { n: episode ?? 0 })}
+          episodes={best.pack ? count : 1}
+          primary
+          busy={starting === best.fileUrl}
+          onStart={() => start(best, false, best.pack)}
+        />
       )}
       {pack && (
-        <ReleaseRow r={pack} label={t("Whole season {n}", { n: season })} primary={!single} busy={starting === pack.fileUrl} onStart={() => start(pack, true)} />
+        <ReleaseRow r={pack} label={t("Whole season {n}", { n: season })} primary={!best} busy={starting === pack.fileUrl} onStart={() => start(pack, true)} />
       )}
-      {!running && !single && !pack && (
+      {!running && !best && !pack && (
         <div className="notice-inline">
           {out.matchedCount
             ? t("{n} releases found, none match your preferences.", { n: out.matchedCount })
@@ -280,7 +312,8 @@ function EpisodeRelease({
   );
 }
 
-function ReleaseRow({ r, label, primary, busy, onStart }: { r: Ranked; label: string; primary: boolean; busy: boolean; onStart: () => void }) {
+function ReleaseRow({ r, label, primary, busy, onStart, episodes = 1 }: { r: Ranked; label: string; primary: boolean; busy: boolean; onStart: () => void; episodes?: number }) {
+  const size = episodes > 1 ? t("~{s} of a {p} pack", { s: formatSize(r.fileSize / episodes), p: formatSize(r.fileSize) }) : formatSize(r.fileSize);
   return (
     <div className={`best-card ${primary ? "" : "secondary-card"}`}>
       <div className="best-main">
@@ -288,7 +321,7 @@ function ReleaseRow({ r, label, primary, busy, onStart }: { r: Ranked; label: st
           {label}: {describe(r) || t("Unknown format")}
         </div>
         <div className="muted small">
-          {formatSize(r.fileSize)} · {tn(r.nbSeeders, "{n} seed", "{n} seeds")}{r.reasons.length ? ` · ${r.reasons.join(" · ")}` : ""}
+          {size} · {tn(r.nbSeeders, "{n} seed", "{n} seeds")}{r.reasons.length ? ` · ${r.reasons.join(" · ")}` : ""}
         </div>
         <div className="release-name muted small" title={r.fileName}>{r.fileName}</div>
       </div>

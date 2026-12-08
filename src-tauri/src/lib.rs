@@ -483,10 +483,16 @@ async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult
         }
         // Only download the movie file (skip samples/extras), once.
         if let Some(m) = &meta {
-            if !m.focused && files.len() > 1 && !st.other_file_ids.is_empty() {
+            // Season pack for single episodes: keep only the wanted episodes on,
+            // every poll (a later episode can be added to the same torrent).
+            let pack_mode = m.is_tv() && !m.wanted_episodes.is_empty();
+            if (pack_mode || !m.focused) && files.len() > 1 && !st.other_file_ids.is_empty() {
                 if let Ok(true) = c.set_file_priority(&t.hash, &st.other_file_ids, 0).await {
                     newly_focused.push(t.hash.clone());
                 }
+            }
+            if pack_mode && !st.want_file_ids.is_empty() {
+                let _ = c.set_file_priority(&t.hash, &st.want_file_ids, 1).await;
             }
         }
         out.push(st);
@@ -610,6 +616,26 @@ async fn show_in_folder(state: State<'_, AppState>, hash: String) -> CmdResult<(
 #[tauri::command]
 async fn pause_download(state: State<'_, AppState>, hash: String) -> CmdResult<()> {
     client(&state).await?.stop(&hash).await.map_err(err)
+}
+
+/// Download one more episode from a season pack that's already in the library
+/// (only some of its episodes were downloaded). Restarts the torrent if it was
+/// stopped after finishing.
+#[tauri::command]
+async fn want_episode(app: AppHandle, state: State<'_, AppState>, hash: String, episode: String) -> CmdResult<()> {
+    let found = with_store(&app, &state, |s| {
+        s.get_mut(&hash).map(|m| {
+            if !m.wanted_episodes.contains(&episode) {
+                m.wanted_episodes.push(episode.clone());
+            }
+            m.seed_stopped = false;
+        })
+    })
+    .await;
+    found.ok_or("Not a launcher download")?;
+    let c = client(&state).await?;
+    c.start(&hash).await.map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -974,6 +1000,7 @@ pub fn run() {
             tmdb_search_tv,
             tmdb_tv,
             tmdb_season,
+            want_episode,
             tmdb_recommend,
             tmdb_collection_next,
             fill_meta,

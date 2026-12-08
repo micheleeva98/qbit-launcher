@@ -301,6 +301,9 @@ export interface EpisodeRankOutput {
   singles: Ranked[];
   /** whole-season packs, best first */
   packs: Ranked[];
+  /** episode only: singles and packs (only that episode downloaded) ranked
+   * together on the per-episode size, best first */
+  best: (Ranked & { pack: boolean })[];
   matchedCount: number;
   blockers: { pref: Blocker; wouldMatch: number }[];
 }
@@ -361,7 +364,30 @@ export function rankEpisodeReleases(
         .map((k) => ({ pref: k, wouldMatch: matched.filter((x) => keys.every((o) => o === k || checks[o](x))).length }))
         .filter((b) => b.wouldMatch > 0)
         .sort((a, b) => b.wouldMatch - a.wouldMatch);
+  // One episode out of a pack: score it as that episode (average size), with a
+  // small penalty (file names must be matched once the torrent's files are known).
+  const n = Math.max(1, episodesInSeason);
+  const best =
+    episode === null
+      ? []
+      : passing
+          .map(({ r, p, pack: seasonPack }) => {
+            // episodes in the torrent: the season, a range (E01-E10), or one
+            const span = seasonPack ? n : Math.max(1, (p.episodeEnd ?? p.episode ?? 0) - (p.episode ?? 0) + 1);
+            const pack = span > 1;
+            const sc = score(pack ? { ...r, fileSize: r.fileSize / span } : r, p, prefs, epRuntime ?? null);
+            return {
+              ...r,
+              p,
+              ...sc,
+              score: sc.score - (pack ? 3 : 0),
+              reasons: pack ? [t("from a season pack: only this episode is downloaded"), ...sc.reasons] : sc.reasons,
+              pack,
+            };
+          })
+          .sort((a, b) => b.score - a.score);
   return {
+    best,
     singles: rank(passing.filter((x) => !x.pack)),
     packs: rank(passing.filter((x) => x.pack)),
     matchedCount: matched.length,

@@ -159,6 +159,8 @@ export interface DownloadMeta {
   /** null = season pack */
   episode?: number | null;
   watchedEpisodes?: string[];
+  /** season pack used for single episodes: only these ("S01E05") download */
+  wantedEpisodes?: string[];
 }
 
 export interface PlayResult {
@@ -196,8 +198,10 @@ export interface DownloadStatus {
   mainFile: MainFile | null;
   /** whole torrent done (TV packs: every episode) */
   completeAll: boolean;
-  /** TV: every episode file, in order */
+  /** TV: episode files being downloaded (or done), in order */
   episodes: (MainFile & { season: number; episode: number })[];
+  /** TV: every episode in the torrent, including skipped ones ("S01E05") */
+  packEpisodes: string[];
 }
 
 export interface SeasonInfo {
@@ -301,6 +305,8 @@ export const api = {
   showInFolder: (hash: string) => invoke<void>("show_in_folder", { hash }),
   pauseDownload: (hash: string) => invoke<void>("pause_download", { hash }),
   resumeDownload: (hash: string) => invoke<void>("resume_download", { hash }),
+  /** add one more episode from a season pack already in the library */
+  wantEpisode: (hash: string, episode: string) => invoke<void>("want_episode", { hash, episode }),
   removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
   setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
   freeSpace: () => invoke<number | null>("free_space"),

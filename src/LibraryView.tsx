@@ -20,10 +20,10 @@ export function displayTitle(d: DownloadView) {
   const m = d.meta;
   const base = m?.title ?? d.name;
   if (m?.media !== "tv") return base;
-  if (m.episode != null && m.season != null) return `${base} · ${epKey(m.season, m.episode)}`;
-  // season pack: name the episode Play will open next
+  // name the episode Play opens next (a season pack can hold several)
   const next = d.mainFile && d.episodes?.find((e) => e.index === d.mainFile!.index);
   if (next) return `${base} · ${epKey(next.season, next.episode)}`;
+  if (m.episode != null && m.season != null) return `${base} · ${epKey(m.season, m.episode)}`;
   return m.season != null ? `${base} · ${t("Season {n}", { n: m.season })}` : base;
 }
 
