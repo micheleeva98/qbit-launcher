@@ -113,6 +113,8 @@ export interface Mood {
   key: string;
   label: string;
   genres: number[];
+  /** never these genres (e.g. "Laugh" means live-action comedy: animation has its own mood) */
+  without?: number[];
   /** runtime cap for this mood, on top of "I have" */
   maxRuntime?: number;
   /** well rated but little known */
@@ -128,7 +130,16 @@ export function fitsMood(m: { runtime: number | null; genreRefs: { id: number }[
   const limit = Math.min(maxMin || Infinity, mood.maxRuntime ?? Infinity);
   if (m.runtime && m.runtime > limit) return false;
   if (mood.genres.length && !m.genreRefs.some((g) => mood.genres.includes(g.id))) return false;
+  if (mood.without?.length && m.genreRefs.some((g) => mood.without!.includes(g.id))) return false;
   if (mood.gem && (m.voteAverage < GEM_MIN_RATING || m.voteCount > GEM_MAX_VOTES)) return false;
   if (mood.sinceDays && m.year && m.year < now.getFullYear() - Math.ceil(mood.sinceDays / 365)) return false;
   return true;
+}
+
+/** How much the movie is "about" the mood: its main genre (TMDB lists it
+ * first) is one of the mood's: 1; the mood's genre is only secondary: 0.4. */
+export function moodFocus(m: { genreRefs: { id: number }[] }, mood: Mood): number {
+  if (!mood.genres.length) return 0;
+  const i = m.genreRefs.findIndex((g) => mood.genres.includes(g.id));
+  return i === 0 ? 1 : i > 0 ? 0.4 : 0;
 }

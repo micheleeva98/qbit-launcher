@@ -12,6 +12,7 @@ import Tonight from "./Tonight";
 import ContinueRow from "./ContinueRow";
 import { useStored } from "./stored";
 import { buildTaste } from "./taste";
+import { currentSeason } from "./seasons";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -48,6 +49,26 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         .catch((e) => setError(String(e))),
     );
   }, [hasTmdbKey]);
+
+  // Seasonal row (Christmas in December, Halloween in October…): the
+  // keyword's most popular movies out on digital/Blu-ray.
+  const season = currentSeason();
+  const [seasonal, setSeasonal] = useStored<{ key: string; keyword: NamedRef; items: MovieHit[] } | null>("home.season", null);
+  useEffect(() => {
+    if (!hasTmdbKey || !season) return setSeasonal(null);
+    let cancelled = false;
+    (async () => {
+      const found = await api.tmdbKeyword(season.keyword);
+      const kw = found.find((k) => k.name.toLowerCase() === season.keyword) ?? found[0];
+      if (!kw) return;
+      const pages = await Promise.all([1, 2].map((p) => api.tmdbBrowse(null, kw.id, p).catch(() => null)));
+      const items = pages.flatMap((p) => p?.results ?? []).filter((m, i, all) => all.findIndex((x) => x.id === m.id) === i);
+      if (!cancelled) setSeasonal({ key: season.key, keyword: kw, items });
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTmdbKey, season?.key]);
 
   // Seeds from what you watched, downloaded, saved and rated.
   const { seeds, exclude, watched, owned } = useMemo(
@@ -153,6 +174,18 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       {error && <div className="error">{error}</div>}
       <ContinueRow />
       <Tonight />
+
+      {season && (
+        <section className="seasonal">
+          <h2>
+            {t(season.title)}
+            {seasonal?.key === season.key && (
+              <button className="ghost xs" onClick={() => nav.go({ kind: "browse", keyword: seasonal.keyword })}>{t("See all")} →</button>
+            )}
+          </h2>
+          <PosterRow items={seasonal?.key === season.key ? seasonal.items : null} />
+        </section>
+      )}
 
       {shows.length > 0 && (
         <section>

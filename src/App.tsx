@@ -192,15 +192,55 @@ export default function App() {
     });
     setView("home");
   }
+  // pages left with Back, for the mouse's Forward button (a new page clears it)
+  const [ahead, setAhead] = useState<Target[]>([]);
   const nav = {
-    go: (t: Target) => openMovie(t),
-    back: () => setStack((s) => s.slice(0, -1)),
+    go: (t: Target) => {
+      setAhead([]);
+      openMovie(t);
+    },
+    back: () => {
+      if (target) setAhead((a) => [...a, target]);
+      setStack((s) => s.slice(0, -1));
+    },
     canGoBack: stack.length > 0,
   };
+  const navRef = useRef({ nav, view, ahead });
+  navRef.current = { nav, view, ahead };
+  // Mouse side buttons: Back (button 3) works like ← Back, Forward (4) undoes it.
+  useEffect(() => {
+    const isSide = (e: MouseEvent) => e.button === 3 || e.button === 4;
+    // stop the WebView's own history navigation
+    const block = (e: MouseEvent) => isSide(e) && e.preventDefault();
+    const up = (e: MouseEvent) => {
+      if (!isSide(e)) return;
+      e.preventDefault();
+      const { nav, view, ahead } = navRef.current;
+      if (e.button === 3) {
+        if (view !== "home") setView("home");
+        else if (nav.canGoBack) nav.back();
+      } else if (ahead.length) {
+        const next = ahead[ahead.length - 1];
+        setAhead(ahead.slice(0, -1));
+        openMovie(next);
+      }
+    };
+    window.addEventListener("mousedown", block);
+    window.addEventListener("mouseup", up);
+    window.addEventListener("auxclick", block);
+    return () => {
+      window.removeEventListener("mousedown", block);
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("auxclick", block);
+    };
+  }, []);
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (input.trim()) openMovie({ kind: "query", q: input.trim() }, true);
+    if (input.trim()) {
+      setAhead([]);
+      openMovie({ kind: "query", q: input.trim() }, true);
+    }
   }
 
   // UI language: module-level, set before children render.

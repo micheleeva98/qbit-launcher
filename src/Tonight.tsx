@@ -10,7 +10,7 @@ import { FeedbackState, useFeedbackCtx } from "./useFeedback";
 import { SuggestionActions } from "./Posters";
 import { queriesFor, SearchHandle, searchesIdle, searchReleases } from "./useReleaseSearch";
 import { useWatchlistCtx } from "./useWatchlist";
-import { buildTaste, fitsMood, Mood, recentlyShown, rememberShown } from "./taste";
+import { buildTaste, fitsMood, Mood, moodFocus, recentlyShown, rememberShown } from "./taste";
 import {
   buildProfile,
   isWildcard,
@@ -32,13 +32,13 @@ import { useStored } from "./stored";
 
 const MOODS: Mood[] = [
   { key: "any", label: "Surprise me", genres: [] },
-  { key: "laugh", label: "😂 Laugh", genres: [35] },
-  { key: "thrill", label: "😬 Thrill", genres: [53, 80, 9648] },
-  { key: "action", label: "💥 Action", genres: [28, 12] },
+  { key: "laugh", label: "😂 Laugh", genres: [35], without: [16] },
+  { key: "thrill", label: "😬 Thrill", genres: [53, 80, 9648], without: [16] },
+  { key: "action", label: "💥 Action", genres: [28, 12], without: [16] },
   { key: "feel", label: "🥰 Feel-good", genres: [10749, 10751, 10402] },
-  { key: "scary", label: "👻 Scary", genres: [27] },
-  { key: "think", label: "🧠 Mind-bending", genres: [878, 9648] },
-  { key: "cry", label: "😢 Drama", genres: [18] },
+  { key: "scary", label: "👻 Scary", genres: [27], without: [16] },
+  { key: "think", label: "🧠 Mind-bending", genres: [878, 9648], without: [16] },
+  { key: "cry", label: "😢 Drama", genres: [18], without: [16] },
   { key: "anim", label: "🎨 Animation", genres: [16] },
   { key: "short", label: "🍃 Short & light", genres: [35, 10751, 16], maxRuntime: 100 },
   { key: "gem", label: "💎 Hidden gem", genres: [], gem: true },
@@ -340,7 +340,7 @@ export default function Tonight() {
       const limit = like ? minutes : Math.min(minutes || Infinity, md.maxRuntime ?? Infinity);
       const since = md.sinceDays ? new Date(Date.now() - md.sinceDays * 86400_000).toISOString().slice(0, 10) : undefined;
       const lim = Number.isFinite(limit) && limit > 0 ? limit : null;
-      const page = (p: number, gem?: boolean) => api.tmdbTonight(md.genres, lim, p, { since, gem: gem ?? md.gem }).then((x) => x.results).catch(() => [] as MovieHit[]);
+      const page = (p: number, gem?: boolean) => api.tmdbTonight(md.genres, lim, p, { since, gem: gem ?? md.gem, without: md.without }).then((x) => x.results).catch(() => [] as MovieHit[]);
 
       const taste = buildTaste(items, watchlist.items, fb.data);
       const [{ profile }, recs, popular, gems] = await Promise.all([
@@ -371,7 +371,10 @@ export default function Tonight() {
         // Recently shown: still possible, but behind the rest. Cached quick releases come first-ish (instant).
         const cached = cachedRelease(m.id, prefsKey({ ...prefs, sizeMode: "fastest" }))?.best ? 0.4 : 0;
         const rec = recRank.has(m.id) ? 0.6 * (1 - recRank.get(m.id)! / 40) : 0;
-        return { movie: m, score: s.score + rec + cached - (recent.has(m.id) ? 3 : 0), because: s.because };
+        // The mood comes first: a real comedy for "Laugh" beats a movie you'd
+        // like that is only a bit funny (taste alone pulled in animation).
+        const focus = like ? 0 : 1.5 * moodFocus(m, md);
+        return { movie: m, score: s.score + rec + cached + focus - (recent.has(m.id) ? 3 : 0), because: s.because };
       });
       if (!cands.length) throw new Error(like ? t("Nothing like that fits. Try fewer “but…” options or more time.") : t("No movie matches. Try another mood or more time."));
 

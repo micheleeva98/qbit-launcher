@@ -925,6 +925,12 @@ pub async fn queue_order(state: State<'_, AppState>, hashes: Vec<String>) -> Cmd
     client(&state).await?.top_prio(&hashes).await.map_err(err)
 }
 
+/// Turn on qBittorrent's queue, so the Downloading order counts (asked in the UI).
+#[tauri::command]
+pub async fn enable_queueing(state: State<'_, AppState>) -> CmdResult<()> {
+    client(&state).await?.enable_queueing().await.map_err(err)
+}
+
 /// "Watch now": this download gets the whole connection. The other running
 /// launcher downloads are stopped and start again once its file is done.
 #[tauri::command]
