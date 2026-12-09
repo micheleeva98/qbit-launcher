@@ -1,4 +1,5 @@
 import { t, tn } from "./i18n";
+import { IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
@@ -184,8 +185,8 @@ export function Hero({ movie: m }: { movie: TmdbItem }) {
           <button className="secondary" title={t("Watched outside the app: no longer suggested, used for recommendations")} onClick={() => (seen ? fb.unsee(m.id) : fb.markSeen(hit))}>
             {seen ? `✓ ${t("Seen")}` : t("Already watched")}
           </button>
-          <button className={`secondary ${fb.rating(m.id) === "liked" ? "on" : ""}`} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))}>👍</button>
-          <button className={`secondary ${fb.rating(m.id) === "disliked" ? "on" : ""}`} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))}>👎</button>
+          <IconButton size="md" name="up" on={fb.rating(m.id) === "liked"} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))} />
+          <IconButton size="md" name="down" on={fb.rating(m.id) === "disliked"} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))} />
           </>)}
           </div>
           <div className="hero-links">

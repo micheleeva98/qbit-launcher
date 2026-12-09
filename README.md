@@ -110,7 +110,8 @@ release, not a cinema cam, should exist):
 - **🍿 What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, short &
   light, hidden gem, something new, …) and how much time you have (*up to 2 h*, or *Finish by 23:30*);
   or type a movie for **Like X but…** (shorter, lighter, darker, newer, older). You get **2 safe
-  picks** that match your taste and **1 wildcard** (well rated, away from your usual genres); a
+  picks** that match your taste (better-rated first) and **1 wildcard** (★ 7+, in none of the genres
+  you clearly like; if none starts quickly, a third safe pick takes the slot); a
   watchlist movie that fits takes a safe slot. Each has a quick-to-start release (*Fastest to start*,
   an estimate from seeders) and **Download & play**.
   - *Your taste*: genres, keywords, directors, main cast and decade of what you liked, watched, saved
@@ -294,7 +295,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.10.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.11.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -374,6 +375,9 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 🍿 Tonight → 2 *Safe bet* + 1 *Wildcard* with a reason line; *Finish by* limits the runtime;
       type a movie in *something like…* → *…but shorter* → picks are shorter than it
 - [ ] Leave the app open ~5 min idle, then 🍿 Tonight → some picks appear within seconds
+- [ ] 0.11.0: scroll down Home → open a movie → Back → same spot; same after switching tabs
+- [ ] Watched: hover a rated poster → the badge hides, 👍 👎 ✕ show at the bottom; *Rate these* cards are even
+- [ ] 🍿 Tonight: a *Wildcard* is never in a genre you rate well; low-rated movies (< 6.5) rarely show
 
 ### Troubleshooting
 

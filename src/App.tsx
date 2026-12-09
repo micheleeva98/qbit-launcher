@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, Connected, Settings } from "./api";
 import ConnectScreen from "./ConnectScreen";
 import HomeView from "./HomeView";
@@ -44,6 +44,42 @@ export default function App() {
   const [stack, setStack] = useState<Target[]>([]);
   const target = stack.length ? stack[stack.length - 1] : null;
   const setTarget = (t: Target | null) => setStack(t ? [t] : []);
+  // Scroll position per page (each Home history step, each tab): Back and
+  // tab switches return exactly where you were.
+  const scrollKey = view === "home" ? `home:${stack.length}` : view;
+  const scrollPos = useRef(new Map<string, number>());
+  const shownKey = useRef(scrollKey);
+  useLayoutEffect(() => {
+    const el = document.querySelector<HTMLElement>(".content");
+    if (!el) return;
+    const want = scrollPos.current.get(scrollKey) ?? 0;
+    shownKey.current = scrollKey;
+    // The page may still be loading or re-rendering: keep the position for
+    // ~1.5 s (until you scroll yourself), so it lands once the page is tall enough.
+    let frames = 0;
+    let raf = 0;
+    const apply = () => {
+      if (Math.abs(el.scrollTop - want) > 2) el.scrollTop = want;
+      if (frames++ < 90) raf = requestAnimationFrame(apply);
+    };
+    apply();
+    const onScroll = () => {
+      if (shownKey.current === scrollKey) scrollPos.current.set(scrollKey, el.scrollTop);
+    };
+    // stop fighting the user once they scroll themselves
+    const stop = () => cancelAnimationFrame(raf);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", stop, { passive: true });
+    el.addEventListener("keydown", stop);
+    el.addEventListener("mousedown", stop);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", stop);
+      el.removeEventListener("keydown", stop);
+      el.removeEventListener("mousedown", stop);
+    };
+  }, [scrollKey, booting, !!conn]);
   const detailPage = view === "home" && !!target && (target.kind === "query" || target.kind === "id" || target.kind === "tv");
   const [prefsOpen, setPrefsOpen] = useStored("prefsOpen", false);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -137,9 +173,13 @@ export default function App() {
   }
 
   function openMovie(t: Target, replace = false) {
-    setStack((s) => (replace ? [t] : [...s, t].slice(-30)));
+    setStack((s) => {
+      const next = replace ? [t] : [...s, t].slice(-30);
+      // a page you open starts at the top; one you go back to restores its spot
+      scrollPos.current.delete(`home:${next.length}`);
+      return next;
+    });
     setView("home");
-    document.querySelector(".content")?.scrollTo(0, 0);
   }
   const nav = {
     go: (t: Target) => openMovie(t),

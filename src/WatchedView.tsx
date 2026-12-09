@@ -1,4 +1,5 @@
 import { ReactNode, useMemo, useState } from "react";
+import { IconButton, RatingBadge } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { FadeImg } from "./Posters";
 import { useNav } from "./nav";
@@ -110,20 +111,22 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
     const tv = r.episodes !== undefined;
     return (
       <div key={`${tv ? "tv" : "m"}-${r.id}`} className="tile wtile">
+        <div className="wposter">
         <button className="tile-poster" onClick={() => nav.go(tv ? { kind: "tv", id: r.id } : { kind: "id", id: r.id })} title={t("Open {x}", { x: r.title })}>
           {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter"><span>🎬</span><small>{r.title}</small></div>}
           {tv && <span className="tile-badge">{t("TV · {n} ep.", { n: r.episodes! })}</span>}
-          {v && !tv && <span className="tile-cert big-rating">{v === "liked" ? "👍" : "👎"}</span>}
+          {v && !tv && <RatingBadge v={v} />}
         </button>
         {!tv && (
           <div className="wtile-actions">
-            <button className={`ghost xs ${v === "liked" ? "on" : ""}`} title={t("Liked it")} onClick={() => (v === "liked" ? fb.clearRating(r.id) : fb.like(hit(r)))}>👍</button>
-            <button className={`ghost xs ${v === "disliked" ? "on" : ""}`} title={t("Didn't like it")} onClick={() => (v === "disliked" ? fb.clearRating(r.id) : fb.dislike(hit(r)))}>👎</button>
+            <IconButton name="up" on={v === "liked"} title={t("Liked it")} onClick={() => (v === "liked" ? fb.clearRating(r.id) : fb.like(hit(r)))} />
+            <IconButton name="down" on={v === "disliked"} title={t("Didn't like it")} onClick={() => (v === "disliked" ? fb.clearRating(r.id) : fb.dislike(hit(r)))} />
             {r.removable && (
-              <button className="ghost xs" title={t("Not watched after all")} onClick={() => fb.unsee(r.id)}>✕</button>
+              <IconButton name="x" title={t("Not watched after all")} onClick={() => fb.unsee(r.id)} />
             )}
           </div>
         )}
+        </div>
         <div className="tile-title" title={r.title}>{r.title}</div>
         <div className="muted small">{[r.year, shortDate(r.at)].filter(Boolean).join(" · ")}</div>
       </div>
@@ -136,8 +139,8 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
         {toggle}
         <select value={rating} onChange={(e) => setRating(e.target.value as RatingFilter)}>
           <option value="any">{t("Any rating")}</option>
-          <option value="liked">👍 {t("Liked")}</option>
-          <option value="disliked">👎 {t("Didn't like")}</option>
+          <option value="liked">{t("Liked")}</option>
+          <option value="disliked">{t("Didn't like")}</option>
           <option value="unrated">{t("Not rated")}</option>
         </select>
         <input className="lib-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter by title…")} />
@@ -159,8 +162,8 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
                 {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter">🎬</div>}
                 <div className="rate-card-title" title={r.title}>{r.title}</div>
                 <div className="rate-group">
-                  <button className="ghost xs" title={t("Liked it")} onClick={() => fb.like(hit(r))}>👍</button>
-                  <button className="ghost xs" title={t("Didn't like it")} onClick={() => fb.dislike(hit(r))}>👎</button>
+                  <IconButton name="up" title={t("Liked it")} onClick={() => fb.like(hit(r))} />
+                  <IconButton name="down" title={t("Didn't like it")} onClick={() => fb.dislike(hit(r))} />
                 </div>
               </div>
             ))}
