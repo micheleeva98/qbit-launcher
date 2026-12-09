@@ -1,14 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, epKey, Settings, TmdbItem } from "./api";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 import { haveEpisode, tryDownloadEpisode } from "./tv";
-import type { DownloadView } from "./useDownloads";
+import { notify, type DownloadView } from "./useDownloads";
 
 const CHECK_EVERY_MS = 6 * 3600_000;
 /** Auto-download retries for episodes with no release yet: this often, for this long. */
 const RETRY_EVERY_MS = 3600_000;
 const PENDING_MAX_MS = 14 * 24 * 3600_000;
-const FIRST_CHECK_DELAY_MS = 30_000;
+const FIRST_CHECK_DELAY_MS = 8_000;
 const MAX_ALERTS = 60;
 
 export interface FollowedShow {
@@ -127,6 +127,8 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
       lastFull.current = Date.now();
       setChecking(true);
     }
+    // new episodes found this round: one desktop notification at the end
+    const announced: string[] = [];
     try {
       for (const f of dataRef.current.shows) {
         const now = Date.now();
@@ -169,6 +171,7 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
             read: false,
             note: notes[freshKeys[i]],
           }));
+          for (const a of alerts) if (!dataRef.current.alerts.some((o) => o.id === a.id)) announced.push(`${a.title} ${a.episode}`);
           update((d) => {
             // unfollowed meanwhile: drop the result
             if (!d.shows.some((x) => x.id === f.id)) return d;
@@ -198,6 +201,11 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
           // try again next round
         }
       }
+      if (announced.length)
+        notify(
+          tn(announced.length, "New episode: {x}", "{n} new episodes", { x: announced[0] }),
+          announced.length > 1 ? announced.join(", ") : t("Details in the 🔔 alerts."),
+        );
     } finally {
       running.current = false;
       setChecking(false);

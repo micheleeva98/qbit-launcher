@@ -2,7 +2,8 @@ import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { api, MovieHit, NamedRef } from "./api";
 import { useNav } from "./nav";
-import { Poster } from "./Posters";
+import { Poster, SuggestionActions } from "./Posters";
+import { useFeedbackCtx } from "./useFeedback";
 
 export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keyword?: NamedRef }) {
   const nav = useNav();
@@ -40,6 +41,7 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
       .finally(() => setLoading(false));
   }
 
+  const fb = useFeedbackCtx();
   const title = [genre?.name, keyword && `“${keyword.name}”`].filter(Boolean).join(" · ");
   return (
     <div className="discover">
@@ -59,8 +61,10 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
       <p className="muted small">{t("Most popular first. Only movies already out on digital or Blu-ray.")}</p>
       {error && <div className="error">{error}</div>}
       <div className="poster-grid">
-        {items.map((m) => (
-          <Poster key={m.id} m={m} />
+        {items.filter((m) => !fb.hidden(m.id) || fb.justSeen(m.id)).map((m) => (
+          <Poster key={m.id} m={m}>
+            <SuggestionActions m={m} />
+          </Poster>
         ))}
       </div>
       {!loading && !error && items.length === 0 && <div className="muted">{t("No movies found.")}</div>}

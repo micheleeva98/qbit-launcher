@@ -109,11 +109,17 @@ export default function App() {
   });
   // Background events: cleanup deleted something; window closed to the tray.
   useEffect(() => {
+    // Cleanup that ran before this window was listening (e.g. right at start) is waiting in the backend.
+    const showDeleted = () =>
+      api
+        .takeAutoDeleted()
+        .then((titles) => {
+          if (titles.length) notify(tn(titles.length, "Deleted {n} watched download", "Deleted {n} watched downloads"), titles.join(", "));
+        })
+        .catch(() => {});
+    showDeleted();
     const offs = [
-      listen<string[]>("auto-deleted", (e) => {
-        const titles = e.payload;
-        if (titles.length) notify(tn(titles.length, "Deleted {n} watched download", "Deleted {n} watched downloads"), titles.join(", "));
-      }),
+      listen("auto-deleted", showDeleted),
       listen("closed-to-tray", () => {
         if (localStorage.getItem("trayHint") === "1") return;
         localStorage.setItem("trayHint", "1");

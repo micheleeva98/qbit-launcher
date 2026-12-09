@@ -252,7 +252,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 - *When less than N GB are free, delete watched downloads early* (0 = off, the default): same rule,
   oldest last Play first, only as many as needed, never **Keep**-protected ones or what's playing.
 - Housekeeping runs in the background every 10 s while the app is open, even minimized.
-- *Closing the window keeps the app running in the tray* (on by default): cleanup, followed shows and
+- *Closing the window keeps the app running in the tray* (off by default: closing quits): cleanup, followed shows and
   the next-episode queue keep working. Tray icon: click to open, right-click → **Quit**. Starting the
   app again while it runs just brings it to the front. *Start with Windows* (off by default) starts it
   in the tray at login.
@@ -295,7 +295,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.11.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.12.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -360,7 +360,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Add in qBittorrent by hand a magnet, then Download & play the same release in the app → it is
       adopted (shows in the Library) instead of "duplicate"
 - [ ] Mini window shows the same progress as the main window (it no longer polls on its own)
-- [ ] 0.9.0: close the window → a notification says it's still running; tray icon click reopens it;
+- [ ] 0.12.0: close the window → the app quits. With *keep running in the tray* on: a notification says it's still running; tray icon click reopens it;
       right-click → Quit closes it; starting the app again while in the tray opens the same window
 - [ ] Settings → *Start with Windows* → sign out and in → the app starts in the tray
 - [ ] Open a movie in VLC and close it within a minute → it does **not** count as watched (no 🧹 Free up)
@@ -378,6 +378,9 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.11.0: scroll down Home → open a movie → Back → same spot; same after switching tabs
 - [ ] Watched: hover a rated poster → the badge hides, 👍 👎 ✕ show at the bottom; *Rate these* cards are even
 - [ ] 🍿 Tonight: a *Wildcard* is never in a genre you rate well; low-rated movies (< 6.5) rarely show
+- [ ] 0.12.0: drag a row with the mouse (a drag doesn't open a movie); the wheel scrolls the page; arrows centred
+- [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
+- [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 
 ### Troubleshooting
 

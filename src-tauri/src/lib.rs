@@ -46,6 +46,8 @@ struct AppState {
     qbt_restart_at: Mutex<i64>,
     /// unix time the background housekeeping last ran fine (health check)
     housekeeping_at: Mutex<i64>,
+    /// titles auto-deleted and not yet shown to the user (kept until the window takes them)
+    auto_deleted: Mutex<Vec<String>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -807,6 +809,7 @@ pub fn run() {
             save_feedback,
             library::start_download,
             library::list_downloads,
+            library::take_auto_deleted,
             library::play_download,
             library::detect_player,
             library::show_in_folder,

@@ -623,4 +623,13 @@ export const IT: Record<string, string> = {
   "≤720p": "≤720p",
   "Best res": "Max risoluzione",
   "Fastest": "Più rapido",
+  "Not this release?": "Non questa release?",
+  "Skip it and never pick it again?": "Saltarla e non sceglierla mai più?",
+  "Skip release": "Salta release",
+  "Already watched: moves it to Watched and off the watchlist": "Già visto: lo sposta in Visti e lo toglie dalla watchlist",
+  "{n} download is ready to play": "{n} download pronto da guardare",
+  "{n} downloads are ready to play": "{n} download pronti da guardare",
+  "New episode: {x}": "Nuovo episodio: {x}",
+  "{n} new episodes": "{n} nuovi episodi",
+  "Details in the 🔔 alerts.": "Dettagli negli avvisi 🔔.",
 };

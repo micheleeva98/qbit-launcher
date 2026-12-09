@@ -745,3 +745,15 @@ button.icon-btn.ic-x:hover { color: #fff; border-color: #ffffff40; }
 .bar-buffer { box-shadow: 0 0 10px #3d7eff66; }
 .is-ready .bar-buffer { box-shadow: 0 0 10px #2ea04380; }
 .month-head { color: #dfe6f1; }
+
+/* 0.12.0: draggable rows, centred arrows, quiet "not this release" */
+.srow > .row { cursor: grab; }
+.srow > .row.dragging { cursor: grabbing; user-select: none; }
+.srow > .row.dragging * { pointer-events: none; }
+.srow > .row img { -webkit-user-drag: none; user-select: none; }
+button.srow-btn { display: grid; place-items: center; font-size: 0; line-height: 0; }
+button.srow-btn svg { display: block; }
+.skip-release { color: var(--muted) !important; font-size: 12px; opacity: 0.75; }
+.skip-release:hover { color: #cfd6e2 !important; opacity: 1; }
+.skip-ask { display: inline-flex; align-items: center; gap: var(--sp-2); color: #f0c674; }
+.poster-cell .rate .seen-btn.on { background: #16341fcc; border-color: #2f7a4d; }

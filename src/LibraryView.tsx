@@ -413,7 +413,7 @@ export function MoreMenu({
               )}
               <button onClick={act(() => navigator.clipboard?.writeText(d.meta?.releaseName || d.name).catch(() => {}))}>📋 {t("Copy release name")}</button>
               <div className="more-sep" />
-              <button className="danger-text" onClick={() => setPage("bad")}>⛔ {t("Bad release: block and replace…")}</button>
+              <button className="danger-text" onClick={() => setPage("bad")}>{t("Bad release: block and replace…")}</button>
               <button className="danger-text" onClick={() => setPage("remove")}>🗑 {t("Remove…")}</button>
             </>
           )}

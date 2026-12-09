@@ -209,10 +209,16 @@ pub async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdRe
 /// again if it was closed.
 pub fn spawn_housekeeping(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // first round soon after start (catches up on what came due while the app was closed)
+        let mut wait = 3;
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
             let state = app.state::<AppState>();
-            let Some(c) = state.client.read().await.clone() else { continue };
+            let Some(c) = state.client.read().await.clone() else {
+                wait = 2; // not connected yet: look again shortly
+                continue;
+            };
+            wait = 10;
             match collect(&app, &state, &c).await {
                 Ok(snap) => {
                     housekeeping(&app, &state, &c, snap).await;
@@ -223,6 +229,12 @@ pub fn spawn_housekeeping(app: AppHandle) {
             }
         }
     });
+}
+
+/// Titles deleted by cleanup since the last call (the window shows one notification).
+#[tauri::command]
+pub async fn take_auto_deleted(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    Ok(std::mem::take(&mut *state.auto_deleted.lock().await))
 }
 
 /// Hash of the download our player has open right now.
@@ -305,7 +317,10 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
             .filter_map(|h| snap.statuses.iter().find(|s| &s.hash == h))
             .map(|s| s.meta.as_ref().map(|m| m.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| s.name.clone()))
             .collect();
-        let _ = app.emit("auto-deleted", titles);
+        // Kept until the window takes them: a notice isn't lost if the window
+        // isn't listening yet (just started) or is hidden in the tray.
+        state.auto_deleted.lock().await.extend(titles);
+        let _ = app.emit("auto-deleted", ());
     }
     if deleted.is_empty() && seed_stopped.is_empty() && released.is_empty() {
         return;

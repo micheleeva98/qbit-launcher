@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { useEffect, useState } from "react";
 import { api, Person } from "./api";
-import { Poster } from "./Posters";
+import { Poster, SuggestionActions } from "./Posters";
 
 export default function PersonView({ id }: { id: number }) {
   const [p, setP] = useState<Person | null>(null);
@@ -42,7 +42,9 @@ export default function PersonView({ id }: { id: number }) {
       </div>
       <div className="poster-grid">
         {movies.map((m) => (
-          <Poster key={m.id} m={m} sub={m.role} />
+          <Poster key={m.id} m={m} sub={m.role}>
+            {m.media !== "tv" && <SuggestionActions m={m} keepSeen />}
+          </Poster>
         ))}
       </div>
     </div>

@@ -9,8 +9,21 @@ import { useFeedbackCtx } from "./useFeedback";
 /** One clickable poster: title, year and an optional extra line. */
 /** "Already watched" / "Not interested" buttons for suggestion cards. After
  * "Seen" the card stays for a few seconds and asks whether you liked it. */
-export function SuggestionActions({ m, like }: { m: MovieHit; like?: boolean }) {
+export function SuggestionActions({ m, like, keepSeen }: { m: MovieHit; like?: boolean; keepSeen?: boolean }) {
   const fb = useFeedbackCtx();
+  // Lists that keep seen movies (a person's filmography): show the state and let you undo or rate it.
+  if (keepSeen && fb.isSeen(m.id) && !fb.justSeen(m.id)) {
+    const v = fb.rating(m.id);
+    return (
+      <div className="rate">
+        <button className="ghost xs seen-btn on" title={t("Undo Seen")} onClick={() => fb.unsee(m.id)}><Icon name="check" size={13} /> {t("Seen")}</button>
+        <span className="rate-group">
+          <IconButton name="up" on={v === "liked"} title={t("Liked it")} onClick={() => (v === "liked" ? fb.clearRating(m.id) : fb.like(m))} />
+          <IconButton name="down" on={v === "disliked"} title={t("Didn't like it")} onClick={() => (v === "disliked" ? fb.clearRating(m.id) : fb.dislike(m))} />
+        </span>
+      </div>
+    );
+  }
   if (fb.justSeen(m.id))
     return (
       <div className="rate seen-prompt">

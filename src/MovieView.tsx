@@ -336,10 +336,10 @@ function BestRelease({
               {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
             </div>
             <div className="release-name muted small" title={best.fileName}>
-              {best.fileName}{" "}
-              <button className="link small" title={t("Known bad (fake, broken, out of sync)? Never pick it again")} onClick={() => block(best)}>
-                ⛔ {t("Block")}
-              </button>
+              {best.fileName}
+            </div>
+            <div>
+              <SkipRelease onSkip={() => block(best)} />
             </div>
           </div>
           <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
@@ -477,5 +477,23 @@ function Keywords({ keywords, tv }: { keywords: NamedRef[]; tv: boolean }) {
       {more > 0 && <button className="chip chip-more" onClick={() => setAll(true)}>{t("+{n} more", { n: more })}</button>}
       {all && keywords.length > KEYWORDS_SHOWN && <button className="chip chip-more" onClick={() => setAll(false)}>{t("Show less")}</button>}
     </div>
+  );
+}
+
+/** "Not this release": quiet link, asks once, then never picks that release again. */
+function SkipRelease({ onSkip }: { onSkip: () => void }) {
+  const [ask, setAsk] = useState(false);
+  if (!ask)
+    return (
+      <button className="link small skip-release" title={t("Known bad (fake, broken, out of sync)? Never pick it again")} onClick={() => setAsk(true)}>
+        {t("Not this release?")}
+      </button>
+    );
+  return (
+    <span className="skip-ask small">
+      {t("Skip it and never pick it again?")}
+      <button className="ghost xs" onClick={onSkip}>{t("Skip release")}</button>
+      <button className="link small" onClick={() => setAsk(false)}>{t("Cancel")}</button>
+    </span>
   );
 }

@@ -1,24 +1,18 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 
-/** wheel events closer together than this belong to one gesture */
-const GESTURE_GAP_MS = 400;
-/** time of the wheel event before the current one (anywhere in the window) */
-let prevWheel = 0;
-let lastWheel = 0;
-if (typeof window !== "undefined")
-  window.addEventListener(
-    "wheel",
-    () => {
-      prevWheel = lastWheel;
-      lastWheel = Date.now();
-    },
-    { passive: true, capture: true },
-  );
+/** pixels the mouse must move before a press becomes a drag */
+const DRAG_PX = 6;
+
+const Chevron = ({ dir }: { dir: "left" | "right" }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={dir === "left" ? "m15 18-6-6 6-6" : "m9 18 6-6-6-6"} />
+  </svg>
+);
 
 /**
- * A horizontal row without a visible scrollbar: ‹ › buttons on hover, the
- * mouse wheel scrolls sideways, and the edges fade when there's more.
+ * A horizontal row without a visible scrollbar: ‹ › buttons on hover, drag
+ * with the mouse, trackpad swipes, and the edges fade when there's more.
  */
 export default function ScrollRow({ children, className = "" }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -38,28 +32,57 @@ export default function ScrollRow({ children, className = "" }: { children: Reac
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    // Vertical wheel scrolls the row sideways, but only for a wheel gesture
-    // that starts on the row (one carried over from scrolling the page keeps
-    // scrolling the page), and only while the row can still move that way.
-    let engaged = false;
-    const onWheel = (e: WheelEvent) => {
-      if (lastWheel - prevWheel > GESTURE_GAP_MS) engaged = true;
-      if (!engaged || Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 0) return;
-      if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;
-      e.preventDefault();
-      el.scrollBy({ left: e.deltaY * 1.5 });
+    // Drag with the mouse to scroll (trackpads and touch scroll natively;
+    // the mouse wheel stays for the page). A drag doesn't count as a click.
+    let down: { x: number; left: number; id: number } | null = null;
+    let dragged = false;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      down = { x: e.clientX, left: el.scrollLeft, id: e.pointerId };
+      dragged = false;
     };
-    const onLeave = () => (engaged = false);
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("mouseleave", onLeave);
+    const onMove = (e: PointerEvent) => {
+      if (!down || e.pointerId !== down.id) return;
+      const dx = e.clientX - down.x;
+      if (!dragged && Math.abs(dx) > DRAG_PX) {
+        dragged = true;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add("dragging");
+      }
+      if (dragged) el.scrollLeft = down.left - dx;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!down || e.pointerId !== down.id) return;
+      down = null;
+      el.classList.remove("dragging");
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!dragged) return;
+      dragged = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const noGhost = (e: DragEvent) => e.preventDefault();
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    el.addEventListener("click", onClick, true);
+    el.addEventListener("dragstart", noGhost);
     return () => {
       ro.disconnect();
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("mouseleave", onLeave);
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("click", onClick, true);
+      el.removeEventListener("dragstart", noGhost);
     };
   }, []);
+
+  // content can change without the row resizing (items loaded, a card hidden)
+  useEffect(() => update());
 
   const page = (dir: 1 | -1) => {
     const el = ref.current;
@@ -69,13 +92,13 @@ export default function ScrollRow({ children, className = "" }: { children: Reac
   return (
     <div className={`srow ${edges.left ? "more-left" : ""} ${edges.right ? "more-right" : ""}`}>
       {edges.left && (
-        <button type="button" className="srow-btn left" aria-label={t("Previous")} tabIndex={-1} onClick={() => page(-1)}>‹</button>
+        <button type="button" className="srow-btn left" aria-label={t("Previous")} tabIndex={-1} onClick={() => page(-1)}><Chevron dir="left" /></button>
       )}
       <div ref={ref} className={`row ${className}`} onScroll={update}>
         {children}
       </div>
       {edges.right && (
-        <button type="button" className="srow-btn right" aria-label={t("Next")} tabIndex={-1} onClick={() => page(1)}>›</button>
+        <button type="button" className="srow-btn right" aria-label={t("Next")} tabIndex={-1} onClick={() => page(1)}><Chevron dir="right" /></button>
       )}
     </div>
   );
