@@ -35,7 +35,7 @@ export function continueEntries(items: DownloadView[]): Entry[] {
       const k = e && epKey(e.season, e.episode);
       const playable = d.mainFile.progress >= 1 || !!d.ready?.ready;
       if (e && k && playable && !m.watchedEpisodes.includes(k) && !m.positions?.[e.name])
-        out.push({ key: `${d.hash}:next`, d, file: e.index, ep: k, pos: null, at: m.watchedAt ?? 0 });
+        out.push({ key: `${d.hash}:next`, d, file: e.index, ep: k, pos: null, at: m.lastPlayedAt ?? m.watchedAt ?? 0 });
     }
   }
   return out.sort((a, b) => b.at - a.at).slice(0, 12);

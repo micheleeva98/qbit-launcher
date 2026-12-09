@@ -41,7 +41,11 @@ export default function ShowView({
   const libCtx = useContext(LibCtx);
   useEffect(() => {
     setLangs({});
-    getShowLangs(id).then(setLangs);
+    let alive = true;
+    getShowLangs(id).then((l) => alive && setLangs(l));
+    return () => {
+      alive = false;
+    };
   }, [id]);
   const showPrefs = withShowLangs(prefs, langs);
   const saveLangs = (l: ShowLangs) => {
@@ -50,9 +54,16 @@ export default function ShowView({
   };
 
   useEffect(() => {
+    // another show opened from this page: start clean (no old season or error)
+    setShow(null);
+    setError(null);
+    setSeason(null);
+    setEpisodes(null);
+    let alive = true;
     api
       .tmdbTv(id)
       .then((s) => {
+        if (!alive) return;
         setShow(s);
         const regular = s.seasons.filter((x) => x.number > 0);
         // start at the first season with unwatched episodes
@@ -60,14 +71,24 @@ export default function ShowView({
         const firstOpen = regular.find((x) => watched.filter((k) => k.startsWith(epKey(x.number, 0).slice(0, 3))).length < x.episodeCount);
         setSeason((firstOpen ?? regular[0] ?? s.seasons[0])?.number ?? 1);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+    };
   }, [id]);
 
   useEffect(() => {
     if (season === null) return;
     setEpisodes(null);
     setPanel(null);
-    api.tmdbSeason(id, season).then(setEpisodes).catch((e) => setError(String(e)));
+    let alive = true;
+    api
+      .tmdbSeason(id, season)
+      .then((e) => alive && setEpisodes(e))
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+    };
   }, [id, season]);
 
   const lib = useMemo(() => libraryEpisodes(items, id), [items, id]);

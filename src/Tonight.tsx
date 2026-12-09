@@ -90,15 +90,21 @@ export const prefsKey = (p: Prefs) => JSON.stringify({ ...p, sizeMode: "fastest"
  * enough instead of waiting for every plugin (the slow ones time out).
  * `track` gets an abort function while the search runs.
  */
-export function quickRelease(movie: TmdbItem, fast: Prefs, bothTitles: boolean, track: (abort: (() => void) | null) => void): Promise<Ranked | null> {
+export function quickRelease(
+  movie: TmdbItem,
+  fast: Prefs,
+  bothTitles: boolean,
+  track: (abort: (() => void) | null) => void,
+): Promise<Ranked | null | undefined> {
   const queries = queriesFor(movie);
   const results: SearchResult[] = [];
   const started = Date.now();
-  return new Promise<Ranked | null>((resolve) => {
+  // undefined = stopped before the answer: not a "nothing found" to remember
+  return new Promise<Ranked | null | undefined>((resolve) => {
     let settled = false;
     let h: SearchHandle | undefined;
     let timer: number | undefined;
-    const settle = (best: Ranked | null) => {
+    const settle = (best: Ranked | null | undefined) => {
       if (settled) return;
       settled = true;
       track(null);
@@ -114,7 +120,7 @@ export function quickRelease(movie: TmdbItem, fast: Prefs, bothTitles: boolean, 
       const best = rankReleases(results, movie, fast).ranked[0];
       if (best && best.nbSeeders >= GOOD_SEEDS) finish(results);
     };
-    track(() => settle(null));
+    track(() => settle(undefined));
     h = searchReleases(
       bothTitles ? queries : queries.slice(0, 1),
       (batch) => {
@@ -217,7 +223,7 @@ export function TonightPrecheck() {
         // Step aside as soon as you (or anything else) starts searching.
         if (stopped || !searchesIdle()) return;
         const best = await quickRelease(m, fast, bothTitles, (a) => (abort = a));
-        if (stopped) return;
+        if (stopped || best === undefined) return;
         cacheRelease(m.id, key, best);
       }
     };
@@ -286,7 +292,7 @@ export default function Tonight() {
       mine = a;
       if (a) searches.current.add(a);
     });
-    if (run.current !== runId) return null;
+    if (run.current !== runId || best === undefined) return null;
     cacheRelease(c.movie.id, key, best);
     return best;
   }
@@ -317,7 +323,7 @@ export default function Tonight() {
   async function find() {
     if (!prefs) return;
     // Asked for others without starting any: nudge away from those.
-    if (picks?.length && !Object.keys(started).length) for (const p of picks) learn(p.movie, "skipped");
+    if (picks?.length && !picks.some((p) => started[p.movie.id])) for (const p of picks) learn(p.movie, "skipped");
     const id = ++run.current;
     const alive = () => run.current === id;
     stopAll();

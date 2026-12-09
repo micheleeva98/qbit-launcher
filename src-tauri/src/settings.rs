@@ -120,7 +120,7 @@ impl Default for Settings {
             max_download_kbs: 0,
             max_upload_kbs: 100,
             auto_start_qbt: true,
-            close_to_tray: true,
+            close_to_tray: false,
             start_with_windows: false,
             setup_done: false,
             auto_next_episode: true,
@@ -158,7 +158,8 @@ pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// 1: size "fastest" and "prefer SDR" became the defaults (v0.6.1).
-const DEFAULTS_VERSION: u32 = 1;
+/// 2: closing the window quits the app; close to tray is opt-in (v0.12.0).
+const DEFAULTS_VERSION: u32 = 2;
 
 pub fn load(app: &AppHandle) -> Settings {
     let s: Settings = path(app).ok().and_then(|p| crate::store::read_json(&p)).unwrap_or_default();
@@ -175,8 +176,46 @@ fn migrate(mut s: Settings) -> Settings {
             s.prefs.dynamic_range = "prefer-sdr".into();
         }
     }
+    if s.defaults_version < 2 {
+        // close-to-tray was on by default in 0.9–0.11; nobody opted in on purpose yet
+        s.close_to_tray = false;
+    }
     s.defaults_version = DEFAULTS_VERSION;
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_defaults_move_once_custom_values_stay() {
+        let old: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"balanced","dynamicRange":"any"}}"#).unwrap();
+        assert_eq!(old.defaults_version, 0);
+        let m = migrate(old);
+        assert_eq!(m.prefs.size_mode, "fastest");
+        assert_eq!(m.prefs.dynamic_range, "prefer-sdr");
+        let custom: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"best","dynamicRange":"hdr"}}"#).unwrap();
+        let m = migrate(custom);
+        assert_eq!(m.prefs.size_mode, "best");
+        assert_eq!(m.prefs.dynamic_range, "hdr");
+        // after migration, a user going back to "balanced" keeps it
+        let mut again = m.clone();
+        again.prefs.size_mode = "balanced".into();
+        assert_eq!(migrate(again).prefs.size_mode, "balanced");
+        assert_eq!(Settings::default().defaults_version, DEFAULTS_VERSION);
+    }
+
+    #[test]
+    fn old_installs_quit_on_close() {
+        let s = migrate(Settings { close_to_tray: true, defaults_version: 1, ..Default::default() });
+        assert!(!s.close_to_tray);
+        assert_eq!(s.defaults_version, DEFAULTS_VERSION);
+        // a choice made after the migration sticks
+        let s = migrate(Settings { close_to_tray: true, defaults_version: 2, ..Default::default() });
+        assert!(s.close_to_tray);
+        assert!(!Settings::default().close_to_tray);
+    }
 }
 
 pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
@@ -216,28 +255,5 @@ pub fn os_password(username: &str) -> Option<String> {
 pub fn store_os_password(username: &str, pw: &str) {
     if let Some(e) = os_entry(username) {
         let _ = e.set_password(pw);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn old_defaults_move_once_custom_values_stay() {
-        let old: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"balanced","dynamicRange":"any"}}"#).unwrap();
-        assert_eq!(old.defaults_version, 0);
-        let m = migrate(old);
-        assert_eq!(m.prefs.size_mode, "fastest");
-        assert_eq!(m.prefs.dynamic_range, "prefer-sdr");
-        let custom: Settings = serde_json::from_str(r#"{"prefs":{"sizeMode":"best","dynamicRange":"hdr"}}"#).unwrap();
-        let m = migrate(custom);
-        assert_eq!(m.prefs.size_mode, "best");
-        assert_eq!(m.prefs.dynamic_range, "hdr");
-        // after migration, a user going back to "balanced" keeps it
-        let mut again = m.clone();
-        again.prefs.size_mode = "balanced".into();
-        assert_eq!(migrate(again).prefs.size_mode, "balanced");
-        assert_eq!(Settings::default().defaults_version, DEFAULTS_VERSION);
     }
 }

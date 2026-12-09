@@ -348,6 +348,7 @@ export const api = {
   fillMeta: (hash: string, info: DownloadMeta) => invoke<void>("fill_meta", { hash, info }),
   getFeedback: () => invoke<Partial<Feedback>>("get_feedback"),
   saveFeedback: (data: Feedback) => invoke<void>("save_feedback", { data }),
+  takeAutoDeleted: () => invoke<string[]>("take_auto_deleted"),
   loadSettings: () => invoke<StoredSettings>("load_settings"),
   connect: (url: string, username: string, password: string | null, rememberPassword: boolean) =>
     invoke<Connected>("connect", { url, username, password, rememberPassword }),

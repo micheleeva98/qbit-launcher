@@ -1,4 +1,6 @@
 import { locale, t, tn } from "./i18n";
+import { Icon } from "./Icon";
+import { useFeedbackCtx } from "./useFeedback";
 import { useState } from "react";
 import { formatRuntime } from "./MovieView";
 import { formatSize } from "./api";
@@ -9,6 +11,7 @@ type Sort = "added" | "title" | "year";
 
 export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void }) {
   const w = useWatchlistCtx();
+  const fb = useFeedbackCtx();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
   const [q, setQ] = useState("");
@@ -84,6 +87,16 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
             </div>
             <div className="tile-actions">
               <button className="ghost xs" onClick={() => onOpen(it.tmdbId)}>{t("Open")}</button>
+              <button
+                className="ghost xs seen-btn"
+                title={t("Already watched: moves it to Watched and off the watchlist")}
+                onClick={() => {
+                  fb.markSeen({ id: it.tmdbId, title: it.title, originalTitle: "", year: it.year, posterUrl: it.posterUrl, overview: "", popularity: 0, voteCount: 0 });
+                  w.remove(it.tmdbId);
+                }}
+              >
+                <Icon name="check" size={13} /> {t("Seen")}
+              </button>
               <button className="ghost danger xs" title={t("Remove from the watchlist")} onClick={() => w.remove(it.tmdbId)}>
                 <span className="ic">✕</span>
                 {t("Remove")}

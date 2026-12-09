@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
@@ -91,9 +91,10 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
     filling.current.add(v.hash);
     try {
       let id = v.meta?.tmdbId ?? null;
-      const tv = v.meta?.media === "tv";
+      const p = parseRelease(v.meta?.releaseName || v.name);
+      // info lost entirely: a season/episode tag means a TV show (searching movies would mislabel it)
+      const tv = v.meta?.media === "tv" || (!v.meta?.media && p.season !== undefined);
       if (!id) {
-        const p = parseRelease(v.meta?.releaseName || v.name);
         if (!p.title) return;
         const hits = tv ? await api.tmdbSearchTv(p.title, p.year) : await api.tmdbSearchMovies(p.title, p.year);
         id = hits[0]?.id ?? null;
@@ -109,6 +110,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         runtime: m.runtime,
         releaseName: v.name,
         certification: m.certification,
+        media: tv ? "tv" : "movie",
       });
     } catch {
       // no TMDB key / not found: keep the plain name
@@ -119,6 +121,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   /** files that were judged ready once: they stay ready, so Play doesn't flip back */
   const wasReady = useRef(new Set<string>());
   const notified = useRef(new Set<string>());
+  // (persisted: see loadNotified)
   const first = useRef(true);
   const timer = useRef<number | undefined>(undefined);
 
@@ -155,18 +158,30 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         }
         return { ...d, speed, ready };
       });
+      // "Ready to play" once per file (each episode of a pack gets its own).
+      // Files that became ready while the app was closed are announced when it
+      // opens: what was already announced is remembered between runs.
+      if (first.current) for (const k of loadNotified()) notified.current.add(k);
+      const fresh: { v: DownloadView; key: string }[] = [];
       for (const v of views) {
         if (!v.ready?.ready) continue;
-        // once per file: each episode of a pack gets its own notification
         const key = `${v.hash}:${v.mainFile?.index ?? 0}`;
-        // Don't notify for things that were already ready when the app opened.
-        if (!first.current && !notified.current.has(key)) {
-          const ep = v.meta?.media === "tv" ? v.episodes?.find((e) => e.index === v.mainFile?.index) : undefined;
-          const title = (v.meta?.title ?? v.name) + (ep ? ` · ${epKey(ep.season, ep.episode)}` : "");
-          notify(t("{x} is ready to play", { x: title }), v.complete ? t("Download complete.") : t("Enough is buffered to start watching (estimate)."));
-        }
+        if (!notified.current.has(key)) fresh.push({ v, key });
         notified.current.add(key);
       }
+      // First run with this feature: remember what's there without announcing it all.
+      const seeded = first.current && localStorage.getItem(NOTIFIED_KEY) === null;
+      const label = (v: DownloadView) => {
+        const ep = v.meta?.media === "tv" ? v.episodes?.find((e) => e.index === v.mainFile?.index) : undefined;
+        return (v.meta?.title ?? v.name) + (ep ? ` · ${epKey(ep.season, ep.episode)}` : "");
+      };
+      if (!seeded && fresh.length > 2) {
+        notify(tn(fresh.length, "{n} download is ready to play", "{n} downloads are ready to play"), fresh.map((f) => label(f.v)).join(", "));
+      } else if (!seeded) {
+        for (const { v } of fresh)
+          notify(t("{x} is ready to play", { x: label(v) }), v.complete ? t("Download complete.") : t("Enough is buffered to start watching (estimate)."));
+      }
+      if (fresh.length || first.current) saveNotified(notified.current, new Set(views.map((v) => v.hash)));
       first.current = false;
       // Subtitles: once the movie is playable (both ends are on disk, so the
       // file hash works), fetch them once if the user asked for a language.
@@ -241,4 +256,25 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
     retrySubtitle: (h) => subFor(h, false),
     nextSubtitle: (h) => subFor(h, true),
   };
+}
+
+/** "ready to play" notifications already shown, kept between runs */
+const NOTIFIED_KEY = "notifiedReady";
+
+function loadNotified(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(NOTIFIED_KEY) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+/** keeps only keys of downloads that still exist, so the list doesn't grow forever */
+function saveNotified(keys: Set<string>, hashes: Set<string>) {
+  try {
+    localStorage.setItem(NOTIFIED_KEY, JSON.stringify([...keys].filter((k) => hashes.has(k.split(":")[0]))));
+  } catch {
+    /* storage blocked: worst case a repeat notification */
+  }
 }

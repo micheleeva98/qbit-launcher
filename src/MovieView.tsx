@@ -57,8 +57,11 @@ export default function MovieView({
     const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
     const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
     // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
+    // a newer search (typed again before this one answered) wins
+    let alive = true;
     Promise.all([api.tmdbSearchMovies(q, year), api.tmdbSearchTv(q, year).catch(() => [] as MovieHit[])])
       .then(([movies, shows]) => {
+        if (!alive) return;
         const tv = shows.map((s) => ({ ...s, media: "tv" }));
         const tvFirst = tv.length > 0 && (!movies.length || tv[0].popularity > movies[0].popularity * 1.2);
         const merged: MovieHit[] = [];
@@ -70,13 +73,23 @@ export default function MovieView({
         setHits(merged);
         if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })
-      .catch((e) => setError(t("TMDB search failed: {e}", { e: String(e) })));
+      .catch((e) => alive && setError(t("TMDB search failed: {e}", { e: String(e) })));
+    return () => {
+      alive = false;
+    };
   }, [target, hasTmdbKey]);
 
   useEffect(() => {
     if (selectedId === null) return;
     setMovie(null);
-    api.tmdbMovie(selectedId).then(setMovie).catch((e) => setError(t("TMDB details failed: {e}", { e: String(e) })));
+    let alive = true;
+    api
+      .tmdbMovie(selectedId)
+      .then((m) => alive && setMovie(m))
+      .catch((e) => alive && setError(t("TMDB details failed: {e}", { e: String(e) })));
+    return () => {
+      alive = false;
+    };
   }, [selectedId]);
 
   if (!hasTmdbKey)
@@ -336,10 +349,10 @@ function BestRelease({
               {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
             </div>
             <div className="release-name muted small" title={best.fileName}>
-              {best.fileName}{" "}
-              <button className="link small" title={t("Known bad (fake, broken, out of sync)? Never pick it again")} onClick={() => block(best)}>
-                ⛔ {t("Block")}
-              </button>
+              {best.fileName}
+            </div>
+            <div>
+              <SkipRelease onSkip={() => block(best)} />
             </div>
           </div>
           <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
@@ -477,5 +490,23 @@ function Keywords({ keywords, tv }: { keywords: NamedRef[]; tv: boolean }) {
       {more > 0 && <button className="chip chip-more" onClick={() => setAll(true)}>{t("+{n} more", { n: more })}</button>}
       {all && keywords.length > KEYWORDS_SHOWN && <button className="chip chip-more" onClick={() => setAll(false)}>{t("Show less")}</button>}
     </div>
+  );
+}
+
+/** "Not this release": quiet link, asks once, then never picks that release again. */
+function SkipRelease({ onSkip }: { onSkip: () => void }) {
+  const [ask, setAsk] = useState(false);
+  if (!ask)
+    return (
+      <button className="link small skip-release" title={t("Known bad (fake, broken, out of sync)? Never pick it again")} onClick={() => setAsk(true)}>
+        {t("Not this release?")}
+      </button>
+    );
+  return (
+    <span className="skip-ask small">
+      {t("Skip it and never pick it again?")}
+      <button className="ghost xs" onClick={onSkip}>{t("Skip release")}</button>
+      <button className="link small" onClick={() => setAsk(false)}>{t("Cancel")}</button>
+    </span>
   );
 }

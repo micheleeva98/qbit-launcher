@@ -413,7 +413,7 @@ export function MoreMenu({
               )}
               <button onClick={act(() => navigator.clipboard?.writeText(d.meta?.releaseName || d.name).catch(() => {}))}>📋 {t("Copy release name")}</button>
               <div className="more-sep" />
-              <button className="danger-text" onClick={() => setPage("bad")}>⛔ {t("Bad release: block and replace…")}</button>
+              <button className="danger-text" onClick={() => setPage("bad")}>{t("Bad release: block and replace…")}</button>
               <button className="danger-text" onClick={() => setPage("remove")}>🗑 {t("Remove…")}</button>
             </>
           )}
@@ -497,7 +497,8 @@ function DownloadingQueue({ list, highlight }: { list: DownloadView[]; highlight
 function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: number | null }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const lib = items.reduce((s, d) => s + (d.mainFile?.size ?? d.size), 0);
+  // the selected files of each download (a season pack: every wanted episode, not only the next one)
+  const lib = items.reduce((s, d) => s + d.size, 0);
   // watched to the end (TV: every episode), not kept, not playing half way
   const done = items.filter((d) => d.fullyWatched && !d.meta?.keep);
   const doneSize = done.reduce((s, d) => s + d.size, 0);
