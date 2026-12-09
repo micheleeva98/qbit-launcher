@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, MovieHit, NamedRef } from "./api";
 import { useNav } from "./nav";
 import { Poster, SuggestionActions } from "./Posters";
@@ -24,12 +24,16 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
     load(1, true);
   }, [genre?.id, keyword?.id]);
 
+  // genre/keyword changed while a page was loading: that page is dropped
+  const req = useRef(0);
   function load(p: number, reset = false) {
+    const my = ++req.current;
     setLoading(true);
     setError(null);
     api
       .tmdbBrowse(genre?.id ?? null, keyword?.id ?? null, p)
       .then((r) => {
+        if (my !== req.current) return;
         setItems((x) => {
           const merged = reset ? r.results : [...x, ...r.results];
           return merged.filter((m, i) => merged.findIndex((y) => y.id === m.id) === i);
@@ -37,8 +41,8 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
         setPages(r.totalPages);
         setPage(p);
       })
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => my === req.current && setError(String(e)))
+      .finally(() => my === req.current && setLoading(false));
   }
 
   const fb = useFeedbackCtx();

@@ -89,7 +89,7 @@ export function newEpisodes(known: string | null, last: { season: number; episod
   return out;
 }
 
-/** Followed TV shows, checked for new episodes while the app is open. Alerts are in-app only. */
+/** Followed TV shows, checked for new episodes while the app is open. Alerts in the 🔔 panel, plus a desktop notification. */
 export function useFollows(enabled: boolean, settings: Settings | null, items: DownloadView[]): FollowsCtx {
   const [data, setData] = useState<FollowStore>({ shows: [], alerts: [] });
   const [checking, setChecking] = useState(false);

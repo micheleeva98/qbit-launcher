@@ -97,6 +97,10 @@ export default function App() {
   );
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
+  // a language previewed in Settings and not saved ends when you leave Settings (any tab)
+  useEffect(() => {
+    if (view !== "settings") setPreviewLang(null);
+  }, [view]);
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");
   const toggleTv = () =>
     setTvMode((v) => {
@@ -120,6 +124,7 @@ export default function App() {
     showDeleted();
     const offs = [
       listen("auto-deleted", showDeleted),
+      listen("mini-closed", () => setMini(false)),
       listen("closed-to-tray", () => {
         if (localStorage.getItem("trayHint") === "1") return;
         localStorage.setItem("trayHint", "1");

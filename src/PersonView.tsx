@@ -10,7 +10,14 @@ export default function PersonView({ id }: { id: number }) {
   useEffect(() => {
     setP(null);
     setError(null);
-    api.tmdbPerson(id).then(setP).catch((e) => setError(String(e)));
+    let alive = true;
+    api
+      .tmdbPerson(id)
+      .then((x) => alive && setP(x))
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+    };
   }, [id]);
 
   if (error) return <div className="notice error">{error}</div>;

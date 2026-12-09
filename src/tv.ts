@@ -92,7 +92,10 @@ export function haveEpisode(items: DownloadView[], showId: number, season: numbe
     (d) =>
       d.meta?.media === "tv" &&
       d.meta.tmdbId === showId &&
-      ((d.meta.season === season && d.meta.episode === episode) || d.episodes?.some((e) => epKey(e.season, e.episode) === key)),
+      ((d.meta.season === season && d.meta.episode === episode) ||
+        d.episodes?.some((e) => epKey(e.season, e.episode) === key) ||
+        // a whole-season pack still getting its file list from peers
+        (!d.mainFile && d.meta.season === season && d.meta.episode == null && !d.meta.wantedEpisodes?.length)),
   );
 }
 

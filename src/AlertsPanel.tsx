@@ -3,7 +3,7 @@ import { locale, t } from "./i18n";
 import { useNav } from "./nav";
 import { useFollowsCtx } from "./useFollows";
 
-/** 🔔 in the top bar: new episodes of shows you follow (in-app only). */
+/** 🔔 in the top bar: new episodes of shows you follow. */
 export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void }) {
   const f = useFollowsCtx();
   const nav = useNav();

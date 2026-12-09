@@ -57,8 +57,11 @@ export default function MovieView({
     const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
     const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
     // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
+    // a newer search (typed again before this one answered) wins
+    let alive = true;
     Promise.all([api.tmdbSearchMovies(q, year), api.tmdbSearchTv(q, year).catch(() => [] as MovieHit[])])
       .then(([movies, shows]) => {
+        if (!alive) return;
         const tv = shows.map((s) => ({ ...s, media: "tv" }));
         const tvFirst = tv.length > 0 && (!movies.length || tv[0].popularity > movies[0].popularity * 1.2);
         const merged: MovieHit[] = [];
@@ -70,13 +73,23 @@ export default function MovieView({
         setHits(merged);
         if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })
-      .catch((e) => setError(t("TMDB search failed: {e}", { e: String(e) })));
+      .catch((e) => alive && setError(t("TMDB search failed: {e}", { e: String(e) })));
+    return () => {
+      alive = false;
+    };
   }, [target, hasTmdbKey]);
 
   useEffect(() => {
     if (selectedId === null) return;
     setMovie(null);
-    api.tmdbMovie(selectedId).then(setMovie).catch((e) => setError(t("TMDB details failed: {e}", { e: String(e) })));
+    let alive = true;
+    api
+      .tmdbMovie(selectedId)
+      .then((m) => alive && setMovie(m))
+      .catch((e) => alive && setError(t("TMDB details failed: {e}", { e: String(e) })));
+    return () => {
+      alive = false;
+    };
   }, [selectedId]);
 
   if (!hasTmdbKey)

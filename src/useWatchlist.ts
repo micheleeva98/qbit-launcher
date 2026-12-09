@@ -44,6 +44,8 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
   }, []);
 
   function persist(next: WatchItem[]) {
+    // a background check and a click can land in the same moment: both see the latest list
+    itemsRef.current = next;
     setItems(next);
     api.saveWatchlist(next).catch(() => {});
   }
@@ -107,10 +109,10 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
     has: (id) => items.some((x) => x.tmdbId === id),
     add: (m) =>
       persist([
-        ...items.filter((x) => x.tmdbId !== m.id),
+        ...itemsRef.current.filter((x) => x.tmdbId !== m.id),
         { tmdbId: m.id, title: m.title, year: m.year, posterUrl: m.posterUrl, addedAt: Date.now(), runtime: m.runtime, certification: m.certification, found: null },
       ]),
-    remove: (id) => persist(items.filter((x) => x.tmdbId !== id)),
+    remove: (id) => persist(itemsRef.current.filter((x) => x.tmdbId !== id)),
     checkNow: () => checkAll(),
   };
 }
