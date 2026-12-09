@@ -9,7 +9,8 @@ import MovieView from "./MovieView";
 import { NavContext, Target } from "./nav";
 import PersonView from "./PersonView";
 import ShowView from "./ShowView";
-import PrefsBar from "./PrefsBar";
+import PrefsBar, { PrefsPill } from "./PrefsBar";
+import { TonightPrecheck } from "./Tonight";
 import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
@@ -27,6 +28,7 @@ import { FollowsContext, useFollows } from "./useFollows";
 import { RescueContext, useRescue } from "./rescue";
 import AlertsButton from "./AlertsPanel";
 import HealthView from "./HealthView";
+import { useStored } from "./stored";
 import "./App.css";
 
 type View = "home" | "library" | "watchlist" | "watched" | "settings" | "health";
@@ -42,6 +44,8 @@ export default function App() {
   const [stack, setStack] = useState<Target[]>([]);
   const target = stack.length ? stack[stack.length - 1] : null;
   const setTarget = (t: Target | null) => setStack(t ? [t] : []);
+  const detailPage = view === "home" && !!target && (target.kind === "query" || target.kind === "id" || target.kind === "tv");
+  const [prefsOpen, setPrefsOpen] = useStored("prefsOpen", false);
   const [highlight, setHighlight] = useState<string | null>(null);
   const downloads = useDownloads(!!conn, !!(settings?.osApiKey && settings?.osUsername));
   const watchlist = useWatchlist(!!conn, settings);
@@ -198,12 +202,14 @@ export default function App() {
       <WatchlistContext.Provider value={watchlist}>
       <LibCtx.Provider value={{ autoNext: settings.autoNextEpisode, prefs: settings.prefs }}>
         <div className="app">
+          <TonightPrecheck />
           <header className="topbar">
             <div className="brand" onClick={() => { setTarget(null); setView("home"); }}>qBit Launcher</div>
             <form className="searchbar" onSubmit={submit}>
               <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
               <button type="submit">{t("Search")}</button>
             </form>
+            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
             <nav>
               {tab("home", <><span className="tab-icon">⌂</span>{t("Home")}</>)}
               {tab(
@@ -231,12 +237,10 @@ export default function App() {
           )}
           {tvMode && <div className="tv-hint">{t("TV mode · arrows move · Enter selects · Esc goes back · F11 exits")}</div>}
 
-          {view === "home" && target && (target.kind === "query" || target.kind === "id" || target.kind === "tv") && (
-            <PrefsBar prefs={settings.prefs} onChange={savePrefs} />
-          )}
+          {detailPage && prefsOpen && <PrefsBar prefs={settings.prefs} onChange={savePrefs} />}
 
           <main className="content">
-            <div style={{ display: view === "home" ? "block" : "none" }}>
+            <div className={`home-pane ${target?.kind === "id" || target?.kind === "tv" ? "has-back-overlay" : ""}`} style={{ display: view === "home" ? "block" : "none" }}>
               {target && (
                 <button className="ghost sm back" onClick={nav.back}>← {t("Back")}</button>
               )}

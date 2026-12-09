@@ -339,8 +339,8 @@ export const api = {
     invoke<NextPart[]>("tmdb_collection_next", { watched, owned, today: today() }),
   tmdbPerson: (id: number) => invoke<Person>("tmdb_person", { id }),
   tmdbGenres: () => invoke<NamedRef[]>("tmdb_genres"),
-  tmdbTonight: (genres: number[], maxRuntime: number | null, page = 1) =>
-    invoke<BrowsePage>("tmdb_tonight", { genres: genres.join("|"), maxRuntime, today: today(), page }),
+  tmdbTonight: (genres: number[], maxRuntime: number | null, page = 1, opts: { since?: string; gem?: boolean } = {}) =>
+    invoke<BrowsePage>("tmdb_tonight", { genres: genres.join("|"), maxRuntime, today: today(), page, since: opts.since ?? null, gem: opts.gem ?? false }),
   tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
     invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
   tmdbGenreAffinity: (seeds: { id: number; title: string; weight: number }[]) =>

@@ -787,18 +787,8 @@ impl Tmdb {
 
     /// "Tonight" picks: well-rated movies out on digital/Blu-ray, in any of
     /// `genres` ("28|12", empty = all), no longer than `max_runtime` minutes.
-    pub async fn tonight(&self, genres: &str, max_runtime: Option<u32>, today: &str, page: u32) -> Result<BrowsePage> {
-        let mut rb = self.get("discover/movie").query(&[
-            ("language", self.language.as_str()),
-            ("with_release_type", "4|5"),
-            ("release_date.lte", today),
-            ("sort_by", "popularity.desc"),
-            ("include_adult", "false"),
-            ("vote_count.gte", "300"),
-            ("vote_average.gte", "6.3"),
-            ("with_runtime.gte", "60"),
-            ("page", &page.max(1).to_string()),
-        ]);
+    pub async fn tonight(&self, genres: &str, max_runtime: Option<u32>, today: &str, page: u32, opts: &TonightOpts) -> Result<BrowsePage> {
+        let mut rb = self.get("discover/movie").query(&tonight_query(&self.language, today, page, opts));
         if !genres.is_empty() {
             rb = rb.query(&[("with_genres", genres)]);
         }
@@ -1246,5 +1236,64 @@ mod tests {
         let c = client(&server, "k");
         let r = c.recommendations(1).await.expect("retried");
         assert_eq!(r[0].id, 7);
+    }
+}
+
+/// Extra filters for the Tonight picker's moods.
+#[derive(Default)]
+pub struct TonightOpts {
+    /// only movies released on or after this date (YYYY-MM-DD): "Something new"
+    pub since: Option<String>,
+    /// well rated but little known: "Hidden gem"
+    pub gem: bool,
+}
+
+/// discover/movie parameters for Tonight: digital/Blu-ray out, decent rating.
+pub fn tonight_query(language: &str, today: &str, page: u32, opts: &TonightOpts) -> Vec<(&'static str, String)> {
+    let mut q: Vec<(&'static str, String)> = vec![
+        ("language", language.to_string()),
+        ("with_release_type", "4|5".into()),
+        ("release_date.lte", today.to_string()),
+        ("include_adult", "false".into()),
+        ("with_runtime.gte", "60".into()),
+        ("page", page.max(1).to_string()),
+    ];
+    if opts.gem {
+        q.push(("sort_by", "vote_average.desc".into()));
+        q.push(("vote_count.gte", "150".into()));
+        q.push(("vote_count.lte", "2500".into()));
+        q.push(("vote_average.gte", "7.2".into()));
+    } else {
+        q.push(("sort_by", "popularity.desc".into()));
+        q.push(("vote_count.gte", if opts.since.is_some() { "80" } else { "300" }.into()));
+        q.push(("vote_average.gte", "6.3".into()));
+    }
+    if let Some(s) = &opts.since {
+        q.push(("release_date.gte", s.clone()));
+    }
+    q
+}
+
+#[cfg(test)]
+mod tonight_tests {
+    use super::*;
+    fn get<'a>(q: &'a [(&str, String)], k: &str) -> Option<&'a str> {
+        q.iter().find(|(x, _)| *x == k).map(|(_, v)| v.as_str())
+    }
+    #[test]
+    fn default_is_popular() {
+        let q = tonight_query("it-IT", "2026-12-09", 1, &TonightOpts::default());
+        assert_eq!(get(&q, "sort_by"), Some("popularity.desc"));
+        assert_eq!(get(&q, "vote_count.gte"), Some("300"));
+        assert_eq!(get(&q, "release_date.gte"), None);
+    }
+    #[test]
+    fn gem_and_new() {
+        let q = tonight_query("it-IT", "2026-12-09", 2, &TonightOpts { gem: true, since: None });
+        assert_eq!(get(&q, "sort_by"), Some("vote_average.desc"));
+        assert_eq!(get(&q, "vote_count.lte"), Some("2500"));
+        let q = tonight_query("it-IT", "2026-12-09", 1, &TonightOpts { gem: false, since: Some("2024-12-09".into()) });
+        assert_eq!(get(&q, "release_date.gte"), Some("2024-12-09"));
+        assert_eq!(get(&q, "vote_count.gte"), Some("80"));
     }
 }

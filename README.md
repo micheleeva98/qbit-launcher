@@ -107,10 +107,18 @@ The Library tab is only needed to manage files.
 
 **Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
 release, not a cinema cam, should exist):
-- **🍿 What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, …) and
-  how much time you have; the app takes well-rated movies you haven't seen, checks your plugins, and
-  shows 3 that have a quick-to-start release (*Fastest to start*, an estimate from seeders), each with
-  **Download & play**.
+- **🍿 What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, short &
+  light, hidden gem, something new, …) and how much time you have (*up to 2 h*, or *Finish by 23:30*);
+  or type a movie for **Like X but…** (shorter, lighter, darker, newer, older). You get **2 safe
+  picks** that match your taste and **1 wildcard** (well rated, away from your usual genres); a
+  watchlist movie that fits takes a safe slot. Each has a quick-to-start release (*Fastest to start*,
+  an estimate from seeders) and **Download & play**.
+  - *Your taste*: genres, keywords, directors, main cast and decade of what you liked, watched, saved
+    or downloaded (👎 counts against). It also learns: starting a pick pulls toward movies like it,
+    👎 on a pick or *Find others* without starting one pushes away.
+  - Picks shown in the last 7 days come back only when nothing else fits.
+  - While the app is idle it checks releases for your likely picks every 3 hours and remembers them
+    for a day, so Tonight often shows picks instantly.
 - **Genre chips** at the top open *Browse* (most popular first, *Load more*).
 - **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
 - **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
@@ -286,7 +294,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.9.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.10.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -360,6 +368,12 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] App in Italian → disconnect qBittorrent → the error is in Italian
 - [ ] Health check shows *Saved data* and *Background tasks* lines
 - [ ] Unplug the network → an orange bar says qBittorrent has no internet connection
+- [ ] 0.10.0: movie page → the ⚙ pill next to the search box opens/closes the release preferences
+- [ ] Home rows: no scrollbar; ‹ › on hover; mouse wheel scrolls the row; grey placeholders while loading
+- [ ] Watched tab: months as headings, ~9 posters per row, 👍👎✕ on hover, *Rate these* strip
+- [ ] 🍿 Tonight → 2 *Safe bet* + 1 *Wildcard* with a reason line; *Finish by* limits the runtime;
+      type a movie in *something like…* → *…but shorter* → picks are shorter than it
+- [ ] Leave the app open ~5 min idle, then 🍿 Tonight → some picks appear within seconds
 
 ### Troubleshooting
 

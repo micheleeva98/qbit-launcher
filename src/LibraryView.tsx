@@ -1,4 +1,5 @@
 import { formatRuntime } from "./MovieView";
+import ContinueRow from "./ContinueRow";
 import { createContext, DragEvent, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { epKey, formatClock, PlayPosition } from "./api";
 import { BlockReason } from "./useBlocklist";
@@ -84,7 +85,6 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
     });
   const by = (g: Exclude<Filter, "all">) => sorted.filter((d) => group(d) === g);
   const counts = { all: items.length, downloading: by("downloading").length, ready: by("ready").length, watched: by("watched").length };
-  const totalSize = items.reduce((s, d) => s + (d.mainFile?.size ?? d.size), 0);
   const show = (g: Exclude<Filter, "all">) => (filter === "all" || filter === g) && by(g).length > 0;
   const FILTERS: [Filter, string][] = [
     ["all", t("All")],
@@ -110,13 +110,10 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
           <option value="year">{t("Newest movie first")}</option>
           <option value="size">{t("Largest first")}</option>
         </select>
-        <span className="muted small lib-stats">
-          {t("{s} in library", { s: formatSize(totalSize) })}
-          {freeSpace != null ? ` · ${t("{s} free", { s: formatSize(freeSpace) })}` : ""}
-        </span>
       </div>
       <DiskMeter items={items} freeSpace={freeSpace} />
       <RescueNotes />
+      {filter === "all" && !q && <ContinueRow />}
       {show("downloading") && <DownloadingQueue list={by("downloading")} highlight={highlight} />}
       {show("ready") && (
         <section>
@@ -309,7 +306,7 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
           {ready || d.complete ? (
             <button className="play-cta small-cta" disabled={!m} onClick={play}>▶ {t("Play")}</button>
           ) : (
-            <button className="secondary" disabled={!m} onClick={play}>{t("Play anyway")}</button>
+            <button className="secondary sm" disabled={!m} onClick={play}>{t("Play anyway")}</button>
           )}
           {!d.complete &&
             (d.paused ? (

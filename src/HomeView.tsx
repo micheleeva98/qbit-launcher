@@ -1,15 +1,17 @@
 import { t } from "./i18n";
+import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
 import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
 import { nextEpisode } from "./tv";
 import { useNav } from "./nav";
-import { Poster, PosterRow, SuggestionActions } from "./Posters";
+import { Poster, PosterRow, SkeletonRow, SuggestionActions } from "./Posters";
 import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
 import ContinueRow from "./ContinueRow";
 import { useStored } from "./stored";
+import { buildTaste } from "./taste";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -18,11 +20,6 @@ const ROWS = [
   { title: "New on digital & Blu-ray", from: 90, minVotes: 20 },
   { title: "Popular on digital & Blu-ray", from: 3 * 365, minVotes: 300 },
 ];
-
-// Recommendation seeds: how much each signal counts, halving every 90 days.
-const WEIGHT = { watched: 1, liked: 1, library: 0.7, watchlist: 0.5, disliked: -0.8 };
-const HALF_LIFE_DAYS = 90;
-const decay = (atMs: number) => Math.pow(0.5, Math.max(0, Date.now() - atMs) / 86400_000 / HALF_LIFE_DAYS);
 
 export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: boolean; onOpenSettings: () => void }) {
   const nav = useNav();
@@ -53,42 +50,10 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   }, [hasTmdbKey]);
 
   // Seeds from what you watched, downloaded, saved and rated.
-  const { seeds, exclude, watched, owned } = useMemo(() => {
-    const seeds = new Map<number, { id: number; title: string; weight: number }>();
-    const add = (id: number | null | undefined, title: string, w: number, atMs: number) => {
-      if (!id) return;
-      const weight = w * decay(atMs);
-      const cur = seeds.get(id);
-      if (!cur || Math.abs(weight) > Math.abs(cur.weight)) seeds.set(id, { id, title, weight });
-    };
-    const owned: number[] = [];
-    const watched: number[] = [];
-    for (const d of downloads.items) {
-      const m = d.meta;
-      if (!m?.tmdbId || m.media === "tv") continue;
-      owned.push(m.tmdbId);
-      if (m.watchedAt) {
-        watched.push(m.tmdbId);
-        add(m.tmdbId, m.title, WEIGHT.watched, m.watchedAt * 1000);
-      } else add(m.tmdbId, m.title, WEIGHT.library, (m.addedAt ?? 0) * 1000);
-    }
-    for (const w of watchlist.items) add(w.tmdbId, w.title, WEIGHT.watchlist, w.addedAt);
-    for (const s of feedback?.seen ?? []) {
-      watched.push(s.id);
-      add(s.id, s.title, WEIGHT.watched, s.at);
-    }
-    for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at);
-    // A thumbs-down overrides any positive signal for that movie.
-    for (const l of feedback?.disliked ?? []) seeds.set(l.id, { id: l.id, title: l.title, weight: WEIGHT.disliked * decay(l.at) });
-    const exclude = [
-      ...owned,
-      ...watchlist.items.map((w) => w.tmdbId),
-      ...(feedback?.liked ?? []).map((l) => l.id),
-      ...(feedback?.disliked ?? []).map((l) => l.id),
-      ...(feedback?.seen ?? []).map((l) => l.id),
-    ];
-    return { seeds: [...seeds.values()], exclude, watched, owned };
-  }, [downloads.items, watchlist.items, feedback]);
+  const { seeds, exclude, watched, owned } = useMemo(
+    () => buildTaste(downloads.items, watchlist.items, feedback),
+    [downloads.items, watchlist.items, feedback],
+  );
 
   // Only refetch when the seed set actually changes (downloads poll every few seconds).
   const seedKey = seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(",");
@@ -192,24 +157,24 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       {shows.length > 0 && (
         <section>
           <h2>{t("Continue your shows")}</h2>
-          <div className="row">
+          <ScrollRow>
             {shows.map((m) => (
               <Poster key={m.id} m={m} sub={t("next {e}", { e: m.next })} />
             ))}
-          </div>
+          </ScrollRow>
         </section>
       )}
 
       {next.length > 0 && (
         <section>
           <h2>{t("Continue the series")}</h2>
-          <div className="row">
+          <ScrollRow>
             {next.filter((m) => !fb.hidden(m.id)).map((m) => (
               <Poster key={m.id} m={m} sub={t("after {x}", { x: m.after })}>
                 <SuggestionActions m={m} />
               </Poster>
             ))}
-          </div>
+          </ScrollRow>
         </section>
       )}
 
@@ -217,20 +182,20 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         <h2>{t("Recommended for you")}</h2>
         {recsError && <div className="error small">{recsError}</div>}
         {recs === null ? (
-          <div className="muted small">{t("Loading…")}</div>
+          <SkeletonRow />
         ) : recs.length === 0 ? (
           recsError ? null :
           <div className="muted small">
             {t("Watch, download or add movies to your watchlist and recommendations will show up here.")}
           </div>
         ) : (
-          <div className="row">
+          <ScrollRow>
             {recs.filter((m) => !fb.hidden(m.id) && (fb.justSeen(m.id) || fb.rating(m.id) !== "liked")).map((m) => (
               <Poster key={m.id} m={m} sub={t("Similar to {x}", { x: m.because })}>
                 <SuggestionActions m={m} like />
               </Poster>
             ))}
-          </div>
+          </ScrollRow>
         )}
       </section>
 

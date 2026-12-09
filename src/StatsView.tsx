@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import ScrollRow from "./ScrollRow";
 import { api, TmdbItem } from "./api";
 import { t, tn } from "./i18n";
 import { useNav } from "./nav";
@@ -131,14 +132,14 @@ export default function StatsView() {
           {favourites.length > 0 && (
             <>
               <h3>{t("Your favourites")}</h3>
-              <div className="row">
+              <ScrollRow>
                 {favourites.map((m) => (
                   <button key={m.id} className="poster-btn" onClick={() => nav.go({ kind: "id", id: m.id })}>
                     {m.posterUrl ? <img src={m.posterUrl} alt="" /> : <div className="noposter">🎬</div>}
                     <span className="pt">{m.title}</span>
                   </button>
                 ))}
-              </div>
+              </ScrollRow>
             </>
           )}
         </section>

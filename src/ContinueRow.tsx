@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ScrollRow from "./ScrollRow";
 import { api, epKey, formatClock, PlayPosition } from "./api";
 import { t } from "./i18n";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
@@ -47,11 +48,11 @@ export default function ContinueRow() {
   return (
     <section>
       <h2>{t("Continue watching")}</h2>
-      <div className="row">
+      <ScrollRow>
         {entries.map((e) => (
           <ContinueCard key={e.key} e={e} onPlayed={refresh} />
         ))}
-      </div>
+      </ScrollRow>
     </section>
   );
 }
