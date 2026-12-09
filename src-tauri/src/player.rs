@@ -20,7 +20,7 @@ pub struct Player {
 }
 
 /// ISO 639-1 -> codes players may see in MKV/MP4 track tags (639-2 B/T + 639-1).
-fn lang_codes(code: &str) -> Vec<&'static str> {
+pub fn lang_codes(code: &str) -> Vec<&'static str> {
     match code {
         "it" => vec!["it", "ita"],
         "en" => vec!["en", "eng"],
@@ -119,12 +119,41 @@ pub fn detect() -> Option<Player> {
     None
 }
 
-/// A player we started. For VLC, a password-protected web interface on
-/// 127.0.0.1 lets the launcher read the playback position (to reload with
-/// another subtitle at the same point).
+/// How the launcher talks to a player it started: VLC's password-protected
+/// web interface on 127.0.0.1, or mpv's JSON IPC (a named pipe on Windows).
+/// Used to read the playback position (continue watching, subtitle reload).
+#[derive(Debug, Clone)]
+pub enum Control {
+    Vlc { port: u16, password: String },
+    Mpv { pipe: String },
+}
+
+/// A player we started.
 pub struct Launched {
     pub child: std::process::Child,
-    pub control: Option<(u16, String)>,
+    pub control: Option<Control>,
+}
+
+impl Launched {
+    pub fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Close it (e.g. before deleting the file it has open, or a new Play).
+    pub fn close(&mut self) {
+        if self.alive() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn mpv_pipe_name(token: &str) -> String {
+    if cfg!(windows) {
+        format!(r"\\.\pipe\qbl-mpv-{token}")
+    } else {
+        std::env::temp_dir().join(format!("qbl-mpv-{token}.sock")).to_string_lossy().into_owned()
+    }
 }
 
 fn free_port() -> Option<u16> {
@@ -146,13 +175,16 @@ pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Op
             if let Some(port) = free_port() {
                 let pw = token();
                 cmd.args(["--extraintf=http", "--http-host=127.0.0.1", &format!("--http-port={port}"), &format!("--http-password={pw}")]);
-                control = Some((port, pw));
+                control = Some(Control::Vlc { port, password: pw });
             }
             if let Some(t) = start_sec {
                 cmd.arg(format!("--start-time={t:.0}"));
             }
         }
         Kind::Mpv => {
+            let pipe = mpv_pipe_name(&token());
+            cmd.arg(format!("--input-ipc-server={pipe}"));
+            control = Some(Control::Mpv { pipe });
             if let Some(t) = start_sec {
                 cmd.arg(format!("--start={t:.0}"));
             }
@@ -162,20 +194,27 @@ pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Op
     Ok(Launched { child, control })
 }
 
-/// VLC's current position in seconds, via its web interface.
-pub async fn vlc_time(port: u16, password: &str) -> Option<f64> {
-    vlc_status(port, password).await.map(|s| s.time)
+/// Current position in seconds.
+pub async fn position(c: &Control) -> Option<f64> {
+    status(c).await.map(|s| s.time)
+}
+
+pub async fn status(c: &Control) -> Option<PlayerStatus> {
+    match c {
+        Control::Vlc { port, password } => vlc_status(*port, password).await,
+        Control::Mpv { pipe } => mpv_status(pipe).await,
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct VlcStatus {
+pub struct PlayerStatus {
     pub time: f64,
     pub length: f64,
     /// "playing", "paused" or "stopped"
     pub stopped: bool,
 }
 
-pub async fn vlc_status(port: u16, password: &str) -> Option<VlcStatus> {
+async fn vlc_status(port: u16, password: &str) -> Option<PlayerStatus> {
     let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build().ok()?;
     let v: serde_json::Value = http
         .get(format!("http://127.0.0.1:{port}/requests/status.json"))
@@ -188,11 +227,49 @@ pub async fn vlc_status(port: u16, password: &str) -> Option<VlcStatus> {
         .json()
         .await
         .ok()?;
-    Some(VlcStatus {
+    Some(PlayerStatus {
         time: v.get("time").and_then(|t| t.as_f64())?,
         length: v.get("length").and_then(|t| t.as_f64()).unwrap_or(0.0),
         stopped: v.get("state").and_then(|t| t.as_str()) == Some("stopped"),
     })
+}
+
+/// mpv's position via its JSON IPC: ask for time-pos, duration and
+/// idle-active, read answers (skipping event lines) for up to 2 s.
+async fn mpv_status(pipe: &str) -> Option<PlayerStatus> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    #[cfg(windows)]
+    let stream = tokio::net::windows::named_pipe::ClientOptions::new().open(pipe).ok()?;
+    #[cfg(unix)]
+    let stream = tokio::net::UnixStream::connect(pipe).await.ok()?;
+    let (r, mut w) = tokio::io::split(stream);
+    let q = concat!(
+        r#"{"command":["get_property","time-pos"],"request_id":1}"#, "\n",
+        r#"{"command":["get_property","duration"],"request_id":2}"#, "\n",
+        r#"{"command":["get_property","idle-active"],"request_id":3}"#, "\n",
+    );
+    w.write_all(q.as_bytes()).await.ok()?;
+    let mut lines = BufReader::new(r).lines();
+    let (mut time, mut length, mut idle) = (None, None, None);
+    let read = async {
+        while let Ok(Some(line)) = lines.next_line().await {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            let data = v.get("data");
+            match v.get("request_id").and_then(|x| x.as_i64()) {
+                // error "property unavailable" (no file loaded) -> null
+                Some(1) => time = Some(data.and_then(|d| d.as_f64())),
+                Some(2) => length = Some(data.and_then(|d| d.as_f64())),
+                Some(3) => idle = Some(data.and_then(|d| d.as_bool()).unwrap_or(false)),
+                _ => {}
+            }
+            if time.is_some() && length.is_some() && idle.is_some() {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), read).await.ok()?;
+    let idle = idle.unwrap_or(false);
+    Some(PlayerStatus { time: time.flatten().unwrap_or(0.0), length: length.flatten().unwrap_or(0.0), stopped: idle })
 }
 
 #[cfg(test)]
@@ -210,6 +287,33 @@ mod tests {
             args(Kind::Vlc, "it", "en", Some("C:/m/Dune.en.srt")),
             vec!["--audio-language=it,ita", "--sub-file=C:/m/Dune.en.srt", "--no-one-instance", "--qt-continue=0"]
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn mpv_ipc_position() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let pipe = mpv_pipe_name(&format!("test{}", std::process::id()));
+        let _ = std::fs::remove_file(&pipe);
+        let l = tokio::net::UnixListener::bind(&pipe).unwrap();
+        tokio::spawn(async move {
+            let (s, _) = l.accept().await.unwrap();
+            let (r, mut w) = tokio::io::split(s);
+            let mut lines = BufReader::new(r).lines();
+            let mut n = 0;
+            while let Ok(Some(_)) = lines.next_line().await {
+                n += 1;
+                if n == 3 {
+                    break;
+                }
+            }
+            w.write_all(b"{\"event\":\"playback-restart\"}\n{\"data\":1234.5,\"request_id\":1,\"error\":\"success\"}\n{\"data\":5400.0,\"request_id\":2,\"error\":\"success\"}\n{\"data\":false,\"request_id\":3,\"error\":\"success\"}\n").await.unwrap();
+        });
+        let st = status(&Control::Mpv { pipe: pipe.clone() }).await.expect("status");
+        assert_eq!(st.time, 1234.5);
+        assert_eq!(st.length, 5400.0);
+        assert!(!st.stopped);
+        let _ = std::fs::remove_file(&pipe);
     }
 
     #[test]

@@ -135,6 +135,12 @@ pub struct TorrentInfo {
     /// queue position (1 = first); 0 or -1 when qBittorrent's queueing is off
     #[serde(default)]
     pub priority: i64,
+    /// sequential download on
+    #[serde(default)]
+    pub seq_dl: bool,
+    /// first/last piece priority on
+    #[serde(default)]
+    pub f_l_piece_prio: bool,
 }
 
 impl TorrentInfo {
@@ -153,6 +159,37 @@ pub struct TorrentFile {
     pub priority: i64,
     #[serde(default)]
     pub piece_range: Vec<i64>,
+}
+
+/// Info-hash (lowercase hex) of a v1 magnet link, if it is one.
+pub fn magnet_hash(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let start = lower.find("xt=urn:btih:")? + "xt=urn:btih:".len();
+    let v: String = lower[start..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    match v.len() {
+        40 if v.chars().all(|c| c.is_ascii_hexdigit()) => Some(v),
+        32 => base32_hex(&v),
+        _ => None,
+    }
+}
+
+fn base32_hex(s: &str) -> Option<String> {
+    let (mut bits, mut n, mut out) = (0u64, 0u32, String::new());
+    for c in s.chars() {
+        let v = match c {
+            'a'..='z' => c as u64 - 'a' as u64,
+            '2'..='7' => c as u64 - '2' as u64 + 26,
+            _ => return None,
+        };
+        bits = (bits << 5) | v;
+        n += 5;
+        if n >= 8 {
+            n -= 8;
+            out.push_str(&format!("{:02x}", (bits >> n) & 0xff));
+        }
+        bits &= (1 << n) - 1;
+    }
+    Some(out)
 }
 
 #[derive(Debug, Clone)]
@@ -395,6 +432,18 @@ impl QbitClient {
         Ok(list.into_iter().filter(|t| t.tag_list().iter().any(|x| x == tag)).collect())
     }
 
+    pub async fn torrents_by_hashes(&self, hashes: &[String]) -> Result<Vec<TorrentInfo>> {
+        let h = hashes.join("|");
+        let resp = self.authed(|| self.get("torrents/info").query(&[("hashes", h.as_str())])).await?;
+        let list: Vec<TorrentInfo> = Self::expect_ok(resp).await?.json().await?;
+        Ok(list.into_iter().filter(|t| hashes.contains(&t.hash)).collect())
+    }
+
+    pub async fn add_tag(&self, hash: &str, tag: &str) -> Result<()> {
+        let resp = self.authed(|| self.post("torrents/addTags").form(&[("hashes", hash), ("tags", tag)])).await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
     pub async fn torrent_files(&self, hash: &str) -> Result<Vec<TorrentFile>> {
         let resp = self.authed(|| self.get("torrents/files").query(&[("hash", hash)])).await?;
         let mut files: Vec<TorrentFile> = Self::expect_ok(resp).await?.json().await?;
@@ -461,6 +510,15 @@ impl QbitClient {
         Ok(true)
     }
 
+    /// Global speed limits in bytes/s (0 = unlimited).
+    pub async fn set_speed_limits(&self, download: i64, upload: i64) -> Result<()> {
+        let resp = self.authed(|| self.post("transfer/setDownloadLimit").form(&[("limit", download.to_string())])).await?;
+        Self::expect_ok(resp).await?;
+        let resp = self.authed(|| self.post("transfer/setUploadLimit").form(&[("limit", upload.to_string())])).await?;
+        Self::expect_ok(resp).await?;
+        Ok(())
+    }
+
     pub async fn stop(&self, hash: &str) -> Result<()> {
         self.post_renamed("stop", "pause", hash).await
     }
@@ -479,6 +537,23 @@ impl QbitClient {
         Self::expect_ok(resp).await.map(|_| ())
     }
 
+
+    /// Incremental state (`rid` from the previous answer, 0 = everything).
+    pub async fn sync_maindata(&self, rid: i64) -> Result<serde_json::Value> {
+        let rid = rid.to_string();
+        let resp = self.authed(|| self.get("sync/maindata").query(&[("rid", rid.as_str())])).await?;
+        Ok(Self::expect_ok(resp).await?.json().await?)
+    }
+
+    pub async fn toggle_sequential(&self, hash: &str) -> Result<()> {
+        let resp = self.authed(|| self.post("torrents/toggleSequentialDownload").form(&[("hashes", hash)])).await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
+    pub async fn toggle_first_last(&self, hash: &str) -> Result<()> {
+        let resp = self.authed(|| self.post("torrents/toggleFirstLastPiecePrio").form(&[("hashes", hash)])).await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
 
     /// Free space on qBittorrent's default save disk, in bytes (None if unknown).
     pub async fn free_space(&self) -> Result<Option<i64>> {
@@ -509,6 +584,15 @@ mod tests {
         let mut c = QbitClient::new(&server.uri()).unwrap();
         assert_eq!(c.login("admin", "pw").await.unwrap(), "v5.1.2");
         c
+    }
+
+    #[test]
+    fn magnet_hashes() {
+        let hex = "c9e15763f722f23e98a29decdfae341b98d53056";
+        assert_eq!(magnet_hash(&format!("magnet:?xt=urn:btih:{}&dn=x", hex.to_uppercase())).as_deref(), Some(hex));
+        // same hash in base32
+        assert_eq!(magnet_hash("magnet:?xt=urn:btih:ZHQVOY7XELZD5GFCTXWN7LRUDOMNKMCW&dn=x").as_deref(), Some(hex));
+        assert_eq!(magnet_hash("https://site/file.torrent"), None);
     }
 
     #[test]

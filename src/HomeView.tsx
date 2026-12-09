@@ -253,9 +253,12 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         <h2>{t(ROWS[1].title)}</h2>
         <PosterRow items={rows[1]} />
       </section>
+      <details className="info-note">
+        <summary className="muted small">ⓘ {t("How suggestions work")}</summary>
       <p className="muted small">
         {t("Every row only lists movies already released for streaming, digital purchase or Blu-ray (TMDB release dates), so a good-quality release is likely to exist. “✓ Seen” hides a movie everywhere and counts it as watched for recommendations; 👍 means more like this; 👎 / ✕ hides it and steers away from similar ones. Change them in the Watched tab.")}
       </p>
+      </details>
     </div>
   );
 }

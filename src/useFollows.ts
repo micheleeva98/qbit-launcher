@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, epKey, Settings, TmdbItem } from "./api";
 import { t } from "./i18n";
-import { downloadEpisode, haveEpisode } from "./tv";
+import { haveEpisode, tryDownloadEpisode } from "./tv";
 import type { DownloadView } from "./useDownloads";
 
 const CHECK_EVERY_MS = 6 * 3600_000;
+/** Auto-download retries for episodes with no release yet: this often, for this long. */
+const RETRY_EVERY_MS = 3600_000;
+const PENDING_MAX_MS = 14 * 24 * 3600_000;
 const FIRST_CHECK_DELAY_MS = 30_000;
 const MAX_ALERTS = 60;
 
@@ -19,6 +22,8 @@ export interface FollowedShow {
   lastKnown: string | null;
   /** next scheduled episode, from the last check */
   nextAir?: { key: string; airDate: string | null } | null;
+  /** auto-download: aired episodes with no release yet, retried every hour (for up to 14 days) */
+  pending?: { key: string; since: number }[];
   followedAt: number;
 }
 
@@ -110,46 +115,83 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
     api.saveStore("follows", next).catch(() => {});
   }
 
-  async function checkAll() {
+  const lastFull = useRef(0);
+
+  /** `full`: look for new episodes of every show (every 6 h). Otherwise only
+   * retry auto-downloads still waiting for a release (every hour). */
+  async function checkAll(full = true) {
     const s = settingsRef.current;
     if (running.current || !s?.tmdbKey) return;
     running.current = true;
-    setChecking(true);
+    if (full) {
+      lastFull.current = Date.now();
+      setChecking(true);
+    }
     try {
       for (const f of dataRef.current.shows) {
+        const now = Date.now();
+        const pending = f.autoDownload ? (f.pending ?? []).filter((p) => now - p.since < PENDING_MAX_MS) : [];
+        if (!full && !pending.length) continue;
         try {
-          const show = await api.tmdbTvFresh(f.id);
+          const show = full ? await api.tmdbTvFresh(f.id) : await api.tmdbTv(f.id);
           const last = show.lastAired;
           const nextAir = show.nextAir ? { key: epKey(show.nextAir.season, show.nextAir.episode), airDate: show.nextAir.airDate } : null;
-          const fresh = last ? newEpisodes(f.lastKnown, last) : [];
-          const alerts: EpisodeAlert[] = [];
-          for (const ep of fresh) {
-            const key = epKey(ep.season, ep.episode);
-            let note: string | undefined;
-            if (f.autoDownload && !haveEpisode(itemsRef.current, f.id, ep.season, ep.episode)) {
-              note = await downloadEpisode(show, ep.season, ep.episode, s.prefs, itemsRef.current).catch((e) => t("Download failed: {e}", { e: String(e) }));
+          const fresh = full && last ? newEpisodes(f.lastKnown, last) : [];
+          const freshKeys = fresh.map((ep) => epKey(ep.season, ep.episode));
+          // auto-download: earlier episodes still waiting, then the new ones
+          const tryKeys = f.autoDownload ? [...new Set([...pending.map((p) => p.key), ...freshKeys])] : [];
+          const notes: Record<string, string> = {};
+          const started = new Set<string>();
+          const stillPending: { key: string; since: number }[] = [];
+          for (const key of tryKeys) {
+            const [se, ep] = key.slice(1).split("E").map(Number);
+            if (haveEpisode(itemsRef.current, f.id, se, ep)) continue;
+            const since = pending.find((p) => p.key === key)?.since ?? now;
+            try {
+              const r = await tryDownloadEpisode(show, se, ep, s.prefs, itemsRef.current);
+              notes[key] = r.note;
+              if (r.started) started.add(key);
+              else stillPending.push({ key, since });
+            } catch (e) {
+              notes[key] = t("Download failed: {e}", { e: String(e) });
+              stillPending.push({ key, since });
             }
-            alerts.push({
-              id: `${f.id}:${key}`,
-              showId: f.id,
-              title: show.title,
-              posterUrl: show.posterUrl,
-              episode: key,
-              name: last && ep.episode === last.episode ? last.name : "",
-              airDate: last && ep.episode === last.episode ? last.airDate : null,
-              at: Date.now(),
-              read: false,
-              note,
-            });
           }
+          const alerts: EpisodeAlert[] = fresh.map((ep, i) => ({
+            id: `${f.id}:${freshKeys[i]}`,
+            showId: f.id,
+            title: show.title,
+            posterUrl: show.posterUrl,
+            episode: freshKeys[i],
+            name: last && ep.episode === last.episode ? last.name : "",
+            airDate: last && ep.episode === last.episode ? last.airDate : null,
+            at: Date.now(),
+            read: false,
+            note: notes[freshKeys[i]],
+          }));
           update((d) => {
             // unfollowed meanwhile: drop the result
             if (!d.shows.some((x) => x.id === f.id)) return d;
+            const isNew = (id: string) => alerts.some((a) => a.id === id);
             return {
               shows: d.shows.map((x) =>
-                x.id === f.id ? { ...x, lastKnown: last ? epKey(last.season, last.episode) : x.lastKnown, nextAir, posterUrl: show.posterUrl ?? x.posterUrl } : x,
+                x.id === f.id
+                  ? {
+                      ...x,
+                      lastKnown: full && last ? epKey(last.season, last.episode) : x.lastKnown,
+                      nextAir: full ? nextAir : x.nextAir,
+                      posterUrl: show.posterUrl ?? x.posterUrl,
+                      pending: stillPending,
+                    }
+                  : x,
               ),
-              alerts: [...alerts.filter((a) => !d.alerts.some((o) => o.id === a.id)), ...d.alerts].slice(0, MAX_ALERTS),
+              alerts: [
+                ...alerts.filter((a) => !d.alerts.some((o) => o.id === a.id)),
+                // a retry that found a release: update that episode's alert
+                ...d.alerts.map((a) =>
+                  a.showId === f.id && started.has(a.episode) && !isNew(a.id) ? { ...a, note: notes[a.episode], read: false, at: Date.now() } : a,
+                ),
+              ].slice(0, MAX_ALERTS),
             };
           });
         } catch {
@@ -164,8 +206,8 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
 
   useEffect(() => {
     if (!enabled) return;
-    const first = window.setTimeout(checkAll, FIRST_CHECK_DELAY_MS);
-    const every = window.setInterval(checkAll, CHECK_EVERY_MS);
+    const first = window.setTimeout(() => checkAll(true), FIRST_CHECK_DELAY_MS);
+    const every = window.setInterval(() => checkAll(Date.now() - lastFull.current >= CHECK_EVERY_MS - 60_000), RETRY_EVERY_MS);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(every);
@@ -201,6 +243,6 @@ export function useFollows(enabled: boolean, settings: Settings | null, items: D
     setAuto: (id, on) => update((d) => ({ ...d, shows: d.shows.map((x) => (x.id === id ? { ...x, autoDownload: on } : x)) })),
     markAllRead: () => update((d) => ({ ...d, alerts: d.alerts.map((a) => ({ ...a, read: true })) })),
     dismiss: (alertId) => update((d) => ({ ...d, alerts: d.alerts.filter((a) => a.id !== alertId) })),
-    checkNow: () => checkAll(),
+    checkNow: () => checkAll(true),
   };
 }

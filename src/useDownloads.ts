@@ -1,8 +1,9 @@
 import { t } from "./i18n";
 import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { api, DownloadStatus } from "./api";
+import { api, DownloadStatus, epKey } from "./api";
 import { estimateReady, ReadyEstimate, smooth, windowMean } from "./ready";
 
 export type SubState = { state: "fetching" } | { state: "ok"; info: string } | { state: "error"; error: string };
@@ -18,6 +19,8 @@ export interface DownloadsCtx {
   error: string | null;
   /** bytes free on qBittorrent's download disk (null = unknown) */
   freeSpace: number | null;
+  /** qBittorrent's connection ("disconnected" = no internet); null = unknown */
+  connection: string | null;
   refresh: () => void;
   retrySubtitle: (hash: string) => void;
   /** subtitle out of sync: get the next-best one (and reload VLC) */
@@ -28,13 +31,19 @@ export const DownloadsContext = createContext<DownloadsCtx>({
   items: [],
   error: null,
   freeSpace: null,
+  connection: null,
   refresh: () => {},
   retrySubtitle: () => {},
   nextSubtitle: () => {},
 });
 export const useDownloadsCtx = () => useContext(DownloadsContext);
 
+/** Poll fast while something downloads, slower when idle or in the background. */
 const POLL_MS = 1500;
+const IDLE_MS = 5000;
+const HIDDEN_IDLE_MS = 15000;
+/** Event with each poll's result, for the mini window (it doesn't poll itself). */
+export const DOWNLOADS_EVENT = "downloads-update";
 
 async function notify(title: string, body: string) {
   try {
@@ -47,17 +56,17 @@ async function notify(title: string, body: string) {
 }
 
 /** Polls the launcher's downloads, smooths speeds, estimates readiness, notifies once when ready. */
-/** `quiet`: no notifications, subtitles or info lookups (the mini window). */
-export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, quiet = false): DownloadsCtx {
+export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): DownloadsCtx {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [freeSpace, setFreeSpace] = useState<number | null>(null);
+  const [connection, setConnection] = useState<string | null>(null);
+  const busy = useRef(false);
   const [subs, setSubs] = useState<Record<string, SubState>>({});
   const subsRef = useRef(subs);
   subsRef.current = subs;
   const subsConfigured = useRef(subtitlesConfigured);
   subsConfigured.current = subtitlesConfigured;
-  const lastSpace = useRef(0);
 
   // keyed by hash (movies) or hash#fileIndex (TV episodes)
   async function getSubtitle(hash: string, file?: number, next = false) {
@@ -82,14 +91,15 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, qui
     filling.current.add(v.hash);
     try {
       let id = v.meta?.tmdbId ?? null;
+      const tv = v.meta?.media === "tv";
       if (!id) {
         const p = parseRelease(v.meta?.releaseName || v.name);
         if (!p.title) return;
-        const hits = await api.tmdbSearchMovies(p.title, p.year);
+        const hits = tv ? await api.tmdbSearchTv(p.title, p.year) : await api.tmdbSearchMovies(p.title, p.year);
         id = hits[0]?.id ?? null;
       }
       if (!id) return;
-      const m = v.meta?.media === "tv" ? await api.tmdbTv(id) : await api.tmdbMovie(id);
+      const m = tv ? await api.tmdbTv(id) : await api.tmdbMovie(id);
       await api.fillMeta(v.hash, {
         tmdbId: m.id,
         title: m.title,
@@ -113,8 +123,11 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, qui
   const timer = useRef<number | undefined>(undefined);
 
   async function poll() {
+    if (busy.current) return;
+    busy.current = true;
     try {
-      const list = await api.listDownloads();
+      const snap = await api.listDownloads();
+      const list = snap.items;
       const views = list.map((d): DownloadView => {
         const ema = smooth(speeds.current.get(d.hash), d.dlspeed);
         speeds.current.set(d.hash, ema);
@@ -144,12 +157,15 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, qui
       });
       for (const v of views) {
         if (!v.ready?.ready) continue;
+        // once per file: each episode of a pack gets its own notification
+        const key = `${v.hash}:${v.mainFile?.index ?? 0}`;
         // Don't notify for things that were already ready when the app opened.
-        if (!quiet && !first.current && !notified.current.has(v.hash)) {
-          const title = v.meta?.title ?? v.name;
+        if (!first.current && !notified.current.has(key)) {
+          const ep = v.meta?.media === "tv" ? v.episodes?.find((e) => e.index === v.mainFile?.index) : undefined;
+          const title = (v.meta?.title ?? v.name) + (ep ? ` · ${epKey(ep.season, ep.episode)}` : "");
           notify(t("{x} is ready to play", { x: title }), v.complete ? t("Download complete.") : t("Enough is buffered to start watching (estimate)."));
         }
-        notified.current.add(v.hash);
+        notified.current.add(key);
       }
       first.current = false;
       // Subtitles: once the movie is playable (both ends are on disk, so the
@@ -163,32 +179,42 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, qui
         }
       }
       for (const v of views) {
-        if (quiet) break;
         if ((!v.meta?.posterUrl || !v.meta?.runtime) && !filling.current.has(v.hash)) fillInfo(v);
       }
       setItems(views);
       setError(null);
-      if (Date.now() - lastSpace.current > 30_000) {
-        lastSpace.current = Date.now();
-        api.freeSpace().then(setFreeSpace).catch(() => {});
-      }
+      setFreeSpace(snap.freeSpace);
+      setConnection(snap.connection);
+      active.current = views.some((v) => !v.complete && !v.paused);
+      emit(DOWNLOADS_EVENT, { items: views, error: null }).catch(() => {});
     } catch (e) {
       setError(String(e));
+      emit(DOWNLOADS_EVENT, { items: null, error: String(e) }).catch(() => {});
+    } finally {
+      busy.current = false;
     }
   }
 
+  const active = useRef(true);
   function schedule() {
     window.clearTimeout(timer.current);
+    const ms = active.current ? POLL_MS : document.hidden ? HIDDEN_IDLE_MS : IDLE_MS;
     timer.current = window.setTimeout(async () => {
       await poll();
       schedule();
-    }, POLL_MS);
+    }, ms);
   }
 
   useEffect(() => {
     if (!enabled) return;
     poll().then(schedule);
-    return () => window.clearTimeout(timer.current);
+    // back in front: refresh now instead of waiting for the slow timer
+    const onVisible = () => !document.hidden && poll().then(schedule);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timer.current);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [enabled]);
 
   const withSubs = items.map((v) => {
@@ -205,7 +231,11 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean, qui
     items: withSubs,
     error,
     freeSpace,
-    refresh: () => poll(),
+    connection,
+    refresh: () => {
+      active.current = true;
+      poll().then(schedule);
+    },
     retrySubtitle: (h) => subFor(h, false),
     nextSubtitle: (h) => subFor(h, true),
   };

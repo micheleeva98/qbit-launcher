@@ -129,7 +129,8 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 *Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
 
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
-   cap, size (**Fastest to start**, the default / Smallest / Balanced / Best quality), max GB. *Fastest
+   cap, **Release priority** (**Fastest to start**, the default / Smallest file / Balanced / Best
+   quality: what decides between releases that pass your filters), max GB. *Fastest
    to start* favours the most seeded, smaller releases: it's an estimate from the seeder count, which
    plugins report but which isn't a measured speed. **Advanced ▾**: HDR defaults to **Prefer SDR**,
    which only ranks releases without an HDR/Dolby Vision tag higher (most non-HDR names don't say
@@ -163,7 +164,8 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
      the whole pack.
 6. **Library** tab: filter chips (All / Downloading / Ready to watch / Watched), title filter, sort, and how
    much space the library uses.
-   - *Downloading*: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
+   - *Downloading*: everything not fully downloaded, including what you've already started
+     watching: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
      **Play anyway** is always there if you want to try earlier.
    - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
      click to play. A Windows notification is shown once when a
@@ -188,7 +190,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    current file. If the launcher started VLC for that movie and VLC is still open, VLC is restarted at
    the same point (3 seconds earlier) with the new subtitle; otherwise press Play again. Each one uses
    one of your daily OpenSubtitles downloads.
-10. **📺 TV mode** (button in the top bar, or **F11**): full screen and bigger text, for a TV across
+10. **📺 TV mode** (button in the footer, bottom right, or **F11**): full screen and bigger text, for a TV across
    the room. Arrow keys (or a remote / air mouse that sends arrows) move a yellow highlight to the
    nearest button in that direction, **Enter** selects, **Esc**/Back goes back. F11 again leaves it.
 
@@ -197,7 +199,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    5 seconds before that point; **Start over** (or ⋮ → *Play from the start*) starts from 0. Watching
    to the last 7% (or last 2 minutes) clears it. For shows, the next episode you have appears here
    too. Only VLC reports its position: mpv and other players always start from the beginning.
-12. **⋮ menu** on every download: *Watch now* (pauses the other downloads until this one's file is
+12. **⋮ menu** on every download (shows the release name and size at the top): *Remove…* (delete the file, or keep it), *Watch now* (pauses the other downloads until this one's file is
    done, then they resume by themselves), *Play from the start*, *Show in folder*, *Keep*, *Copy
    release name*, and **⛔ Bad release: block and replace…**: pick what's wrong (fake, bad quality,
    audio out of sync, other); the release goes on the blocklist (never picked or listed again), the
@@ -220,22 +222,34 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 17. **Languages per show**: on a show page, *For this show: Audio / Subtitles* overrides your default
    languages for every episode of that show (release choice and VLC tracks). The first download from
    a show saves the languages you used, so later episodes keep them even if you change your defaults.
-18. **⧉ Mini window** (top bar): a small always-on-top window with download progress, "ready in" and
+18. **⧉ Mini window** (footer, bottom right): a small always-on-top window with download progress, "ready in" and
    ▶ Play. Click ⧉ again (or close it) to hide it.
 19. **🩺 Health check** (⚙ Settings): checks qBittorrent, search plugins, Python, TMDB, OpenSubtitles,
    VLC and disk space, with what to do for each problem.
+20. **⇅ Speed** (footer): qBittorrent's maximum download and upload speed. Upload defaults to
+   100 KB/s: it can't be 0 (0 means unlimited in qBittorrent), and peers send less to clients that
+   upload almost nothing, so going much lower slows your downloads. These are qBittorrent's global
+   limits, so they apply to every torrent, not only the launcher's.
 
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
   complete. The app checks while it's open, so a download that finishes while it's closed is stopped
   at next start.
-- *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
-  **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
-- *When less than N GB are free, delete watched downloads early* (0 = off, the default): oldest
-  watched first, only as many as needed, never **Keep**-protected ones, and for shows only when every
-  episode in the download was played.
+- *Delete movies and shows N days after you last watch them* (30 by default, 0 = never): counted
+  from the **last** Play, and only once the download is fully watched: complete, no *Continue
+  watching* position left, and for shows every episode played. A movie you stopped half way, or a
+  season in progress, is never deleted. Deletes the torrent **and the file**. **Keep** protects it.
+- *When less than N GB are free, delete watched downloads early* (0 = off, the default): same rule,
+  oldest last Play first, only as many as needed, never **Keep**-protected ones or what's playing.
+- Housekeeping runs in the background every 10 s while the app is open, even minimized.
+- If qBittorrent closes while the app is open (and *Start qBittorrent automatically* is on, and it's
+  on this PC), the app starts it again within about 10 s.
+- *Replace dead downloads* skips downloads waiting in qBittorrent's queue or being checked, and does
+  nothing while qBittorrent has no internet connection. A stalled release is blocked only once a
+  replacement has actually started.
 - The Library has a **disk meter**: library, watched downloads that can go, and free space, with
-  **🧹 Free up X GB** to delete all watched (not kept) downloads now.
+  **🧹 Free up X GB** to delete all fully watched (not kept) downloads now. It lists them before you
+  confirm.
 - *Start qBittorrent automatically* (on by default).
 - New in 0.6.1: if you were still on the old defaults (Balanced / any HDR), the app switches you once
   to *Fastest to start* and *Prefer SDR*. Change them back in the preferences bar if you prefer.
@@ -267,7 +281,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.7.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.8.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -298,7 +312,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Search "The Bear" → TV page; Download & play on an episode → best of single episode / season pack; from a pack only that episode downloads; another episode reuses the pack
 - [ ] Play an episode → marked watched; next episode starts downloading (if a single release exists)
 - [ ] ✓ Seen on a suggestion → "Liked it? 👍 👎" appears; the movie shows in the Watched tab
-- [ ] Size = Fastest to start → pick moves to a well-seeded, smaller release
+- [ ] Release priority = Fastest to start → pick moves to a well-seeded, smaller release; Smallest file / Best quality change the pick even when the bigger / smaller file has more seeds
 - [ ] Settings → Language → Italiano → the whole app switches to Italian; Save keeps it after restart
 - [ ] Download & play → you stay on the movie page with progress and ▶ Play; the dock at the bottom
       shows it on every page
@@ -308,6 +322,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Watched → 📊 Stats shows hours, genres, directors; a year chip shows its recap
 - [ ] 📺 (or F11) → full screen, arrows move the yellow highlight, Enter opens, Esc goes back
 - [ ] Portable zip: unzip, run, a `data` folder appears next to the exe
+- [ ] Play a movie early (while downloading) → it stays under Library → Downloading
 - [ ] 0.7.0: play a movie in VLC, close it after a few minutes → Home shows it under *Continue
       watching*; Play resumes there; ⋮ → *Play from the start* starts at 0
 - [ ] ⋮ → *Bad release* → *Audio out of sync* → another release starts, the old one is deleted, and
@@ -317,9 +332,20 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Play an episode that's still downloading → the next episode appears *Queued*
 - [ ] 🔕 Follow on a running show → 🔔 → *Check now* (nothing new yet); Unfollow removes it
 - [ ] Show page → *For this show: Audio* = Italian → a new episode download picks an Italian release
-- [ ] ⧉ opens the mini window on top; ⧉ again closes it
+- [ ] Footer: ⧉ opens the mini window on top (again closes it); ⇅ Speed sets limits (check them in qBittorrent's status bar)
+- [ ] ⋮ on a poster in the first column opens fully inside the window
 - [ ] ⚙ Settings → 🩺 Health check: every line green, or a fix hint
-- [ ] Library disk meter shows library / watched / free; 🧹 Free up asks before deleting
+- [ ] Library disk meter shows library / watched / free; 🧹 Free up lists the titles and asks before deleting
+- [ ] 0.8.0: stop a movie half way in VLC → it's not counted as watched by 🧹 Free up and shows no "Deleted in" badge
+- [ ] Play with mpv instead of VLC → close it mid-movie → *Continue watching* resumes there
+- [ ] Press Play on a second movie while VLC plays the first → the first VLC closes
+- [ ] ⋮ → Remove → Delete file while VLC plays it → VLC closes and the file is gone from disk
+- [ ] A release whose torrent has an `Italian.srt` inside, Subtitles = Italian, no OpenSubtitles →
+      VLC shows the bundled Italian subtitle
+- [ ] Close qBittorrent while the app is open → within ~10 s it starts again and the Library comes back
+- [ ] Add in qBittorrent by hand a magnet, then Download & play the same release in the app → it is
+      adopted (shows in the Library) instead of "duplicate"
+- [ ] Mini window shows the same progress as the main window (it no longer polls on its own)
 
 ### Troubleshooting
 

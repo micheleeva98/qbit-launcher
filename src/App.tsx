@@ -47,7 +47,13 @@ export default function App() {
   const feedback = useFeedback();
   const blocklist = useBlocklist();
   const follows = useFollows(!!conn, settings, downloads.items);
-  const rescue = useRescue(downloads.items, conn ? (settings?.rescueAfterMin ?? 0) : 0, settings?.prefs ?? null, blocklist);
+  const rescue = useRescue(
+    downloads.items,
+    conn ? (settings?.rescueAfterMin ?? 0) : 0,
+    settings?.prefs ?? null,
+    blocklist,
+    downloads.connection !== "disconnected" && !downloads.error,
+  );
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");
@@ -200,16 +206,6 @@ export default function App() {
               )}
               {tab("watched", <><span className="tab-icon">✓</span>{t("Watched")}</>)}
               <AlertsButton onOpenShow={() => setView("home")} />
-              <button
-                className={`tab ${mini ? "on" : ""}`}
-                title={t("Mini window: download progress, always on top")}
-                onClick={() => api.toggleMini().then(setMini).catch(() => {})}
-              >
-                ⧉
-              </button>
-              <button className={`tab ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={toggleTv}>
-                📺
-              </button>
               {tab("settings", "⚙", t("Settings"))}
             </nav>
           </header>
@@ -281,7 +277,23 @@ export default function App() {
             )}
             {view === "health" && <HealthView onBack={() => setView("settings")} />}
           </main>
-          {view !== "library" && view !== "settings" && view !== "health" && <DownloadDock onOpenLibrary={() => setView("library")} />}
+          <DownloadDock
+            onOpenLibrary={() => setView("library")}
+            showItems={view !== "library" && view !== "settings" && view !== "health"}
+            mini={mini}
+            onToggleMini={() => api.toggleMini().then(setMini).catch(() => {})}
+            tvMode={tvMode}
+            onToggleTv={toggleTv}
+            settings={settings}
+            onSaveSettings={async (s) => {
+              setSettings(s);
+              try {
+                setSettings(await api.saveSettings(s));
+              } catch {
+                // keep the in-memory change
+              }
+            }}
+          />
         </div>
       </LibCtx.Provider>
       </WatchlistContext.Provider>

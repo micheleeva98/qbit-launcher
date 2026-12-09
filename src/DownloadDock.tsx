@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Settings } from "./api";
+import SpeedMenu from "./SpeedMenu";
 import { formatDuration } from "./ready";
 import { displayTitle, usePlay } from "./LibraryView";
 import { useNav } from "./nav";
@@ -7,31 +9,56 @@ import { t } from "./i18n";
 
 const DAY = 24 * 3600 * 1000;
 
-/** Bottom bar on every page: what's downloading, when it's ready, and Play. */
-export default function DownloadDock({ onOpenLibrary }: { onOpenLibrary: () => void }) {
+/** Footer on every page: what's downloading (with ▶ when ready), and the
+ * mini window / TV mode switches. */
+export default function DownloadDock({
+  onOpenLibrary,
+  showItems,
+  mini,
+  onToggleMini,
+  tvMode,
+  onToggleTv,
+  settings,
+  onSaveSettings,
+}: {
+  onOpenLibrary: () => void;
+  showItems: boolean;
+  mini: boolean;
+  onToggleMini: () => void;
+  tvMode: boolean;
+  onToggleTv: () => void;
+  settings: Settings;
+  onSaveSettings: (s: Settings) => void;
+}) {
   const { items } = useDownloadsCtx();
   const [hidden, setHidden] = useState(false);
   // Downloading, or finished in the last day and not played yet.
-  const shown = items
-    .filter((d) => !d.complete || (!d.meta?.watchedAt && (d.meta?.addedAt ?? 0) * 1000 > Date.now() - DAY))
-    .slice(0, 3);
-  if (!shown.length) return null;
-  if (hidden)
-    return (
-      <button className="dock-tab" onClick={() => setHidden(false)}>
-        ▴ {t("{n} downloading", { n: items.filter((d) => !d.complete).length })}
-      </button>
-    );
+  const shown = showItems
+    ? items.filter((d) => !d.complete || (!d.meta?.watchedAt && (d.meta?.addedAt ?? 0) * 1000 > Date.now() - DAY)).slice(0, 3)
+    : [];
+  const downloading = items.filter((d) => !d.complete).length;
   return (
-    <div className="dock">
-      {shown.map((d) => (
-        <DockItem key={d.hash} d={d} />
-      ))}
+    <footer className="dock">
+      {shown.length > 0 && !hidden && shown.map((d) => <DockItem key={d.hash} d={d} />)}
+      {shown.length > 0 && hidden && (
+        <button className="link small" onClick={() => setHidden(false)}>▴ {t("{n} downloading", { n: downloading })}</button>
+      )}
       <div className="dock-side">
-        <button className="link small" onClick={onOpenLibrary}>{t("Library")} →</button>
-        <button className="link small muted" title={t("Hide")} onClick={() => setHidden(true)}>▾</button>
+        {shown.length > 0 && (
+          <>
+            <button className="link small" onClick={onOpenLibrary}>{t("Library")} →</button>
+            {!hidden && <button className="link small muted" title={t("Hide")} onClick={() => setHidden(true)}>▾</button>}
+          </>
+        )}
+        <SpeedMenu settings={settings} onSave={onSaveSettings} />
+        <button className={`ghost xs ${mini ? "on" : ""}`} title={t("Mini window: download progress, always on top")} onClick={onToggleMini}>
+          ⧉ {t("Mini window")}
+        </button>
+        <button className={`ghost xs ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={onToggleTv}>
+          📺 {t("TV mode")}
+        </button>
       </div>
-    </div>
+    </footer>
   );
 }
 

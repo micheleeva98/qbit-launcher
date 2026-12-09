@@ -28,6 +28,48 @@ export function queriesFor(movie: { title: string; originalTitle: string; year: 
   return out;
 }
 
+// qBittorrent runs at most 5 searches at once. Pages, auto-downloads and
+// rescues can overlap, so jobs wait for a slot here (one is left free for
+// qBittorrent's own window).
+const MAX_JOBS = 4;
+let activeJobs = 0;
+const waiting: (() => void)[] = [];
+
+function acquireSlot(): Promise<void> {
+  if (activeJobs < MAX_JOBS) {
+    activeJobs++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => waiting.push(resolve)); // slot handed over by releaseSlot
+}
+
+function releaseSlot() {
+  const next = waiting.shift();
+  if (next) next();
+  else activeJobs = Math.max(0, activeJobs - 1);
+}
+
+/** Start a search in a free slot; retries a few times if qBittorrent is full anyway. */
+async function startJob(q: string, cancelled: () => boolean): Promise<number | null> {
+  await acquireSlot();
+  for (let attempt = 0; ; attempt++) {
+    if (cancelled()) {
+      releaseSlot();
+      return null;
+    }
+    try {
+      return await api.searchStart(q, "enabled", "all");
+    } catch (e) {
+      if (attempt < 5 && String(e).includes("at most 5")) {
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      releaseSlot();
+      throw e;
+    }
+  }
+}
+
 export interface SearchHandle {
   done: Promise<SearchResult[]>;
   cancel: () => void;
@@ -43,9 +85,18 @@ export function searchReleases(
   let timer: number | undefined;
   const ids: number[] = [];
   const all: SearchResult[] = [];
-  const cleanup = () => {
-    for (const id of ids) api.searchStop(id).then(() => api.searchDelete(id)).catch(() => {});
+  const freed = new Set<number>();
+  /** stop and delete a job (once), giving its slot back */
+  const freeJob = (id: number) => {
+    if (freed.has(id)) return;
+    freed.add(id);
+    api
+      .searchStop(id)
+      .then(() => api.searchDelete(id))
+      .catch(() => {})
+      .finally(releaseSlot);
   };
+  const cleanup = () => ids.forEach(freeJob);
   const done = new Promise<SearchResult[]>((resolve, reject) => {
     const offsets = new Map<number, number>();
     const finished = new Set<number>();
@@ -62,9 +113,13 @@ export function searchReleases(
           }
           const next = (offsets.get(id) ?? 0) + r.results.length;
           offsets.set(id, next);
-          if (r.status === "Stopped" && next >= r.total) finished.add(id);
+          if (r.status === "Stopped" && next >= r.total) {
+            finished.add(id);
+            freeJob(id);
+          }
         } catch {
           finished.add(id);
+          freeJob(id);
         }
       }
       if (cancelled || finished.size === ids.length || Date.now() - started > maxMs) {
@@ -76,13 +131,17 @@ export function searchReleases(
     };
     (async () => {
       const errors: string[] = [];
-      for (const q of queries) {
-        try {
-          ids.push(await api.searchStart(q, "enabled", "all"));
-        } catch (e) {
-          errors.push(String(e));
-        }
-      }
+      // all queries at once, each in its own slot
+      await Promise.all(
+        queries.map(async (q) => {
+          try {
+            const id = await startJob(q, () => cancelled);
+            if (id !== null) ids.push(id);
+          } catch (e) {
+            errors.push(String(e));
+          }
+        }),
+      );
       if (cancelled) return cleanup();
       if (!ids.length) return reject(new Error(errors[0] ?? "Search failed"));
       tick();

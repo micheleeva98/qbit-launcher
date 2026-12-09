@@ -169,7 +169,10 @@ function score(r: SearchResult, p: Parsed, prefs: Prefs, runtime: number | null)
 
   // Seeds decide whether streaming is even possible.
   const seeds = Math.max(0, r.nbSeeders);
-  s += 30 * Math.log10(1 + seeds);
+  // For "smallest" / "best quality", past ~100 seeds more don't matter much:
+  // otherwise seed counts drown out the priority you picked.
+  const capSeeds = prefs.sizeMode === "small" || prefs.sizeMode === "best";
+  s += 30 * Math.log10(1 + (capSeeds ? Math.min(seeds, 100) : seeds));
   if (seeds < 5) reasons.push(tn(seeds, "only {n} seed: may be slow", "only {n} seeds: may be slow"));
 
   // Resolution
@@ -248,6 +251,29 @@ export function setBlocked(names: string[]) {
 }
 export const isBlocked = (name: string) => blocked.has(releaseKey(name));
 
+/**
+ * Release priority "small" / "best": a bonus from where each release sits
+ * among the candidates by bitrate (or size when the runtime is unknown), so
+ * the choice reliably decides between well-seeded releases. `size` gives the
+ * size to compare (per episode for packs).
+ */
+const PRIORITY_BONUS = 28;
+function applyPriority<T extends { score: number; mbps: number | null; fileSize: number; p: Parsed }>(xs: T[], prefs: Prefs, size: (x: T) => number = (x) => x.fileSize): T[] {
+  if (prefs.sizeMode !== "small" && prefs.sizeMode !== "best") return xs;
+  // "Prefer SDR": the bonus goes to SDR releases only (when there are any),
+  // so a bigger HDR file doesn't win just by being bigger.
+  const sdr = xs.filter((x) => x.p.hdr.length === 0);
+  const eligible = prefs.dynamicRange === "prefer-sdr" && sdr.length ? sdr : xs;
+  const val = (x: T) => x.mbps ?? size(x) / 1e9;
+  const sorted = [...new Set(eligible.map(val))].sort((a, b) => a - b);
+  if (sorted.length < 2) return xs;
+  return xs.map((x) => {
+    if (!eligible.includes(x)) return x;
+    const pct = sorted.indexOf(val(x)) / (sorted.length - 1);
+    return { ...x, score: x.score + PRIORITY_BONUS * (prefs.sizeMode === "small" ? 1 - pct : pct) };
+  });
+}
+
 export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Prefs): RankOutput {
   const titles = titleSet(movie);
   const seen = new Set<string>();
@@ -280,9 +306,10 @@ export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Pr
   const keys = Object.keys(checks) as Blocker[];
   const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
 
-  const ranked = passing
-    .map(({ r, p }) => ({ ...r, p, ...score(r, p, prefs, movie.runtime) }))
-    .sort((a, b) => b.score - a.score);
+  const ranked = applyPriority(
+    passing.map(({ r, p }) => ({ ...r, p, ...score(r, p, prefs, movie.runtime) })),
+    prefs,
+  ).sort((a, b) => b.score - a.score);
 
   const blockers = passing.length
     ? []
@@ -368,12 +395,13 @@ export function rankEpisodeReleases(
   const keys = Object.keys(checks) as Blocker[];
   const passing = matched.filter((x) => keys.every((k) => checks[k](x)));
   const rank = (xs: typeof passing) =>
-    xs
-      .map(({ r, p, pack }) => {
+    applyPriority(
+      xs.map(({ r, p, pack }) => {
         const runtime = epRuntime ? (pack ? epRuntime * Math.max(1, episodesInSeason) : epRuntime * ((p.episodeEnd ?? p.episode ?? 0) - (p.episode ?? 0) + 1)) : null;
         return { ...r, p, ...score(r, p, prefs, runtime) };
-      })
-      .sort((a, b) => b.score - a.score);
+      }),
+      prefs,
+    ).sort((a, b) => b.score - a.score);
   const blockers = passing.length
     ? []
     : keys
@@ -399,11 +427,14 @@ export function rankEpisodeReleases(
               score: sc.score - (pack ? 3 : 0),
               reasons: pack ? [t("from a season pack: only this episode is downloaded"), ...sc.reasons] : sc.reasons,
               pack,
+              span,
             };
-          })
-          .sort((a, b) => b.score - a.score);
+          });
+  const bestRanked = applyPriority(best, prefs, (x) => x.fileSize / x.span)
+    .sort((a, b) => b.score - a.score)
+    .map(({ span: _span, ...x }) => x);
   return {
-    best,
+    best: bestRanked,
     singles: rank(passing.filter((x) => !x.pack)),
     packs: rank(passing.filter((x) => x.pack)),
     matchedCount: matched.length,

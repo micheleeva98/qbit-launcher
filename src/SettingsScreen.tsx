@@ -193,7 +193,7 @@ export default function SettingsScreen({
             {t("Stop seeding when a movie finishes downloading")}
           </label>
           <label>
-            {t("Delete movies this many days after you watch them (0 = never; “Keep” on a movie overrides)")}
+            {t("Delete movies and shows this many days after you last watch them, once fully watched (0 = never; “Keep” overrides)")}
             <input
               type="number"
               min={0}

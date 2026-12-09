@@ -110,12 +110,24 @@ export async function downloadEpisode(
   items: DownloadView[],
   after?: string | null,
 ): Promise<string> {
+  return (await tryDownloadEpisode(show, season, episode, prefs, items, after)).note;
+}
+
+/** Like downloadEpisode; `started` false when no release was found (yet). */
+export async function tryDownloadEpisode(
+  show: TmdbItem,
+  season: number,
+  episode: number,
+  prefs: Prefs,
+  items: DownloadView[],
+  after?: string | null,
+): Promise<{ started: boolean; note: string }> {
   const key = epKey(season, episode);
   const langs = withShowLangs(prefs, await getShowLangs(show.id));
   const pack = packWith(items, show.id, key);
   if (pack) {
     await api.wantEpisode(pack.hash, key);
-    return t("{e} is downloading.", { e: key });
+    return { started: true, note: t("{e} is downloading.", { e: key }) };
   }
   const count = show.seasons.find((s) => s.number === season)?.episodeCount ?? (await api.tmdbSeason(show.id, season)).length;
   const results: SearchResult[] = await searchReleases(episodeQueries(show, season, episode), undefined, 60_000).done;
@@ -128,9 +140,12 @@ export async function downloadEpisode(
     count,
   );
   const best = out.best[0];
-  if (!best) return t("{e}: no release found yet.", { e: key });
+  if (!best) return { started: false, note: t("{e}: no release found yet.", { e: key }) };
   await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, season, episode, langs, best.pack), after);
-  return after ? t("{e} will download right after the current episode.", { e: key }) : t("{e} is downloading.", { e: key });
+  return {
+    started: true,
+    note: after ? t("{e} will download right after the current episode.", { e: key }) : t("{e} is downloading.", { e: key }),
+  };
 }
 
 /**
