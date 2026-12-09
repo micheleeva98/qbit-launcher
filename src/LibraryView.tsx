@@ -1,6 +1,6 @@
 import { formatRuntime } from "./MovieView";
 import ContinueRow from "./ContinueRow";
-import { createContext, DragEvent, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { epKey, formatClock, PlayPosition } from "./api";
 import { BlockReason } from "./useBlocklist";
 import { isStalled, useRescueCtx } from "./rescue";
@@ -440,31 +440,69 @@ export function MoreMenu({
   );
 }
 
-/** Downloads in progress, in qBittorrent's queue order; drag to reorder. */
+/** Downloads in progress, in qBittorrent's queue order; drag the handle to reorder.
+ * Pointer events, not HTML drag and drop: the window's own file drop handling
+ * on Windows swallows HTML drag events, so the old version never moved. */
 function DownloadingQueue({ list, highlight }: { list: DownloadView[]; highlight: string | null }) {
   const [order, setOrder] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
+  const [hint, setHint] = useState<"off" | string | null>(null);
+  const rows = useRef(new Map<string, HTMLDivElement>());
   const queued = list.some((d) => d.queuePos > 0);
   const byQueue = [...list].sort((a, b) => (queued ? (a.queuePos > 0 ? a.queuePos : 1e9) - (b.queuePos > 0 ? b.queuePos : 1e9) : 0));
   const shown = order ? (order.map((h) => byQueue.find((d) => d.hash === h)).filter(Boolean) as DownloadView[]).concat(byQueue.filter((d) => !order.includes(d.hash))) : byQueue;
+  const orderRef = useRef<string[] | null>(null);
+  orderRef.current = order;
   // qBittorrent's order caught up: drop the local one
   useEffect(() => {
-    if (order && queued && byQueue.map((d) => d.hash).join() === order.filter((h) => byQueue.some((d) => d.hash === h)).join()) setOrder(null);
+    if (!dragging && order && queued && byQueue.map((d) => d.hash).join() === order.filter((h) => byQueue.some((d) => d.hash === h)).join()) setOrder(null);
   }, [list]);
-  const over = (e: DragEvent, hash: string) => {
-    e.preventDefault();
-    if (!dragging || dragging === hash) return;
-    const cur = shown.map((d) => d.hash).filter((h) => h !== dragging);
-    cur.splice(cur.indexOf(hash), 0, dragging);
-    setOrder(cur);
+  // press anywhere on a card (not on its buttons) or the handle, then move 6 px
+  const press = useRef<{ hash: string; y: number } | null>(null);
+  const down = (e: React.PointerEvent, hash: string) => {
+    if (e.button !== 0 || shown.length < 2) return;
+    if ((e.target as HTMLElement).closest("button, a, input, select, .more-menu")) return;
+    press.current = { hash, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
-  const drop = async () => {
+  const move = (e: React.PointerEvent) => {
+    if (!dragging) {
+      const pr = press.current;
+      if (!pr || Math.abs(e.clientY - pr.y) < 6) return;
+      setDragging(pr.hash);
+      setOrder(shown.map((d) => d.hash));
+      return;
+    }
+    // new place: after every other row whose middle is above the pointer
+    const others = shown.map((d) => d.hash).filter((h) => h !== dragging);
+    const at = others.filter((h) => {
+      const r = rows.current.get(h)?.getBoundingClientRect();
+      return r && r.top + r.height / 2 < e.clientY;
+    }).length;
+    const next = [...others];
+    next.splice(at, 0, dragging);
+    if (next.join() !== (orderRef.current ?? []).join()) setOrder(next);
+  };
+  const up = async () => {
+    press.current = null;
+    if (!dragging) return;
+    const was = byQueue.map((d) => d.hash).join();
     setDragging(null);
-    if (!order) return;
+    const final = orderRef.current;
+    if (!final || final.join() === was) return;
     try {
-      const ok = await api.queueOrder(order);
-      setHint(ok ? null : t("The order only matters with “Torrent queueing” on in qBittorrent (Options → BitTorrent). “Watch now” in the ⋮ menu works without it."));
+      const ok = await api.queueOrder(final);
+      setHint(ok ? null : "off");
+    } catch (e) {
+      setHint(String(e));
+    }
+  };
+  const turnOn = async () => {
+    try {
+      await api.enableQueueing();
+      const final = orderRef.current;
+      if (final) await api.queueOrder(final);
+      setHint(null);
     } catch (e) {
       setHint(String(e));
     }
@@ -475,17 +513,33 @@ function DownloadingQueue({ list, highlight }: { list: DownloadView[]; highlight
         {t("Downloading")}
         {shown.length > 1 && <span className="muted small"> · {t("drag to change the order")}</span>}
       </h2>
-      {hint && <div className="muted small">{hint}</div>}
+      {hint === "off" ? (
+        <div className="notice-inline small">
+          {t("qBittorrent downloads everything at once, so the order changes nothing. Turn on its queue to download in this order (it then runs 3 downloads at a time, yours included).")}{" "}
+          <button className="secondary xs" onClick={turnOn}>{t("Turn on the queue")}</button>{" "}
+          <button className="ghost xs" onClick={() => setHint(null)}>{t("Not now")}</button>
+        </div>
+      ) : hint ? (
+        <div className="small error">{hint}</div>
+      ) : null}
       {shown.map((d) => (
         <div
           key={d.hash}
-          className={`drag-row ${dragging === d.hash ? "dragging" : ""}`}
-          draggable={shown.length > 1}
-          onDragStart={() => setDragging(d.hash)}
-          onDragOver={(e) => over(e, d.hash)}
-          onDragEnd={drop}
+          ref={(el) => {
+            if (el) rows.current.set(d.hash, el);
+            else rows.current.delete(d.hash);
+          }}
+          className={`drag-row ${dragging === d.hash ? "dragging" : ""} ${shown.length > 1 ? "can-drag" : ""}`}
+          onPointerDown={(e) => down(e, d.hash)}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
         >
-          {shown.length > 1 && <span className="drag-handle" title={t("Drag to change the order")}>⠿</span>}
+          {shown.length > 1 && (
+            <span className="drag-handle" title={t("Drag to change the order")}>
+              ⠿
+            </span>
+          )}
           <DownloadCard d={d} highlight={d.hash === highlight} />
         </div>
       ))}

@@ -514,6 +514,14 @@ impl QbitClient {
         Ok(true)
     }
 
+    /// Turn on qBittorrent's torrent queue (Options → BitTorrent → Torrent
+    /// queueing), so queue order decides what downloads first.
+    pub async fn enable_queueing(&self) -> Result<()> {
+        let json = r#"{"queueing_enabled":true}"#;
+        let resp = self.authed(|| self.post("app/setPreferences").form(&[("json", json)])).await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
     /// Global speed limits in bytes/s (0 = unlimited).
     pub async fn set_speed_limits(&self, download: i64, upload: i64) -> Result<()> {
         let resp = self.authed(|| self.post("transfer/setDownloadLimit").form(&[("limit", download.to_string())])).await?;

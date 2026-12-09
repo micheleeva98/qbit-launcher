@@ -295,7 +295,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.12.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.13.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -379,6 +379,10 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Watched: hover a rated poster → the badge hides, 👍 👎 ✕ show at the bottom; *Rate these* cards are even
 - [ ] 🍿 Tonight: a *Wildcard* is never in a genre you rate well; low-rated movies (< 6.5) rarely show
 - [ ] 0.12.0: drag a row with the mouse (a drag doesn't open a movie); the wheel scrolls the page; arrows centred
+- [ ] 0.13.0: Tonight → 😂 Laugh: live-action comedies, no animation (🎨 Animation has its own mood)
+- [ ] 0.13.0: Library → Downloading: drag a card (or ⠿) up/down; with qBittorrent's queue off, a note offers to turn it on
+- [ ] 0.13.0: Home in December shows 🎄 Christmas movies (Halloween in October, Valentine's in early February)
+- [ ] 0.13.0: mouse Back button = ← Back (on another tab: back to Home); Forward reopens the page you left
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 

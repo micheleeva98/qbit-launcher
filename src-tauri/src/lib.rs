@@ -275,6 +275,12 @@ async fn tmdb_person(app: AppHandle, state: State<'_, AppState>, id: i64) -> Cmd
 }
 
 #[tauri::command]
+async fn tmdb_keyword(app: AppHandle, state: State<'_, AppState>, query: String) -> CmdResult<Vec<tmdb::NamedRef>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    t.search_keyword(&query).await.map_err(err)
+}
+
+#[tauri::command]
 async fn tmdb_genres(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<tmdb::NamedRef>> {
     let (t, _) = tmdb_client(&app, &state).await?;
     t.genres().await.map_err(err)
@@ -303,9 +309,10 @@ async fn tmdb_tonight(
     page: u32,
     since: Option<String>,
     gem: Option<bool>,
+    without: Option<String>,
 ) -> CmdResult<tmdb::BrowsePage> {
     let (t, _) = tmdb_client(&app, &state).await?;
-    let opts = tmdb::TonightOpts { since, gem: gem.unwrap_or(false) };
+    let opts = tmdb::TonightOpts { since, gem: gem.unwrap_or(false), without };
     t.tonight(&genres, max_runtime, &today, page, &opts).await.map_err(err)
 }
 
@@ -803,6 +810,7 @@ pub fn run() {
             tmdb_genre_affinity,
             tmdb_person,
             tmdb_genres,
+            tmdb_keyword,
             tmdb_browse,
             tmdb_tonight,
             get_feedback,
@@ -832,6 +840,7 @@ pub fn run() {
             save_store,
             tmdb_tv_fresh,
             library::queue_order,
+            library::enable_queueing,
             library::watch_now,
             health_check,
             toggle_mini,

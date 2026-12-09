@@ -763,6 +763,17 @@ impl Tmdb {
         Ok(g.genres)
     }
 
+    /// TMDB keywords matching a word ("christmas" -> its id), best match first.
+    pub async fn search_keyword(&self, query: &str) -> Result<Vec<NamedRef>> {
+        #[derive(Deserialize)]
+        struct Page {
+            #[serde(default)]
+            results: Vec<NamedRef>,
+        }
+        let p: Page = self.json(self.get("search/keyword").query(&[("query", query)])).await?;
+        Ok(p.results)
+    }
+
     /// Movies out on digital/disc (any country) with a genre and/or keyword,
     /// most popular first.
     pub async fn browse(&self, genre: Option<i64>, keyword: Option<i64>, today: &str, page: u32) -> Result<BrowsePage> {
@@ -1246,6 +1257,8 @@ pub struct TonightOpts {
     pub since: Option<String>,
     /// well rated but little known: "Hidden gem"
     pub gem: bool,
+    /// never these genres (comma-separated ids)
+    pub without: Option<String>,
 }
 
 /// discover/movie parameters for Tonight: digital/Blu-ray out, decent rating.
@@ -1271,6 +1284,9 @@ pub fn tonight_query(language: &str, today: &str, page: u32, opts: &TonightOpts)
     if let Some(s) = &opts.since {
         q.push(("release_date.gte", s.clone()));
     }
+    if let Some(w) = opts.without.as_ref().filter(|w| !w.is_empty()) {
+        q.push(("without_genres", w.clone()));
+    }
     q
 }
 
@@ -1289,11 +1305,15 @@ mod tonight_tests {
     }
     #[test]
     fn gem_and_new() {
-        let q = tonight_query("it-IT", "2026-12-09", 2, &TonightOpts { gem: true, since: None });
+        let q = tonight_query("it-IT", "2026-12-09", 2, &TonightOpts { gem: true, ..Default::default() });
         assert_eq!(get(&q, "sort_by"), Some("vote_average.desc"));
         assert_eq!(get(&q, "vote_count.lte"), Some("2500"));
-        let q = tonight_query("it-IT", "2026-12-09", 1, &TonightOpts { gem: false, since: Some("2024-12-09".into()) });
+        let q = tonight_query("it-IT", "2026-12-09", 1, &TonightOpts { since: Some("2024-12-09".into()), ..Default::default() });
         assert_eq!(get(&q, "release_date.gte"), Some("2024-12-09"));
         assert_eq!(get(&q, "vote_count.gte"), Some("80"));
+        assert_eq!(get(&q, "without_genres"), None);
+        // "Laugh": comedies, no animation
+        let q = tonight_query("it-IT", "2026-12-09", 1, &TonightOpts { without: Some("16".into()), ..Default::default() });
+        assert_eq!(get(&q, "without_genres"), Some("16"));
     }
 }

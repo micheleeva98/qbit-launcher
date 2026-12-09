@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitsMood, mixCandidates, recentlyShown, rememberShown } from "./taste";
+import { fitsMood, mixCandidates, moodFocus, recentlyShown, rememberShown } from "./taste";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -43,5 +43,17 @@ describe("fitsMood", () => {
     expect(fitsMood(m, { key: "x", label: "", genres: [], gem: true }, 0, now)).toBe(true);
     expect(fitsMood({ ...m, voteCount: 9000 }, { key: "x", label: "", genres: [], gem: true }, 0, now)).toBe(false);
     expect(fitsMood({ ...m, year: 2019 }, { key: "x", label: "", genres: [], sinceDays: 730 }, 0, now)).toBe(false);
+  });
+});
+
+describe("Laugh mood", () => {
+  const laugh = { key: "laugh", label: "", genres: [35], without: [16] };
+  const base = { runtime: 95, voteAverage: 7, voteCount: 900, year: 2015 };
+  it("keeps animation out and puts real comedies first", () => {
+    expect(fitsMood({ ...base, genreRefs: [{ id: 16 }, { id: 35 }, { id: 10751 }] }, laugh, 0)).toBe(false);
+    expect(fitsMood({ ...base, genreRefs: [{ id: 35 }] }, laugh, 0)).toBe(true);
+    expect(moodFocus({ genreRefs: [{ id: 35 }, { id: 18 }] }, laugh)).toBe(1);
+    expect(moodFocus({ genreRefs: [{ id: 18 }, { id: 35 }] }, laugh)).toBe(0.4);
+    expect(moodFocus({ genreRefs: [{ id: 18 }] }, laugh)).toBe(0);
   });
 });

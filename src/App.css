@@ -757,3 +757,13 @@ button.srow-btn svg { display: block; }
 .skip-release:hover { color: #cfd6e2 !important; opacity: 1; }
 .skip-ask { display: inline-flex; align-items: center; gap: var(--sp-2); color: #f0c674; }
 .poster-cell .rate .seen-btn.on { background: #16341fcc; border-color: #2f7a4d; }
+
+/* Downloading: pointer drag on the handle */
+.drag-handle { touch-action: none; width: 22px; font-size: 18px; border-radius: var(--radius-sm, 6px); }
+.drag-handle:hover { background: rgba(255, 255, 255, 0.06); }
+.drag-row.dragging { opacity: 0.75; }
+.drag-row.dragging .drag-handle { cursor: grabbing; opacity: 1; }
+.drag-row.dragging > .dl { outline: 1px solid var(--accent); outline-offset: 2px; }
+.drag-row.can-drag > .dl { cursor: grab; }
+.drag-row.can-drag > .dl :is(button, a, input, select) { cursor: pointer; }
+.drag-row.dragging, .drag-row.dragging * { cursor: grabbing !important; user-select: none; }
