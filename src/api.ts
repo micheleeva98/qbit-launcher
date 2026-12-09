@@ -1,4 +1,12 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { translateError } from "./errors";
+
+/** Tauri invoke; backend error messages come back in the UI language. */
+function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  return rawInvoke<T>(cmd, args).catch((e) => {
+    throw typeof e === "string" ? translateError(e) : e;
+  });
+}
 import type { Prefs } from "./rank";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -25,6 +33,9 @@ export interface Settings {
   maxDownloadKbs: number;
   maxUploadKbs: number;
   autoStartQbt: boolean;
+  /** closing the window hides it to the tray */
+  closeToTray: boolean;
+  startWithWindows: boolean;
   setupDone: boolean;
   /** TV: start downloading the next episode when you play one */
   autoNextEpisode: boolean;
@@ -170,6 +181,10 @@ export interface DownloadMeta {
   /** last Play, or last position saved while playing (unix s) */
   lastPlayedAt?: number | null;
   keep?: boolean;
+  /** files played to the end in VLC/mpv */
+  finished?: string[];
+  /** files opened in VLC/mpv (position followed) */
+  tracked?: string[];
   seedStopped?: boolean;
   subtitlePath?: string | null;
   certification?: string | null;
@@ -204,7 +219,7 @@ export interface PlayResult {
 }
 
 export interface HealthItem {
-  id: "qbittorrent" | "plugins" | "python" | "tmdb" | "opensubtitles" | "player" | "disk";
+  id: "qbittorrent" | "plugins" | "python" | "tmdb" | "opensubtitles" | "player" | "disk" | "data" | "background";
   status: "ok" | "warn" | "error" | "off";
   detail: string;
 }
@@ -245,8 +260,10 @@ export interface DownloadStatus {
   episodes: (MainFile & { season: number; episode: number })[];
   /** TV: every episode in the torrent, including skipped ones ("S01E05") */
   packEpisodes: string[];
-  /** played, complete, no saved position (TV: every episode played): the only kind ever auto-deleted */
+  /** played to the end, complete (TV: every episode): the only kind ever auto-deleted */
   fullyWatched: boolean;
+  /** a subtitle in the download's subtitle language came inside the torrent */
+  hasBundledSubtitle: boolean;
 }
 
 export interface DownloadsSnapshot {

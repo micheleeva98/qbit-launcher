@@ -45,6 +45,11 @@ pub struct Settings {
     pub max_upload_kbs: u32,
     /// Start qBittorrent if it isn't reachable
     pub auto_start_qbt: bool,
+    /// Closing the window keeps the app running in the tray (cleanup, new
+    /// episodes and the next-episode queue keep working)
+    pub close_to_tray: bool,
+    /// Start (in the tray) when Windows starts
+    pub start_with_windows: bool,
     pub setup_done: bool,
     /// TV: when an episode is played, find and start the next one
     pub auto_next_episode: bool,
@@ -115,6 +120,8 @@ impl Default for Settings {
             max_download_kbs: 0,
             max_upload_kbs: 100,
             auto_start_qbt: true,
+            close_to_tray: true,
+            start_with_windows: false,
             setup_done: false,
             auto_next_episode: true,
             ui_language: String::new(),

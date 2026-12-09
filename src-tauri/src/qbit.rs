@@ -14,6 +14,8 @@ pub enum QbitError {
     BadUrl(String),
     #[error("Can't reach qBittorrent at {0}. Is it running with the Web UI enabled?")]
     Unreachable(String),
+    #[error("qBittorrent at {0} didn't answer in time (busy?)")]
+    Timeout(String),
     #[error("Wrong username or password")]
     BadCredentials,
     #[error("qBittorrent banned this IP after too many failed logins. Wait or restart qBittorrent.")]
@@ -256,8 +258,10 @@ impl QbitClient {
 
     async fn send(&self, rb: RequestBuilder) -> Result<Response> {
         rb.send().await.map_err(|e| {
-            if e.is_connect() || e.is_timeout() {
+            if e.is_connect() {
                 QbitError::Unreachable(self.base.to_string())
+            } else if e.is_timeout() {
+                QbitError::Timeout(self.base.to_string())
             } else {
                 QbitError::Http(e)
             }

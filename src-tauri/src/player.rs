@@ -234,6 +234,74 @@ async fn vlc_status(port: u16, password: &str) -> Option<PlayerStatus> {
     })
 }
 
+/// Load a subtitle file into the running player and show it, without
+/// restarting it. false: the player didn't take it.
+pub async fn add_subtitle(c: &Control, path: &str) -> bool {
+    match c {
+        Control::Vlc { port, password } => {
+            // VLC answers 200 whether or not the subtitle loaded, so count its
+            // streams before and after. Versions differ on whether `val` is a
+            // path or a file:// URI: try both.
+            let Ok(http) = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build() else { return false };
+            let status = |cmd: Option<(&'static str, String)>| {
+                let mut rb = http.get(format!("http://127.0.0.1:{port}/requests/status.json")).basic_auth("", Some(password));
+                if let Some((c, v)) = cmd {
+                    rb = rb.query(&[("command", c.to_string()), ("val", v)]);
+                }
+                async move { rb.send().await.ok()?.error_for_status().ok()?.json::<serde_json::Value>().await.ok() }
+            };
+            let streams = |v: &serde_json::Value| {
+                v.pointer("/information/category").and_then(|c| c.as_object()).map(|c| c.keys().filter(|k| *k != "meta").count()).unwrap_or(0)
+            };
+            let Some(before) = status(None).await.map(|v| streams(&v)) else { return false };
+            let mut vals = vec![path.to_string()];
+            if let Ok(uri) = url::Url::from_file_path(path) {
+                vals.push(uri.to_string());
+            }
+            for val in vals {
+                if status(Some(("addsubtitle", val))).await.is_none() {
+                    return false;
+                }
+                // VLC opens it asynchronously
+                for _ in 0..6 {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    if status(None).await.is_some_and(|v| streams(&v) > before) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        Control::Mpv { pipe } => {
+            let cmd = serde_json::json!({ "command": ["sub-add", path, "select"], "request_id": 9 });
+            mpv_request(pipe, &format!("{cmd}\n"), 9).await.is_some_and(|v| v.get("error").and_then(|e| e.as_str()) == Some("success"))
+        }
+    }
+}
+
+/// Send one mpv IPC command and wait (2 s) for the answer with this request_id.
+async fn mpv_request(pipe: &str, line: &str, id: i64) -> Option<serde_json::Value> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    #[cfg(windows)]
+    let stream = tokio::net::windows::named_pipe::ClientOptions::new().open(pipe).ok()?;
+    #[cfg(unix)]
+    let stream = tokio::net::UnixStream::connect(pipe).await.ok()?;
+    let (r, mut w) = tokio::io::split(stream);
+    w.write_all(line.as_bytes()).await.ok()?;
+    let mut lines = BufReader::new(r).lines();
+    let read = async {
+        while let Ok(Some(l)) = lines.next_line().await {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&l) {
+                if v.get("request_id").and_then(|x| x.as_i64()) == Some(id) {
+                    return Some(v);
+                }
+            }
+        }
+        None
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), read).await.ok()?
+}
+
 /// mpv's position via its JSON IPC: ask for time-pos, duration and
 /// idle-active, read answers (skipping event lines) for up to 2 s.
 async fn mpv_status(pipe: &str) -> Option<PlayerStatus> {

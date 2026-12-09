@@ -7,6 +7,7 @@ import { useNav } from "./nav";
 import { describe, Prefs, rankReleases, Ranked } from "./rank";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
+import { SuggestionActions } from "./Posters";
 import { queriesFor, SearchHandle, searchReleases } from "./useReleaseSearch";
 
 // Moods map to TMDB genre ids (any of them).
@@ -53,6 +54,11 @@ export default function Tonight() {
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<Record<number, string>>({});
   const run = useRef(0);
+  /** candidates not checked yet, for replacing a pick you dismissed */
+  const spare = useRef<MovieHit[]>([]);
+  const searchCfg = useRef<{ fast: Prefs; bothTitles: boolean } | null>(null);
+  const replacing = useRef(new Set<number>());
+  const [refilling, setRefilling] = useState(0);
 
   async function find() {
     if (!prefs) return;
@@ -71,11 +77,14 @@ export default function Tonight() {
       const all = pages.flatMap((p) => p?.results ?? []);
       const pool = all.filter((m, i) => !skip(m) && all.findIndex((x) => x.id === m.id) === i);
       // A bit of variety: shuffle the most popular few dozen.
-      const queue = shuffle(pool.slice(0, 30)).slice(0, CANDIDATES);
+      const shuffled = shuffle(pool.slice(0, 30));
+      const queue = shuffled.slice(0, CANDIDATES);
+      spare.current = shuffled.slice(CANDIDATES);
       if (!queue.length) throw new Error(t("No movie matches. Try another mood or more time."));
       const fast: Prefs = { ...prefs, sizeMode: "fastest" };
       // Non-English audio also needs the localized title (dubbed releases use it).
       const bothTitles = prefs.audioLanguage !== "any" && prefs.audioLanguage !== "en";
+      searchCfg.current = { fast, bothTitles };
       const found: Pick[] = [];
       // Parallel workers, each checking one movie at a time. qBittorrent runs
       // at most 5 searches at once, so stay at 3-4 to leave room for yours.
@@ -161,6 +170,35 @@ export default function Tonight() {
     }
   }
 
+  /** A pick you marked Seen (and rated) or Not interested: swap it for the
+   * next candidate that has a quick-to-start release. */
+  async function replace(movieId: number) {
+    if (replacing.current.has(movieId) || !searchCfg.current) return;
+    replacing.current.add(movieId);
+    setPicks((ps) => ps?.filter((x) => x.movie.id !== movieId) ?? null);
+    const id = run.current;
+    const { fast, bothTitles } = searchCfg.current;
+    setRefilling((n) => n + 1);
+    try {
+      const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
+      while (spare.current.length && run.current === id) {
+        const c = spare.current.shift()!;
+        if (owned.has(c.id) || fb.hidden(c.id) || fb.isSeen(c.id)) continue;
+        const p = await check(c.id, fast, bothTitles, id);
+        if (p && run.current === id) {
+          setPicks((ps) => (ps && !ps.some((x) => x.movie.id === p.movie.id) ? [...ps, p] : ps));
+          return;
+        }
+      }
+    } finally {
+      setRefilling((n) => n - 1);
+    }
+  }
+  // Seen + rated, or Not interested: the feedback hides it, so replace it.
+  useEffect(() => {
+    for (const p of picks ?? []) if (fb.hidden(p.movie.id)) replace(p.movie.id);
+  });
+
   async function start(p: Pick) {
     if (!prefs) return;
     setError(null);
@@ -234,6 +272,10 @@ export default function Tonight() {
         </div>
       )}
       {error && <div className="error small">{error}</div>}
+      {refilling > 0 && <div className="muted small">{t("Finding another movie…")}</div>}
+      {!busy && !refilling && picks && picks.length < WANT && picks.length > 0 && spare.current.length === 0 && (
+        <div className="muted small">{t("No more quick-to-start movies for this mood. Press Find others for a new batch.")}</div>
+      )}
       {picks && picks.length > 0 && (
         <div className="tonight-picks">
           {picks.map((p) => (
@@ -260,6 +302,7 @@ export default function Tonight() {
                 ) : (
                   <button className="play-cta small-cta" onClick={() => start(p)}>▶ {t("Download & play")}</button>
                 )}
+                {!started[p.movie.id] && <SuggestionActions m={toHit(p.movie)} />}
               </div>
             </div>
           ))}
@@ -270,6 +313,11 @@ export default function Tonight() {
       </p>
     </section>
   );
+}
+
+/** The few MovieHit fields the feedback store keeps. */
+function toHit(m: TmdbItem): MovieHit {
+  return { id: m.id, title: m.title, originalTitle: m.originalTitle, year: m.year, posterUrl: m.posterUrl, overview: m.overview, popularity: 0, voteCount: 0 };
 }
 
 function shuffle<T>(a: T[]): T[] {

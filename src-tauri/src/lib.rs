@@ -8,6 +8,7 @@ mod qbit;
 mod settings;
 mod store;
 mod tmdb;
+mod tray;
 
 use downloads::{MetaStore, TAG};
 use qbit::{QbitClient, SearchPlugin, SearchResults};
@@ -43,6 +44,8 @@ struct AppState {
     files_cache: Mutex<HashMap<String, library::FilesEntry>>,
     /// unix time we last started qBittorrent because it had closed
     qbt_restart_at: Mutex<i64>,
+    /// unix time the background housekeeping last ran fine (health check)
+    housekeeping_at: Mutex<i64>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -107,6 +110,13 @@ async fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         tmdb_language: settings.tmdb_language.trim().to_string(),
         ..settings
     };
+    // first, so a failure doesn't leave the setting saved but not applied
+    if cur.start_with_windows != merged.start_with_windows {
+        use tauri_plugin_autostart::ManagerExt;
+        let al = app.autolaunch();
+        let r = if merged.start_with_windows { al.enable() } else { al.disable() };
+        r.map_err(|e| format!("Couldn't change “Start with Windows”: {e}"))?;
+    }
     settings::save(&app, &merged)?;
     *state.settings.write().await = Some(merged.clone());
     if cur.max_download_kbs != merged.max_download_kbs || cur.max_upload_kbs != merged.max_upload_kbs {
@@ -150,7 +160,7 @@ async fn connect(
                         ok = Some(v);
                         break;
                     }
-                    Err(e @ qbit::QbitError::Unreachable(_)) => last = e.to_string(),
+                    Err(e @ (qbit::QbitError::Unreachable(_) | qbit::QbitError::Timeout(_))) => last = e.to_string(),
                     Err(e) => return Err(e.to_string()),
                 }
             }
@@ -668,9 +678,20 @@ async fn health_check(app: AppHandle, state: State<'_, AppState>) -> CmdResult<V
             Err(e) => out.push(item("opensubtitles", "error", e)),
         }
     }
+    // Saved files restored from their backup (a crash cut a save short).
+    match store::RESTORED.lock().map(|r| r.clone()).unwrap_or_default() {
+        r if r.is_empty() => out.push(item("data", "ok", String::new())),
+        r => out.push(item("data", "warn", r.join(", "))),
+    }
+    // The background tasks (cleanup, queue, seeding) run every 10 s.
+    if c.is_some() {
+        let at = *state.housekeeping_at.lock().await;
+        let ago = library::now() - at;
+        out.push(item("background", if at > 0 && ago < 60 { "ok" } else { "warn" }, if at > 0 { ago.to_string() } else { String::new() }));
+    }
     out.push(match player::detect() {
-        Some(p) if p.kind == player::Kind::Vlc => item("player", "ok", p.path),
-        Some(p) => item("player", "warn", p.path),
+        // VLC and mpv both get the languages and resume
+        Some(p) => item("player", "ok", p.path),
         None => item("player", "warn", String::new()),
     });
     if let Some(c) = &c {
@@ -732,15 +753,28 @@ pub fn run() {
         unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview")) };
     }
     tauri::Builder::default()
+        // One copy only: starting the app again (e.g. while it's in the tray)
+        // brings the running one to the front instead of a second copy with
+        // its own background tasks.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             library::spawn_housekeeping(app.handle().clone());
+            tray::setup(app)?;
+            // started with Windows: stay in the tray
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             Ok(())
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,

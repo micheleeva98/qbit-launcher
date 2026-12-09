@@ -55,6 +55,12 @@ pub struct DownloadMeta {
     /// Where playback stopped, per file (name inside the torrent). Removed
     /// once the file is watched to the end.
     pub positions: HashMap<String, Position>,
+    /// Files (names inside the torrent) played to the end in a player the
+    /// launcher could follow (VLC/mpv).
+    pub finished: Vec<String>,
+    /// Files opened in VLC/mpv, whose position the launcher follows. For
+    /// the others (another player) a Play is all we know.
+    pub tracked: Vec<String>,
     /// Added stopped; started once this download's current file is complete
     /// (next episode fetched while you watch, without slowing the current one).
     pub queued_after: Option<String>,
@@ -91,6 +97,16 @@ impl DownloadMeta {
     /// When it was last played (older downloads only know the first Play).
     pub fn last_played(&self) -> Option<i64> {
         self.last_played_at.or(self.watched_at)
+    }
+
+    /// Nothing left to watch in this file: played to the end in VLC/mpv, or
+    /// opened in another player (where the launcher can't tell). A saved
+    /// position always means "not finished".
+    pub fn file_done(&self, name: &str) -> bool {
+        if self.positions.contains_key(name) {
+            return false;
+        }
+        !self.tracked.iter().any(|f| f == name) || self.finished.iter().any(|f| f == name)
     }
 }
 
@@ -240,6 +256,11 @@ pub struct DownloadStatus {
     /// "continue watching" position, and for TV every episode played. Only
     /// these are ever deleted automatically or by "Free up".
     pub fully_watched: bool,
+    /// a subtitle in the download's subtitle language is inside the torrent
+    pub has_bundled_subtitle: bool,
+    /// subtitle files to raise to top priority
+    #[serde(skip)]
+    pub subtitle_file_ids: Vec<i64>,
 }
 
 pub fn ep_key(s: i32, e: i32) -> String {
@@ -290,8 +311,9 @@ fn lang_names(code: &str) -> &'static [&'static str] {
 }
 
 /// A subtitle that came inside the torrent, in this language, for this video
-/// (for TV: the same episode). Text formats only, fully downloaded.
-pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str) -> Option<&'a TorrentFile> {
+/// (for TV: the same episode). Text formats only; `downloaded`: only one
+/// that is already on disk.
+pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str, downloaded: bool) -> Option<&'a TorrentFile> {
     if lang == "none" || lang == "any" {
         return None;
     }
@@ -301,7 +323,7 @@ pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str) -
     let video_stem = Path::new(&base(video)).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     files
         .iter()
-        .filter(|f| f.progress >= 1.0)
+        .filter(|f| !downloaded || f.progress >= 1.0)
         .filter(|f| {
             let ext = Path::new(&f.name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             matches!(ext.as_str(), "srt" | "ass" | "ssa" | "vtt")
@@ -376,6 +398,34 @@ pub fn resolve_path(t: &TorrentInfo, file_name: &str, single_file: bool) -> Opti
     None
 }
 
+type PathKey = (String, String, String, String, bool);
+
+/// Paths found on disk, re-checked after 30 s (and at once when a file
+/// completes, since `.!qB` is dropped then): polls don't hit the disk for
+/// every episode file every time.
+static PATHS: std::sync::Mutex<Option<HashMap<PathKey, (Option<String>, std::time::Instant)>>> = std::sync::Mutex::new(None);
+
+fn resolve_path_cached(t: &TorrentInfo, f: &TorrentFile, single_file: bool) -> Option<String> {
+    let key = (t.save_path.clone(), t.download_path.clone(), t.content_path.clone(), f.name.clone(), f.progress >= 1.0);
+    if let Ok(mut g) = PATHS.lock() {
+        let map = g.get_or_insert_with(HashMap::new);
+        if let Some((p, at)) = map.get(&key) {
+            // found: trust it 30 s; not found yet (new download): look again soon
+            let ttl = if p.is_some() { 30 } else { 3 };
+            if at.elapsed() < std::time::Duration::from_secs(ttl) {
+                return p.clone();
+            }
+        }
+        let p = resolve_path(t, &f.name, single_file);
+        if map.len() > 5000 {
+            map.clear();
+        }
+        map.insert(key, (p.clone(), std::time::Instant::now()));
+        return p;
+    }
+    resolve_path(t, &f.name, single_file)
+}
+
 pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Option<DownloadMeta>) -> DownloadStatus {
     let to_main = |f: &TorrentFile| {
         let (contiguous_bytes, tail_done) = contiguous(f, pieces);
@@ -386,7 +436,7 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
             progress: f.progress,
             contiguous_bytes,
             tail_done,
-            path: resolve_path(t, &f.name, files.len() == 1),
+            path: resolve_path_cached(t, f, files.len() == 1),
         }
     };
     let tv = meta.as_ref().is_some_and(|m| m.is_tv());
@@ -465,16 +515,29 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
     };
     let s = t.state.as_str();
     let fully_watched = meta.as_ref().is_some_and(|m| {
-        let no_position = |name: &str| !m.positions.contains_key(name);
         m.watched_at.is_some()
             && t.progress >= 1.0
             && if tv {
                 !episodes.is_empty()
-                    && episodes.iter().all(|e| m.watched_episodes.contains(&ep_key(e.season, e.episode)) && no_position(&e.file.name))
+                    && episodes.iter().all(|e| m.watched_episodes.contains(&ep_key(e.season, e.episode)) && m.file_done(&e.file.name))
             } else {
-                main.as_ref().is_none_or(|f| no_position(&f.name))
+                main.as_ref().is_none_or(|f| m.file_done(&f.name))
             }
     });
+    // A subtitle in the chosen language came with the release (then
+    // OpenSubtitles isn't needed).
+    let has_bundled_subtitle = match (&main, meta.as_ref().and_then(|m| m.subtitle_language.as_deref())) {
+        (Some(f), Some(lang)) => bundled_subtitle(files, &f.name, lang, false).is_some(),
+        _ => false,
+    };
+    // Subtitle files we keep: highest priority, so they arrive first even
+    // though sequential download would leave them for the end.
+    let subtitle_file_ids: Vec<i64> = files
+        .iter()
+        .filter(|f| is_subtitle(&f.name) && f.priority != 0 && f.priority != 7)
+        .filter(|f| !other_file_ids.contains(&f.index.unwrap_or(-1)))
+        .filter_map(|f| f.index)
+        .collect();
     DownloadStatus {
         hash: t.hash.clone(),
         name: t.name.clone(),
@@ -495,6 +558,8 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         episodes,
         pack_episodes,
         fully_watched,
+        has_bundled_subtitle,
+        subtitle_file_ids,
     }
 }
 
@@ -521,6 +586,12 @@ mod tests {
         let mut half = played.clone();
         half.positions.insert("M/m.mkv".into(), Position { sec: 600.0, len: 6000.0, at: 1 });
         assert!(!status(&info(1.0), &files, &[], Some(half)).fully_watched);
+        // opened in VLC and closed in the first minute: not watched
+        let mut quick = played.clone();
+        quick.tracked.push("M/m.mkv".into());
+        assert!(!status(&info(1.0), &files, &[], Some(quick.clone())).fully_watched);
+        quick.finished.push("M/m.mkv".into());
+        assert!(status(&info(1.0), &files, &[], Some(quick)).fully_watched);
         // TV: every episode played
         let eps = vec![file(0, "S/Show.S01E01.mkv", 400, [0, 3], 1.0), file(1, "S/Show.S01E02.mkv", 400, [4, 7], 1.0)];
         let mut tv = DownloadMeta { media: Some("tv".into()), watched_at: Some(1), watched_episodes: vec!["S01E01".into()], ..Default::default() };
@@ -541,13 +612,13 @@ mod tests {
         ];
         let st = status(&info(0.5), &files, &[], Some(DownloadMeta::default()));
         assert_eq!(st.other_file_ids, vec![4, 5]);
-        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "it").map(|f| f.index), Some(Some(2)));
-        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "en").map(|f| f.index), Some(Some(1)));
-        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "de").is_none());
-        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "none").is_none());
+        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "it", true).map(|f| f.index), Some(Some(2)));
+        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "en", true).map(|f| f.index), Some(Some(1)));
+        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "de", true).is_none());
+        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "none", true).is_none());
         // TV: same episode only
         let tv = vec![file(0, "S/Show.S01E01.mkv", 9, [0, 0], 1.0), file(1, "S/Show.S01E02.ita.srt", 1, [0, 0], 1.0), file(2, "S/Show.S01E01.ita.srt", 1, [0, 0], 1.0)];
-        assert_eq!(bundled_subtitle(&tv, "S/Show.S01E01.mkv", "it").map(|f| f.index), Some(Some(2)));
+        assert_eq!(bundled_subtitle(&tv, "S/Show.S01E01.mkv", "it", true).map(|f| f.index), Some(Some(2)));
     }
 
     #[test]

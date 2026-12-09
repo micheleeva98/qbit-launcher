@@ -9,6 +9,8 @@ const PAGE = 500;
 export interface ReleaseSearch {
   results: SearchResult[];
   running: boolean;
+  /** waiting for a free qBittorrent search slot (others are searching) */
+  queued: boolean;
   error: string | null;
   queries: string[];
 }
@@ -50,8 +52,10 @@ function releaseSlot() {
 }
 
 /** Start a search in a free slot; retries a few times if qBittorrent is full anyway. */
-async function startJob(q: string, cancelled: () => boolean): Promise<number | null> {
+async function startJob(q: string, cancelled: () => boolean, onQueued: (waiting: boolean) => void): Promise<number | null> {
+  if (activeJobs >= MAX_JOBS) onQueued(true);
   await acquireSlot();
+  onQueued(false);
   for (let attempt = 0; ; attempt++) {
     if (cancelled()) {
       releaseSlot();
@@ -80,6 +84,7 @@ export function searchReleases(
   queries: string[],
   onResults: (batch: SearchResult[]) => void = () => {},
   maxMs = MAX_MS,
+  onQueued: (waiting: boolean) => void = () => {},
 ): SearchHandle {
   let cancelled = false;
   let timer: number | undefined;
@@ -135,7 +140,7 @@ export function searchReleases(
       await Promise.all(
         queries.map(async (q) => {
           try {
-            const id = await startJob(q, () => cancelled);
+            const id = await startJob(q, () => cancelled, onQueued);
             if (id !== null) ids.push(id);
           } catch (e) {
             errors.push(String(e));
@@ -159,14 +164,19 @@ export function searchReleases(
 
 /** Runs qBittorrent searches for a movie (localized + original title, with year). */
 export function useReleaseSearch(movie: TmdbItem | null): ReleaseSearch {
-  const [state, setState] = useState<ReleaseSearch>({ results: [], running: false, error: null, queries: [] });
+  const [state, setState] = useState<ReleaseSearch>({ results: [], running: false, queued: false, error: null, queries: [] });
 
   useEffect(() => {
     if (!movie) return;
     const queries = queriesFor(movie);
     let alive = true;
-    setState({ results: [], running: true, error: null, queries });
-    const h = searchReleases(queries, (batch) => alive && setState((s) => ({ ...s, results: [...s.results, ...batch] })));
+    setState({ results: [], running: true, queued: false, error: null, queries });
+    const h = searchReleases(
+      queries,
+      (batch) => alive && setState((s) => ({ ...s, results: [...s.results, ...batch] })),
+      undefined,
+      (queued) => alive && setState((s) => ({ ...s, queued })),
+    );
     h.done
       .then(() => alive && setState((s) => ({ ...s, running: false })))
       .catch((e) => alive && setState((s) => ({ ...s, running: false, error: e instanceof Error ? e.message : String(e) })));
