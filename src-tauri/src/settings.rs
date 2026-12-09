@@ -30,7 +30,7 @@ pub struct Settings {
     // Housekeeping
     /// Stop seeding launcher downloads once complete
     pub stop_seeding: bool,
-    /// Delete movie + files this many days after first Play; 0 = never
+    /// Delete a fully watched download this many days after its last Play; 0 = never
     pub delete_after_days: u32,
     /// When qBittorrent's disk has less than this many GB free, delete
     /// watched (not kept) downloads early, oldest first; 0 = off
@@ -154,11 +154,7 @@ pub fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 const DEFAULTS_VERSION: u32 = 1;
 
 pub fn load(app: &AppHandle) -> Settings {
-    let s: Settings = path(app)
-        .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let s: Settings = path(app).ok().and_then(|p| crate::store::read_json(&p)).unwrap_or_default();
     migrate(s)
 }
 
@@ -177,8 +173,7 @@ fn migrate(mut s: Settings) -> Settings {
 }
 
 pub fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(path(app)?, json).map_err(|e| e.to_string())
+    crate::store::write_json(&path(app)?, s)
 }
 
 fn entry(s: &Settings) -> Option<keyring::Entry> {

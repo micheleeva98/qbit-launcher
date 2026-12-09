@@ -47,7 +47,13 @@ export default function App() {
   const feedback = useFeedback();
   const blocklist = useBlocklist();
   const follows = useFollows(!!conn, settings, downloads.items);
-  const rescue = useRescue(downloads.items, conn ? (settings?.rescueAfterMin ?? 0) : 0, settings?.prefs ?? null, blocklist);
+  const rescue = useRescue(
+    downloads.items,
+    conn ? (settings?.rescueAfterMin ?? 0) : 0,
+    settings?.prefs ?? null,
+    blocklist,
+    downloads.connection !== "disconnected" && !downloads.error,
+  );
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");

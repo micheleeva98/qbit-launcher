@@ -1,13 +1,26 @@
 import { api, formatSpeed } from "./api";
 import { t } from "./i18n";
 import { formatDuration } from "./ready";
-import { useDownloads } from "./useDownloads";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { DOWNLOADS_EVENT, DownloadView } from "./useDownloads";
 
 const DAY = 24 * 3600 * 1000;
 
-/** The small always-on-top window: progress and "ready in" of current downloads. */
+/** The small always-on-top window: progress and "ready in" of current
+ * downloads. It shows what the main window polls (no second poll). */
 export default function MiniView() {
-  const { items, error } = useDownloads(true, false, true);
+  const [items, setItems] = useState<DownloadView[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const off = listen<{ items: DownloadView[] | null; error: string | null }>(DOWNLOADS_EVENT, (e) => {
+      if (e.payload.items) setItems(e.payload.items);
+      setError(e.payload.error);
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
   const shown = items.filter((d) => !d.complete || (!d.meta?.watchedAt && (d.meta?.addedAt ?? 0) * 1000 > Date.now() - DAY));
   return (
     <div className="mini">

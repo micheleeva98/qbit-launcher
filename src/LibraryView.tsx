@@ -218,7 +218,10 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
   const title = displayTitle(d);
   const pos = positionOf(d);
   const w = d.meta?.watchedAt;
-  const daysLeft = w && deleteAfterDays > 0 ? Math.max(0, Math.ceil((w + deleteAfterDays * 86400 - Date.now() / 1000) / 86400)) : null;
+  // auto-delete counts from the last Play, and only once nothing is left to watch
+  const lastPlay = d.meta?.lastPlayedAt ?? w;
+  const daysLeft =
+    lastPlay && d.fullyWatched && deleteAfterDays > 0 ? Math.max(0, Math.ceil((lastPlay + deleteAfterDays * 86400 - Date.now() / 1000) / 86400)) : null;
   const nav = useNav();
   const pct = Math.round((d.mainFile?.progress ?? d.progress) * 100);
   const nextEp = d.meta?.media === "tv" ? d.episodes?.find((e) => e.index === d.mainFile?.index) : undefined;
@@ -498,13 +501,8 @@ function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: num
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const lib = items.reduce((s, d) => s + (d.mainFile?.size ?? d.size), 0);
-  // watched, not kept, nothing left to watch
-  const done = items.filter((d) => {
-    const m = d.meta;
-    if (!m?.watchedAt || m.keep || !d.completeAll) return false;
-    if (m.media !== "tv") return true;
-    return (d.episodes ?? []).every((e) => (m.watchedEpisodes ?? []).includes(epKey(e.season, e.episode)));
-  });
+  // watched to the end (TV: every episode), not kept, not playing half way
+  const done = items.filter((d) => d.fullyWatched && !d.meta?.keep);
   const doneSize = done.reduce((s, d) => s + d.size, 0);
   if (freeSpace == null && !lib) return null;
   const total = lib + (freeSpace ?? 0);
@@ -536,6 +534,15 @@ function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: num
             </span>
           ))}
       </div>
+      {confirm && (
+        <ul className="small free-up-list">
+          {done.map((d) => (
+            <li key={d.hash}>
+              {displayTitle(d)} <span className="muted">· {formatSize(d.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {freeSpace != null && freeSpace < 10e9 && (
         <div className="warn">{t("Low disk space: {s} free on qBittorrent's download drive.", { s: formatSize(freeSpace) })}</div>
       )}

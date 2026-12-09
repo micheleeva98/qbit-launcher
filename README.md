@@ -235,13 +235,21 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
   complete. The app checks while it's open, so a download that finishes while it's closed is stopped
   at next start.
-- *Delete movies N days after you watch them* (30 by default, 0 = never): counted from the first
-  **Play**. Deletes the torrent **and the file**. **Keep** on a movie protects it.
-- *When less than N GB are free, delete watched downloads early* (0 = off, the default): oldest
-  watched first, only as many as needed, never **Keep**-protected ones, and for shows only when every
-  episode in the download was played.
+- *Delete movies and shows N days after you last watch them* (30 by default, 0 = never): counted
+  from the **last** Play, and only once the download is fully watched: complete, no *Continue
+  watching* position left, and for shows every episode played. A movie you stopped half way, or a
+  season in progress, is never deleted. Deletes the torrent **and the file**. **Keep** protects it.
+- *When less than N GB are free, delete watched downloads early* (0 = off, the default): same rule,
+  oldest last Play first, only as many as needed, never **Keep**-protected ones or what's playing.
+- Housekeeping runs in the background every 10 s while the app is open, even minimized.
+- If qBittorrent closes while the app is open (and *Start qBittorrent automatically* is on, and it's
+  on this PC), the app starts it again within about 10 s.
+- *Replace dead downloads* skips downloads waiting in qBittorrent's queue or being checked, and does
+  nothing while qBittorrent has no internet connection. A stalled release is blocked only once a
+  replacement has actually started.
 - The Library has a **disk meter**: library, watched downloads that can go, and free space, with
-  **🧹 Free up X GB** to delete all watched (not kept) downloads now.
+  **🧹 Free up X GB** to delete all fully watched (not kept) downloads now. It lists them before you
+  confirm.
 - *Start qBittorrent automatically* (on by default).
 - New in 0.6.1: if you were still on the old defaults (Balanced / any HDR), the app switches you once
   to *Fastest to start* and *Prefer SDR*. Change them back in the preferences bar if you prefer.
@@ -273,7 +281,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.7.1` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.8.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -327,7 +335,17 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Footer: ⧉ opens the mini window on top (again closes it); ⇅ Speed sets limits (check them in qBittorrent's status bar)
 - [ ] ⋮ on a poster in the first column opens fully inside the window
 - [ ] ⚙ Settings → 🩺 Health check: every line green, or a fix hint
-- [ ] Library disk meter shows library / watched / free; 🧹 Free up asks before deleting
+- [ ] Library disk meter shows library / watched / free; 🧹 Free up lists the titles and asks before deleting
+- [ ] 0.8.0: stop a movie half way in VLC → it's not counted as watched by 🧹 Free up and shows no "Deleted in" badge
+- [ ] Play with mpv instead of VLC → close it mid-movie → *Continue watching* resumes there
+- [ ] Press Play on a second movie while VLC plays the first → the first VLC closes
+- [ ] ⋮ → Remove → Delete file while VLC plays it → VLC closes and the file is gone from disk
+- [ ] A release whose torrent has an `Italian.srt` inside, Subtitles = Italian, no OpenSubtitles →
+      VLC shows the bundled Italian subtitle
+- [ ] Close qBittorrent while the app is open → within ~10 s it starts again and the Library comes back
+- [ ] Add in qBittorrent by hand a magnet, then Download & play the same release in the app → it is
+      adopted (shows in the Library) instead of "duplicate"
+- [ ] Mini window shows the same progress as the main window (it no longer polls on its own)
 
 ### Troubleshooting
 

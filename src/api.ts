@@ -165,7 +165,10 @@ export interface DownloadMeta {
   focused?: boolean;
   audioLanguage?: string;
   subtitleLanguage?: string;
+  /** first Play (unix s) */
   watchedAt?: number | null;
+  /** last Play, or last position saved while playing (unix s) */
+  lastPlayedAt?: number | null;
   keep?: boolean;
   seedStopped?: boolean;
   subtitlePath?: string | null;
@@ -242,6 +245,16 @@ export interface DownloadStatus {
   episodes: (MainFile & { season: number; episode: number })[];
   /** TV: every episode in the torrent, including skipped ones ("S01E05") */
   packEpisodes: string[];
+  /** played, complete, no saved position (TV: every episode played): the only kind ever auto-deleted */
+  fullyWatched: boolean;
+}
+
+export interface DownloadsSnapshot {
+  items: DownloadStatus[];
+  /** bytes free on qBittorrent's download disk */
+  freeSpace: number | null;
+  /** qBittorrent's connection: "connected" | "firewalled" | "disconnected" */
+  connection: string | null;
 }
 
 export interface SeasonInfo {
@@ -337,7 +350,7 @@ export const api = {
   /** after: wait (stopped) until that download's current file is done */
   startDownload: (url: string, downloader: string | null, meta: DownloadMeta, after?: string | null) =>
     invoke<string>("start_download", { url, downloader, meta, after: after ?? null }),
-  listDownloads: () => invoke<DownloadStatus[]>("list_downloads"),
+  listDownloads: () => invoke<DownloadsSnapshot>("list_downloads"),
   /** resumes where you stopped unless fromStart */
   playDownload: (hash: string, file?: number, fromStart = false) =>
     invoke<PlayResult>("play_download", { hash, file: file ?? null, fromStart }),

@@ -29,6 +29,9 @@ pub struct DownloadMeta {
     pub subtitle_language: Option<String>,
     /// unix time of the first Play
     pub watched_at: Option<i64>,
+    /// unix time of the last Play (or of the last position saved while
+    /// playing): auto-delete counts from here
+    pub last_played_at: Option<i64>,
     /// never auto-delete
     pub keep: bool,
     pub seed_stopped: bool,
@@ -84,6 +87,11 @@ impl DownloadMeta {
     pub fn is_tv(&self) -> bool {
         self.media.as_deref() == Some("tv")
     }
+
+    /// When it was last played (older downloads only know the first Play).
+    pub fn last_played(&self) -> Option<i64> {
+        self.last_played_at.or(self.watched_at)
+    }
 }
 
 /// "S01E02", "s1e2", "1x02" anywhere in a file name -> (season, episode).
@@ -128,6 +136,7 @@ pub fn parse_episode(name: &str) -> Option<(i32, i32)> {
 /// A download as seen by the low-disk-space cleanup.
 pub struct CleanupItem {
     pub hash: String,
+    /// last Play
     pub watched_at: Option<i64>,
     pub keep: bool,
     /// movie played, or every episode of a finished TV download played
@@ -163,15 +172,12 @@ fn store_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 pub fn load(app: &AppHandle) -> MetaStore {
-    store_path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store_path(app).and_then(|p| crate::store::read_json(&p)).unwrap_or_default()
 }
 
 pub fn save(app: &AppHandle, store: &MetaStore) {
-    if let (Some(p), Ok(json)) = (store_path(app), serde_json::to_string_pretty(store)) {
-        let _ = std::fs::write(p, json);
+    if let Some(p) = store_path(app) {
+        let _ = crate::store::write_json(&p, store);
     }
 }
 
@@ -230,6 +236,10 @@ pub struct DownloadStatus {
     /// TV: every episode in the torrent ("S01E05"), including skipped ones,
     /// so a later episode can reuse this season pack
     pub pack_episodes: Vec<String>,
+    /// Played and nothing left to watch: fully downloaded, no saved
+    /// "continue watching" position, and for TV every episode played. Only
+    /// these are ever deleted automatically or by "Free up".
+    pub fully_watched: bool,
 }
 
 pub fn ep_key(s: i32, e: i32) -> String {
@@ -244,6 +254,71 @@ fn is_video(name: &str) -> bool {
         .and_then(|e| e.to_str())
         .map(|e| VIDEO_EXT.contains(&e.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
+}
+
+const SUB_EXT: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "vtt", "sup"];
+
+fn is_subtitle(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| SUB_EXT.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+/// English/native names of a language as they appear in subtitle file names.
+fn lang_names(code: &str) -> &'static [&'static str] {
+    match code {
+        "it" => &["italian", "italiano", "ita"],
+        "en" => &["english", "eng"],
+        "fr" => &["french", "francais", "français", "fre", "fra"],
+        "es" => &["spanish", "espanol", "español", "spa", "castellano"],
+        "de" => &["german", "deutsch", "ger", "deu"],
+        "pt" => &["portuguese", "portugues", "português", "por"],
+        "ru" => &["russian", "rus"],
+        "ja" => &["japanese", "jpn"],
+        "ko" => &["korean", "kor"],
+        "zh" => &["chinese", "chi", "zho", "chs", "cht"],
+        "hi" => &["hindi", "hin"],
+        "pl" => &["polish", "pol"],
+        "nl" => &["dutch", "nld", "dut"],
+        "tr" => &["turkish", "tur"],
+        "ar" => &["arabic", "ara"],
+        "sv" => &["swedish", "swe"],
+        _ => &[],
+    }
+}
+
+/// A subtitle that came inside the torrent, in this language, for this video
+/// (for TV: the same episode). Text formats only, fully downloaded.
+pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str) -> Option<&'a TorrentFile> {
+    if lang == "none" || lang == "any" {
+        return None;
+    }
+    let names = lang_names(lang);
+    let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_string();
+    let video_ep = parse_episode(&base(video));
+    let video_stem = Path::new(&base(video)).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    files
+        .iter()
+        .filter(|f| f.progress >= 1.0)
+        .filter(|f| {
+            let ext = Path::new(&f.name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            matches!(ext.as_str(), "srt" | "ass" | "ssa" | "vtt")
+        })
+        .filter(|f| match video_ep {
+            Some(ep) => parse_episode(&base(&f.name)).or_else(|| parse_episode(&f.name)) == Some(ep),
+            None => true,
+        })
+        .filter(|f| {
+            let lower = f.name.to_lowercase();
+            lower.split(|c: char| !c.is_alphanumeric()).any(|tok| tok == lang || names.contains(&tok))
+        })
+        // prefer the one named after the video, then non-"forced"/"SDH" ones, then the biggest
+        .max_by_key(|f| {
+            let n = base(&f.name).to_lowercase();
+            (n.starts_with(&video_stem) && !video_stem.is_empty(), !n.contains("forced"), !n.contains("sdh"), f.size)
+        })
 }
 
 fn is_sample(name: &str) -> bool {
@@ -366,6 +441,15 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
             .iter()
             .filter(|f| f.index != Some(m.index) && f.priority != 0)
             .filter(|f| {
+                // subtitles that came with the release: tiny, keep them
+                // (for a TV pack, only those of wanted episodes)
+                if is_subtitle(&f.name) && !is_sample(&f.name) {
+                    let file_name = f.name.rsplit(['/', '\\']).next().unwrap_or(&f.name);
+                    return match parse_episode(file_name).or_else(|| parse_episode(&f.name)) {
+                        Some((s, e)) if tv => !is_wanted(s, e),
+                        _ => false,
+                    };
+                }
                 if !tv || !is_video(&f.name) || is_sample(&f.name) {
                     return true;
                 }
@@ -380,6 +464,17 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         None => Vec::new(),
     };
     let s = t.state.as_str();
+    let fully_watched = meta.as_ref().is_some_and(|m| {
+        let no_position = |name: &str| !m.positions.contains_key(name);
+        m.watched_at.is_some()
+            && t.progress >= 1.0
+            && if tv {
+                !episodes.is_empty()
+                    && episodes.iter().all(|e| m.watched_episodes.contains(&ep_key(e.season, e.episode)) && no_position(&e.file.name))
+            } else {
+                main.as_ref().is_none_or(|f| no_position(&f.name))
+            }
+    });
     DownloadStatus {
         hash: t.hash.clone(),
         name: t.name.clone(),
@@ -399,6 +494,7 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         want_file_ids,
         episodes,
         pack_episodes,
+        fully_watched,
     }
 }
 
@@ -408,6 +504,50 @@ mod tests {
 
     fn file(i: i64, name: &str, size: i64, range: [i64; 2], progress: f64) -> TorrentFile {
         TorrentFile { index: Some(i), name: name.into(), size, progress, priority: 1, piece_range: range.to_vec() }
+    }
+
+    fn info(progress: f64) -> TorrentInfo {
+        TorrentInfo { hash: "h".into(), name: "M".into(), state: "stoppedUP".into(), progress, size: 1000, ..Default::default() }
+    }
+
+    #[test]
+    fn fully_watched_needs_complete_played_and_no_position() {
+        let files = vec![file(0, "M/m.mkv", 900, [0, 8], 1.0)];
+        let played = DownloadMeta { watched_at: Some(1), ..Default::default() };
+        assert!(status(&info(1.0), &files, &[], Some(played.clone())).fully_watched);
+        // never played / still downloading / stopped half way: not done
+        assert!(!status(&info(1.0), &files, &[], Some(DownloadMeta::default())).fully_watched);
+        assert!(!status(&info(0.5), &files, &[], Some(played.clone())).fully_watched);
+        let mut half = played.clone();
+        half.positions.insert("M/m.mkv".into(), Position { sec: 600.0, len: 6000.0, at: 1 });
+        assert!(!status(&info(1.0), &files, &[], Some(half)).fully_watched);
+        // TV: every episode played
+        let eps = vec![file(0, "S/Show.S01E01.mkv", 400, [0, 3], 1.0), file(1, "S/Show.S01E02.mkv", 400, [4, 7], 1.0)];
+        let mut tv = DownloadMeta { media: Some("tv".into()), watched_at: Some(1), watched_episodes: vec!["S01E01".into()], ..Default::default() };
+        assert!(!status(&info(1.0), &eps, &[], Some(tv.clone())).fully_watched);
+        tv.watched_episodes.push("S01E02".into());
+        assert!(status(&info(1.0), &eps, &[], Some(tv)).fully_watched);
+    }
+
+    #[test]
+    fn bundled_subtitles_are_kept_and_found() {
+        let files = vec![
+            file(0, "M/Movie.2020.mkv", 900, [0, 8], 1.0),
+            file(1, "M/Subs/English.srt", 1, [9, 9], 1.0),
+            file(2, "M/Subs/Italian.srt", 1, [9, 9], 1.0),
+            file(3, "M/Subs/Italian.forced.srt", 1, [9, 9], 1.0),
+            file(4, "M/sample.mkv", 50, [9, 9], 0.0),
+            file(5, "M/info.nfo", 1, [9, 9], 0.0),
+        ];
+        let st = status(&info(0.5), &files, &[], Some(DownloadMeta::default()));
+        assert_eq!(st.other_file_ids, vec![4, 5]);
+        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "it").map(|f| f.index), Some(Some(2)));
+        assert_eq!(bundled_subtitle(&files, "M/Movie.2020.mkv", "en").map(|f| f.index), Some(Some(1)));
+        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "de").is_none());
+        assert!(bundled_subtitle(&files, "M/Movie.2020.mkv", "none").is_none());
+        // TV: same episode only
+        let tv = vec![file(0, "S/Show.S01E01.mkv", 9, [0, 0], 1.0), file(1, "S/Show.S01E02.ita.srt", 1, [0, 0], 1.0), file(2, "S/Show.S01E01.ita.srt", 1, [0, 0], 1.0)];
+        assert_eq!(bundled_subtitle(&tv, "S/Show.S01E01.mkv", "it").map(|f| f.index), Some(Some(2)));
     }
 
     #[test]
@@ -544,6 +684,7 @@ mod tests {
             num_seeds: 3,
             added_on: 0,
             priority: 0,
+            ..Default::default()
         };
         let files = vec![file(0, "M/m.mkv", 900, [0, 8], 0.1), file(1, "M/sample.mkv", 100, [9, 9], 0.0)];
         let s = status(&t, &files, &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0], None);
@@ -576,6 +717,7 @@ mod tests {
             num_seeds: 0,
             added_on: 0,
             priority: 0,
+            ..Default::default()
         };
         let p = resolve_path(&t, "M/m.mkv", false).unwrap();
         assert!(p.ends_with("m.mkv.!qB"));

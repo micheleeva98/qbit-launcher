@@ -50,7 +50,7 @@ export const IT: Record<string, string> = {
   "Continue your shows": "Continua le tue serie",
   "Couldn't start the download: {e}": "Impossibile avviare il download: {e}",
   "Delete file": "Elimina file",
-  "Delete movies this many days after you watch them (0 = never; “Keep” on a movie overrides)": "Elimina i film dopo questi giorni dalla visione (0 = mai; “Tieni” su un film ha la precedenza)",
+  "Delete movies and shows this many days after you last watch them, once fully watched (0 = never; “Keep” overrides)": "Elimina film e serie questi giorni dopo l’ultima visione, solo se visti fino in fondo (0 = mai; “Tieni” ha la precedenza)",
   "Deleted in {n} d": "Eliminato tra {n} g",
   "Didn't like": "Non mi è piaciuto",
   "Didn't like it": "Non mi è piaciuto",
@@ -526,4 +526,6 @@ export const IT: Record<string, string> = {
   "These are qBittorrent's global limits. Upload can't be 0 (in qBittorrent 0 means unlimited), and peers send less to clients that upload almost nothing, so keep it at 100 KB/s or more.": "Sono i limiti globali di qBittorrent. L'upload non può essere 0 (in qBittorrent 0 significa illimitato) e i peer inviano meno a chi non carica quasi niente, quindi tienilo ad almeno 100 KB/s.",
   "How suggestions work": "Come funzionano i suggerimenti",
   "About “Ready to play”": "Su “Pronto da guardare”",
+  "No seeds, but the app doesn't know which movie this is, so it was kept.": "Nessuna fonte, ma l'app non sa di quale film si tratta, quindi è stato tenuto.",
+  "No other release matches your preferences, so the stalled download was kept.": "Nessun'altra release corrisponde alle tue preferenze, quindi il download fermo è stato tenuto.",
 };
