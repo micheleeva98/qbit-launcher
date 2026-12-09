@@ -512,3 +512,15 @@ input, select { border-radius: 8px; border-color: #2c3139; }
 .info-note p { margin: 6px 0 0; max-width: 820px; }
 .free-up-list { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
 .free-up-list li { margin: 2px 0; }
+
+/* 0.9.0: subtle background gradient (cool blue at the top-left, a hint of violet at the bottom-right) */
+.app {
+  background:
+    radial-gradient(1200px 700px at 0% 0%, rgba(61, 126, 255, 0.07), transparent 60%),
+    radial-gradient(1000px 700px at 100% 100%, rgba(140, 90, 255, 0.05), transparent 60%),
+    linear-gradient(180deg, #121419 0%, #0f1115 100%);
+}
+.topbar { background: rgba(14, 16, 19, 0.85); backdrop-filter: blur(8px); }
+.offline-banner { background: #3a2a12; border-bottom: 1px solid #6b4a1a; color: #ffd8a0; padding: 6px 16px; font-size: 13px; }
+.tonight-pick .rate { margin-top: 6px; }
+.search-wait { color: var(--muted); font-size: 12px; }

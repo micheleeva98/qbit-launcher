@@ -7,7 +7,7 @@ use crate::qbit::{self, AddOptions, QbitClient, QbitError, TorrentFile, TorrentI
 use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, settings, system};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 // ---- metadata store ----------------------------------------------------------
 
@@ -69,11 +69,12 @@ struct Snapshot {
 /// keeps their file priorities right (movie file only / wanted episodes).
 async fn collect(app: &AppHandle, state: &AppState, c: &QbitClient) -> Result<Snapshot, QbitError> {
     sync(state, c).await?;
+    let mut metas = read_store(app, state, |s| s.clone()).await;
     let (all, free_space, connection) = {
         let md = state.maindata.lock().await;
-        (md.torrents(), md.free_space(), md.connection())
+        let ours = |hash: &str, tags: &str| metas.contains_key(hash) || tags.split(',').any(|t| t.trim() == TAG);
+        (md.torrents_where(ours), md.free_space(), md.connection())
     };
-    let mut metas = read_store(app, state, |s| s.clone()).await;
 
     // Launcher downloads: tagged, or known by hash but the tag went missing
     // (changed in qBittorrent): tag those again.
@@ -93,6 +94,10 @@ async fn collect(app: &AppHandle, state: &AppState, c: &QbitClient) -> Result<Sn
         .iter()
         .flat_map(|t| t.tag_list().into_iter().filter(|x| x.starts_with("qbl-")).map(|tag| (t.hash.clone(), tag)))
         .collect();
+    // Placeholders qBittorrent never turned into a torrent (bad link): drop after a day.
+    if metas.iter().any(|(k, m)| k.starts_with("tag:") && now() - m.added_at > 86400) {
+        with_store(app, state, |s| s.retain(|k, m| !(k.starts_with("tag:") && now() - m.added_at > 86400))).await;
+    }
     if !late.is_empty() {
         with_store(app, state, |s| {
             for (h, tag) in &late {
@@ -147,6 +152,9 @@ async fn collect(app: &AppHandle, state: &AppState, c: &QbitClient) -> Result<Sn
                 }
             }
             if pack_mode && !st.want_file_ids.is_empty() && c.set_file_priority(&t.hash, &st.want_file_ids, 1).await.is_ok() {
+                changed = true;
+            }
+            if !st.subtitle_file_ids.is_empty() && st.progress < 1.0 && c.set_file_priority(&t.hash, &st.subtitle_file_ids, 7).await.is_ok() {
                 changed = true;
             }
             if changed {
@@ -206,7 +214,10 @@ pub fn spawn_housekeeping(app: AppHandle) {
             let state = app.state::<AppState>();
             let Some(c) = state.client.read().await.clone() else { continue };
             match collect(&app, &state, &c).await {
-                Ok(snap) => housekeeping(&app, &state, &c, snap).await,
+                Ok(snap) => {
+                    housekeeping(&app, &state, &c, snap).await;
+                    *state.housekeeping_at.lock().await = now();
+                }
                 Err(QbitError::Unreachable(_)) => restart_qbittorrent(&app, &state).await,
                 Err(_) => {}
             }
@@ -287,6 +298,15 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
             }
         }
     }
+    // Tell the user what went (the frontend shows a notification).
+    if !deleted.is_empty() {
+        let titles: Vec<String> = deleted
+            .iter()
+            .filter_map(|h| snap.statuses.iter().find(|s| &s.hash == h))
+            .map(|s| s.meta.as_ref().map(|m| m.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| s.name.clone()))
+            .collect();
+        let _ = app.emit("auto-deleted", titles);
+    }
     if deleted.is_empty() && seed_stopped.is_empty() && released.is_empty() {
         return;
     }
@@ -317,6 +337,11 @@ async fn restart_qbittorrent(app: &AppHandle, state: &AppState) {
     }
     let mut last = state.qbt_restart_at.lock().await;
     if now() - *last < 120 || system::find_qbittorrent().is_none() {
+        return;
+    }
+    // Running but not answering (busy, Web UI off): starting it again would
+    // only bring its window to the front.
+    if system::qbittorrent_running() == Some(true) {
         return;
     }
     if system::start_qbittorrent().is_ok() {
@@ -365,7 +390,7 @@ pub async fn start_download(
         // Already in qBittorrent (added there by hand, or removed from the
         // library but not from qBittorrent): use that one.
         Err(e @ QbitError::AddRejected(_)) => {
-            return match adopt_existing(&app, &state, &c, &url, &meta).await {
+            return match adopt_existing(&app, &state, &c, &url, &meta, true).await {
                 Some(hash) => Ok(hash),
                 None => Err(e.to_string()),
             };
@@ -384,6 +409,14 @@ pub async fn start_download(
             }
         }
     }
+    // Not there under our tag. A magnet qBittorrent already had is accepted
+    // without adding anything: find it by hash and use it.
+    if qbit::magnet_hash(&url).is_some() {
+        if let Some(hash) = adopt_existing(&app, &state, &c, &url, &meta, false).await {
+            return Ok(hash);
+        }
+    }
+    // Still fetching the .torrent: the tag resolves it later (collect).
     let key = format!("tag:{unique}");
     with_store(&app, &state, |s| s.insert(key.clone(), meta)).await;
     Ok(key)
@@ -391,10 +424,10 @@ pub async fn start_download(
 
 /// The torrent qBittorrent already has for this link (by magnet hash, else by
 /// release name): tag it, turn on sequential download, start it.
-async fn adopt_existing(app: &AppHandle, state: &AppState, c: &QbitClient, url: &str, meta: &DownloadMeta) -> Option<String> {
+async fn adopt_existing(app: &AppHandle, state: &AppState, c: &QbitClient, url: &str, meta: &DownloadMeta, by_name: bool) -> Option<String> {
     sync(state, c).await.ok()?;
     let hash = qbit::magnet_hash(url);
-    let name = meta.release_name.trim();
+    let name = if by_name { meta.release_name.trim() } else { "" };
     let t = {
         let md = state.maindata.lock().await;
         md.torrents()
@@ -522,7 +555,7 @@ pub async fn play_download(
         .filter(|p| subs != "none" && std::path::Path::new(p).is_file())
         .or_else(|| meta.as_ref().and_then(|m| m.subtitle_path.clone()).filter(|p| episode.is_none() && std::path::Path::new(p).is_file()))
         .or_else(|| {
-            let f = downloads::bundled_subtitle(&chosen.files, &name, &subs)?;
+            let f = downloads::bundled_subtitle(&chosen.files, &name, &subs, true)?;
             downloads::resolve_path(&chosen.torrent, &f.name, false)
         });
     with_store(&app, &state, |s| {
@@ -545,6 +578,15 @@ pub async fn play_download(
     if let Some(p) = player::detect() {
         let l = player::launch(&p, &path, &audio, &subs, sub_file.as_deref(), resume).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
         if let Some(ctl) = l.control.clone() {
+            // from now on "watched" for this file means "played to the end"
+            with_store(&app, &state, |s| {
+                if let Some(m) = s.get_mut(&hash) {
+                    if !m.tracked.contains(&name) {
+                        m.tracked.push(name.clone());
+                    }
+                }
+            })
+            .await;
             track_playback(app.clone(), play_id, hash.clone(), name.clone(), ctl);
         }
         *state.playing.lock().await = Some((hash.clone(), file, l));
@@ -586,8 +628,12 @@ fn track_playback(app: AppHandle, play_id: u64, hash: String, file: String, ctl:
                                 Some((sec, len)) => {
                                     m.positions.insert(file.clone(), downloads::Position { sec, len, at: now() });
                                 }
+                                // in the credits: watched to the end
                                 None => {
                                     m.positions.remove(&file);
+                                    if !m.finished.contains(&file) {
+                                        m.finished.push(file.clone());
+                                    }
                                 }
                             }
                         }
@@ -827,7 +873,14 @@ pub async fn next_subtitle(app: AppHandle, state: State<'_, AppState>, hash: Str
     let mut playing = state.playing.lock().await;
     let mut reloaded = false;
     if let Some((h, fi, l)) = playing.as_mut() {
+        // Load it into the running player first (no restart); else restart
+        // the player at the same point with the new subtitle.
         if l.alive() && *h == hash && *fi == file {
+            if let Some(ctl) = &l.control {
+                if player::add_subtitle(ctl, &f.path).await {
+                    return Ok(NextSubtitle { fetched: f, reloaded: true });
+                }
+            }
             let pos = match &l.control {
                 Some(ctl) => player::position(ctl).await,
                 None => None,

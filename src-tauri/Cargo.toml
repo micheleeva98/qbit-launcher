@@ -1,6 +1,6 @@
 [package]
 name = "qbit-launcher"
-version = "0.8.0"
+version = "0.9.0"
 description = "Desktop launcher and search helper for qBittorrent"
 authors = ["micheleeva98"]
 edition = "2024"
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,6 +28,8 @@ tauri-plugin-notification = "2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

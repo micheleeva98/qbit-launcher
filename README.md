@@ -236,12 +236,17 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
   complete. The app checks while it's open, so a download that finishes while it's closed is stopped
   at next start.
 - *Delete movies and shows N days after you last watch them* (30 by default, 0 = never): counted
-  from the **last** Play, and only once the download is fully watched: complete, no *Continue
-  watching* position left, and for shows every episode played. A movie you stopped half way, or a
+  from the **last** Play, and only once the download is fully watched: complete, played to the end
+  (in VLC/mpv the app sees the credits; opening a movie for a minute doesn't count), and for shows
+  every episode. You get a notification listing what was deleted. A movie you stopped half way, or a
   season in progress, is never deleted. Deletes the torrent **and the file**. **Keep** protects it.
 - *When less than N GB are free, delete watched downloads early* (0 = off, the default): same rule,
   oldest last Play first, only as many as needed, never **Keep**-protected ones or what's playing.
 - Housekeeping runs in the background every 10 s while the app is open, even minimized.
+- *Closing the window keeps the app running in the tray* (on by default): cleanup, followed shows and
+  the next-episode queue keep working. Tray icon: click to open, right-click → **Quit**. Starting the
+  app again while it runs just brings it to the front. *Start with Windows* (off by default) starts it
+  in the tray at login.
 - If qBittorrent closes while the app is open (and *Start qBittorrent automatically* is on, and it's
   on this PC), the app starts it again within about 10 s.
 - *Replace dead downloads* skips downloads waiting in qBittorrent's queue or being checked, and does
@@ -281,7 +286,7 @@ Installed apps check for a new version at start and every 12 hours, and show a b
 
 To publish a version: bump `version` in `package.json`, `src-tauri/Cargo.toml` and
 `src-tauri/tauri.conf.json`, merge to `main`, then GitHub → **Releases** → **Draft a new release** →
-*Choose a tag* → type `v0.8.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
+*Choose a tag* → type `v0.9.0` → *Create new tag* → **Publish**. Pushing the tag starts the **release**
 workflow, which builds, signs and attaches the installers and `latest.json` to that release (about
 15 minutes). Installed apps see the update once those files are attached.
 
@@ -346,6 +351,15 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Add in qBittorrent by hand a magnet, then Download & play the same release in the app → it is
       adopted (shows in the Library) instead of "duplicate"
 - [ ] Mini window shows the same progress as the main window (it no longer polls on its own)
+- [ ] 0.9.0: close the window → a notification says it's still running; tray icon click reopens it;
+      right-click → Quit closes it; starting the app again while in the tray opens the same window
+- [ ] Settings → *Start with Windows* → sign out and in → the app starts in the tray
+- [ ] Open a movie in VLC and close it within a minute → it does **not** count as watched (no 🧹 Free up)
+- [ ] ↻ Next subtitle while VLC plays → the new subtitle appears without VLC restarting
+- [ ] 🍿 Tonight → ✓ Seen on a pick → 👍/👎 → the card is replaced by another movie; ✕ does the same
+- [ ] App in Italian → disconnect qBittorrent → the error is in Italian
+- [ ] Health check shows *Saved data* and *Background tasks* lines
+- [ ] Unplug the network → an orange bar says qBittorrent has no internet connection
 
 ### Troubleshooting
 

@@ -50,8 +50,15 @@ impl Maindata {
     }
 
     pub fn torrents(&self) -> Vec<TorrentInfo> {
+        self.torrents_where(|_, _| true)
+    }
+
+    /// Only the torrents `keep(hash, tags)` wants are parsed (qBittorrent
+    /// may hold hundreds that aren't the launcher's).
+    pub fn torrents_where(&self, keep: impl Fn(&str, &str) -> bool) -> Vec<TorrentInfo> {
         self.torrents
             .iter()
+            .filter(|(h, m)| keep(h, m.get("tags").and_then(Value::as_str).unwrap_or("")))
             .filter_map(|(h, m)| {
                 let mut m = m.clone();
                 m.insert("hash".into(), Value::String(h.clone()));
@@ -95,6 +102,8 @@ mod tests {
         assert_eq!(t[0].name, "A");
         assert_eq!(m.free_space(), Some(1000));
         assert_eq!(m.connection().as_deref(), Some("disconnected"));
+        assert_eq!(m.torrents_where(|_, tags| tags.contains("qbit-launcher")).len(), 1);
+        assert!(m.torrents_where(|h, _| h == "nope").is_empty());
         m.apply(&json!({"rid": 3, "full_update": true, "torrents": {}}));
         assert!(m.torrents().is_empty());
     }

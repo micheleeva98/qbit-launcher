@@ -28,14 +28,31 @@ pub fn write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         // keep the previous good version; failure here isn't fatal
         let _ = std::fs::copy(path, with_suffix(path, ".bak"));
     }
-    // On Windows, Rust's rename replaces an existing file (MoveFileEx).
-    std::fs::rename(&tmp, path)
+    // On Windows, Rust's rename replaces an existing file (MoveFileEx). It
+    // fails while another program (antivirus, search indexer, backup) has the
+    // file open: retry for a moment, then write in place rather than lose
+    // the change.
+    let mut last = None;
+    for attempt in 0..6 {
+        match std::fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50 << attempt.min(3)));
+    }
+    let direct = std::fs::write(path, bytes);
+    let _ = std::fs::remove_file(&tmp);
+    direct.map_err(|e| last.unwrap_or(e))
 }
 
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     write_bytes(path, json.as_bytes()).map_err(|e| e.to_string())
 }
+
+/// Files that were broken and were restored from their backup this session
+/// (shown by the health check).
+pub static RESTORED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// None: no file yet (or nothing readable at all).
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
@@ -56,6 +73,12 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             let _ = std::fs::copy(path, with_suffix(path, &format!(".broken-{ts}")));
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Ok(mut r) = RESTORED.lock() {
+                if !r.contains(&name) {
+                    r.push(name);
+                }
+            }
             parse(&with_suffix(path, ".bak")).ok().flatten()
         }
     }

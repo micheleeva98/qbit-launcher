@@ -289,7 +289,9 @@ function BestRelease({
   }
 
   const unique = new Set(search.results.map((r) => `${r.fileName}|${r.fileSize}`)).size;
-  const status = search.running
+  const status = search.queued
+    ? t("Waiting for a free search slot (other searches are running)…")
+    : search.running
     ? t("Searching your plugins… {n} results so far", { n: unique })
     : t("{n} results, {m} are this movie", { n: unique, m: out.matchedCount });
 

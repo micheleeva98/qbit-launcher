@@ -31,6 +31,25 @@ pub fn find_qbittorrent() -> Option<PathBuf> {
     c.into_iter().find(|p| p.is_file()).or_else(|| on_path(&["qbittorrent.exe", "qbittorrent"]))
 }
 
+/// Is qbittorrent.exe running? None: can't tell (not Windows, or tasklist failed).
+pub fn qbittorrent_running() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq qbittorrent.exe", "/NH", "/FO", "CSV"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).to_ascii_lowercase().contains("qbittorrent.exe"))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 pub fn start_qbittorrent() -> Result<String, String> {
     let exe = find_qbittorrent().ok_or("qBittorrent not found in the usual install folders")?;
     std::process::Command::new(&exe).spawn().map_err(|e| format!("Couldn't start {}: {e}", exe.display()))?;

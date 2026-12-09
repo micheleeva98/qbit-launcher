@@ -45,7 +45,7 @@ const HIDDEN_IDLE_MS = 15000;
 /** Event with each poll's result, for the mini window (it doesn't poll itself). */
 export const DOWNLOADS_EVENT = "downloads-update";
 
-async function notify(title: string, body: string) {
+export async function notify(title: string, body: string) {
   try {
     let ok = await isPermissionGranted();
     if (!ok) ok = (await requestPermission()) === "granted";
@@ -174,7 +174,8 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         const want = v.meta?.subtitleLanguage && v.meta.subtitleLanguage !== "none";
         const tv = v.meta?.media === "tv";
         const key = tv && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash;
-        if (want && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
+        // a subtitle in this language came with the release: no OpenSubtitles download (saves the daily quota)
+        if (want && !v.hasBundledSubtitle && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
           getSubtitle(v.hash, tv ? v.mainFile?.index : undefined);
         }
       }
@@ -220,6 +221,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   const withSubs = items.map((v) => {
     const st = subs[v.meta?.media === "tv" && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash];
     if (st) return { ...v, sub: st };
+    if (v.hasBundledSubtitle) return { ...v, sub: { state: "ok", info: t("Subtitles included in the release") } as SubState };
     if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: t("Subtitles downloaded") } as SubState };
     return v;
   });

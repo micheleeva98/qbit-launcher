@@ -14,13 +14,14 @@ import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
 import UpdateBanner from "./UpdateBanner";
-import { DownloadsContext, useDownloads } from "./useDownloads";
+import { listen } from "@tauri-apps/api/event";
+import { DownloadsContext, notify, useDownloads } from "./useDownloads";
 import { useWatchlist, WatchlistContext } from "./useWatchlist";
 import { FeedbackContext, useFeedback } from "./useFeedback";
 import WatchlistView from "./WatchlistView";
 import WatchedView from "./WatchedView";
 import { useTvMode } from "./tvmode";
-import { setUiLang, t } from "./i18n";
+import { setUiLang, t, tn } from "./i18n";
 import { BlocklistContext, useBlocklist } from "./useBlocklist";
 import { FollowsContext, useFollows } from "./useFollows";
 import { RescueContext, useRescue } from "./rescue";
@@ -66,6 +67,21 @@ export default function App() {
     if (view !== "home") setView("home");
     else setStack((s) => s.slice(0, -1));
   });
+  // Background events: cleanup deleted something; window closed to the tray.
+  useEffect(() => {
+    const offs = [
+      listen<string[]>("auto-deleted", (e) => {
+        const titles = e.payload;
+        if (titles.length) notify(tn(titles.length, "Deleted {n} watched download", "Deleted {n} watched downloads"), titles.join(", "));
+      }),
+      listen("closed-to-tray", () => {
+        if (localStorage.getItem("trayHint") === "1") return;
+        localStorage.setItem("trayHint", "1");
+        notify(t("qBit Launcher is still running"), t("It keeps working in the tray. Right-click the tray icon → Quit to close it (or change this in Settings)."));
+      }),
+    ];
+    return () => offs.forEach((p) => p.then((f) => f()));
+  }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "F11") {
@@ -210,6 +226,9 @@ export default function App() {
             </nav>
           </header>
           <UpdateBanner />
+          {downloads.connection === "disconnected" && (
+            <div className="offline-banner">{t("qBittorrent has no internet connection: downloads wait until it's back.")}</div>
+          )}
           {tvMode && <div className="tv-hint">{t("TV mode · arrows move · Enter selects · Esc goes back · F11 exits")}</div>}
 
           {view === "home" && target && (target.kind === "query" || target.kind === "id" || target.kind === "tv") && (

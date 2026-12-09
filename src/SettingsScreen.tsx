@@ -227,6 +227,14 @@ export default function SettingsScreen({
             <input type="checkbox" checked={s.autoStartQbt} onChange={(e) => set("autoStartQbt", e.target.checked)} />
             {t("Start qBittorrent automatically if it isn't running")}
           </label>
+          <label className="check">
+            <input type="checkbox" checked={s.closeToTray} onChange={(e) => set("closeToTray", e.target.checked)} />
+            {t("Closing the window keeps the app running in the tray (cleanup, new episodes and the episode queue keep working)")}
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={s.startWithWindows} onChange={(e) => set("startWithWindows", e.target.checked)} />
+            {t("Start with Windows (in the tray)")}
+          </label>
           <p className="small">
             <button className="ghost sm" onClick={onRunSetup}>{t("Run setup again…")}</button>
           </p>
