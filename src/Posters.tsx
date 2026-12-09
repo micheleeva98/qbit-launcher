@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { Icon, IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { ReactNode } from "react";
 import type { MovieHit } from "./api";
@@ -15,20 +16,18 @@ export function SuggestionActions({ m, like }: { m: MovieHit; like?: boolean }) 
       <div className="rate seen-prompt">
         <span className="small">{t("Liked it?")}</span>
         <span className="rate-group">
-          <button className="ghost xs" title={t("Liked it")} onClick={() => fb.like(m)}>👍</button>
-          <button className="ghost xs" title={t("Didn't like it")} onClick={() => fb.dislike(m)}>👎</button>
+          <IconButton name="up" title={t("Liked it")} onClick={() => fb.like(m)} />
+          <IconButton name="down" title={t("Didn't like it")} onClick={() => fb.dislike(m)} />
         </span>
         <button className="link small" title={t("Undo Seen")} onClick={() => fb.unsee(m.id)}>{t("Undo")}</button>
       </div>
     );
   return (
     <div className="rate">
-      <button className="ghost xs seen-btn" title={t("Already watched: stop suggesting it, and use it for recommendations")} onClick={() => fb.markSeen(m)}>✓ {t("Seen")}</button>
+      <button className="ghost xs seen-btn" title={t("Already watched: stop suggesting it, and use it for recommendations")} onClick={() => fb.markSeen(m)}><Icon name="check" size={13} /> {t("Seen")}</button>
       <span className="rate-group">
-        {like && <button className="ghost xs" title={t("More like this")} onClick={() => fb.like(m)}>👍</button>}
-        <button className="ghost xs" title={t("Not interested: hide it and steer away from similar movies")} onClick={() => fb.dislike(m)}>
-          {like ? "👎" : "✕"}
-        </button>
+        {like && <IconButton name="up" title={t("More like this")} onClick={() => fb.like(m)} />}
+        <IconButton name={like ? "down" : "x"} title={t("Not interested: hide it and steer away from similar movies")} onClick={() => fb.dislike(m)} />
       </span>
     </div>
   );

@@ -13,6 +13,10 @@ import { useWatchlistCtx } from "./useWatchlist";
 import { buildTaste, fitsMood, Mood, recentlyShown, rememberShown } from "./taste";
 import {
   buildProfile,
+  isWildcard,
+  safeRank,
+  WILD_MIN_RATING,
+  wildGenre,
   cachedRelease,
   cacheRelease,
   Feature,
@@ -64,8 +68,6 @@ const GOOD_SEEDS = 20;
 const EARLY_MS = 4_000;
 /** hard cap per movie */
 const SEARCH_MS = 15_000;
-/** wild picks: well rated at least */
-const WILD_MIN_RATING = 6.8;
 
 type Kind = "watchlist" | "safe" | "wild";
 interface Pick {
@@ -163,8 +165,8 @@ async function tasteProfile(
 function reason(c: Candidate, kind: Kind, profile: Profile, likeTitle: string | null): string {
   if (kind === "watchlist") return t("On your watchlist");
   if (kind === "wild") {
-    const g = c.movie.genreRefs.find((x) => !profile.topGenres.includes(x.id)) ?? c.movie.genreRefs[0];
-    return g ? t("Something different: {g}", { g: g.name }) : t("Something different");
+    const g = wildGenre(c.movie, profile);
+    return g ? t("Something different: {g}", { g }) : t("Something different");
   }
   if (likeTitle) return t("Like {x}", { x: likeTitle });
   const f = c.because;
@@ -367,20 +369,22 @@ export default function Tonight() {
       });
       if (!cands.length) throw new Error(like ? t("Nothing like that fits. Try fewer “but…” options or more time.") : t("No movie matches. Try another mood or more time."));
 
-      // Wilder: good rating, away from your usual genres (or, for "Like X", the less obvious recommendations).
+      // Wildcard: well rated and outside the genres you clearly like (for
+      // "Like X": the less obvious recommendations, in other genres than X).
+      const gemIds = new Set(gems.map((g) => g.id));
       const isWild = (c: Candidate) =>
-        c.movie.voteAverage >= WILD_MIN_RATING &&
-        (like
-          ? (recRank.get(c.movie.id) ?? 99) >= 10
-          : gems.some((g) => g.id === c.movie.id) ||
-            // no taste yet: only hidden gems count as wild
-            (profile.topGenres.length > 0 && !c.movie.genreRefs.some((g) => profile.topGenres.includes(g.id))));
-      const byScore = (a: Candidate, b: Candidate) => b.score - a.score;
+        like
+          ? c.movie.voteAverage >= WILD_MIN_RATING &&
+            (recRank.get(c.movie.id) ?? 99) >= 10 &&
+            !c.movie.genreRefs.some((g) => like.genreRefs.some((x) => x.id === g.id))
+          : isWildcard(c.movie, profile, gemIds.has(c.movie.id));
+      const bySafe = (a: Candidate, b: Candidate) => safeRank(b.score, b.movie.voteAverage) - safeRank(a.score, a.movie.voteAverage);
       const wlSet = new Set(wl);
       queues.current = {
-        watchlist: cands.filter((c) => wlSet.has(c.movie.id)).sort(byScore),
-        safe: cands.filter((c) => !wlSet.has(c.movie.id) && !isWild(c)).sort(byScore),
-        wild: cands.filter((c) => !wlSet.has(c.movie.id) && isWild(c)).sort((a, b) => b.movie.voteAverage - a.movie.voteAverage + (b.score - a.score) * 0.2),
+        watchlist: cands.filter((c) => wlSet.has(c.movie.id)).sort(bySafe),
+        safe: cands.filter((c) => !wlSet.has(c.movie.id) && !isWild(c)).sort(bySafe),
+        // best rated first; taste only breaks ties
+        wild: cands.filter((c) => !wlSet.has(c.movie.id) && isWild(c)).sort((a, b) => b.movie.voteAverage - a.movie.voteAverage + (b.score - a.score) * 0.1),
       };
       const fast: Prefs = { ...prefs, sizeMode: "fastest" };
       // Non-English audio also needs the localized title (dubbed releases use it).
@@ -398,7 +402,13 @@ export default function Tonight() {
         // In the order found: the first pick shows up as soon as it's ready.
         setPicks([...found]);
       };
-      const count = (k: "safe" | "wild") => found.filter((p) => (k === "safe" ? p.kind !== "wild" : p.kind === "wild")).length;
+      // slots: a safe pick that filled the wildcard slot still counts for it
+      // (and a wildcard that filled a safe slot counts for that one)
+      let wildSlotUsed = 0;
+      let wildSafeSwap = 0;
+      const wilds = () => found.filter((p) => p.kind === "wild").length;
+      const count = (k: "safe" | "wild") =>
+        k === "wild" ? wilds() - wildSafeSwap + wildSlotUsed : found.length - wilds() - wildSlotUsed + wildSafeSwap;
       // One watchlist movie can take a safe slot; then safe picks; then any queue to fill up.
       const safeWorker = async () => {
         while (alive() && count("safe") < SAFE && budget > 0) {
@@ -410,7 +420,11 @@ export default function Tonight() {
           if (p === "empty" || p === null) p = await nextFrom("safe", id, take);
           if (p === "empty") p = await nextFrom("wild", id, take);
           if (p === "empty" || !alive()) return;
-          if (p && count("safe") < SAFE) add(p.kind === "wild" ? { ...p, kind: "safe" } : p);
+          // labels stay honest: a wildcard taken here (no safe picks left) is still shown as one
+          if (p && count("safe") < SAFE) {
+            if (p.kind === "wild") wildSafeSwap++;
+            add(p);
+          }
         }
       };
       const wildWorker = async () => {
@@ -418,7 +432,11 @@ export default function Tonight() {
           let p = await nextFrom("wild", id, take);
           if (p === "empty") p = await nextFrom("safe", id, take);
           if (p === "empty" || !alive()) return;
-          if (p && count("wild") < WILD) add({ ...p, kind: "wild", why: p.kind === "wild" ? p.why : reason({ movie: p.movie, score: 0, because: null }, "wild", profile, null) });
+          // Nothing outside your taste starts quickly: fill the slot with a third safe pick, labelled as such.
+          if (p && count("wild") < WILD) {
+            if (p.kind !== "wild") wildSlotUsed++;
+            add(p);
+          }
         }
       };
       // qBittorrent runs at most 5 searches at once: 3 at a time leaves room for yours.
@@ -449,7 +467,7 @@ export default function Tonight() {
         const next = await nextFrom(k, id);
         if (next && next !== "empty" && run.current === id) {
           rememberShown([next.movie.id]);
-          setPicks((ps) => (ps && !ps.some((x) => x.movie.id === next.movie.id) ? [...ps, { ...next, kind: p.kind === "wild" ? "wild" : next.kind === "wild" ? "safe" : next.kind }] : ps));
+          setPicks((ps) => (ps && !ps.some((x) => x.movie.id === next.movie.id) ? [...ps, next] : ps));
           return;
         }
       }

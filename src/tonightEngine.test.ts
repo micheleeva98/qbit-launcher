@@ -63,3 +63,29 @@ describe("release cache", () => {
     expect(cachedRelease(7, "a", 25 * 3600_000, s)).toBeNull();
   });
 });
+
+import { isWildcard, safeRank, wildGenre } from "./tonightEngine";
+
+describe("safe vs wildcard", () => {
+  const anim = movie(10, { genreRefs: [{ id: 16, name: "Animation" }, { id: 35, name: "Comedy" }] });
+  const scifi = movie(11, { genreRefs: [{ id: 878, name: "Sci-Fi" }] });
+  // likes sci-fi most, animation a fair bit too
+  const p = buildProfile([{ weight: 1, movie: scifi }, { weight: 1, movie: scifi }, { weight: 0.6, movie: movie(12, { genreRefs: [{ id: 16, name: "Animation" }] }) }]);
+  it("a movie in a genre you like is never a wildcard (Toy Story 3 case)", () => {
+    expect(isWildcard({ voteAverage: 7.8, genreRefs: anim.genreRefs }, p, false)).toBe(false);
+  });
+  it("well rated and outside your genres is", () => {
+    const western = { voteAverage: 7.5, genreRefs: [{ id: 37, name: "Western" }] };
+    expect(isWildcard(western, p, false)).toBe(true);
+    expect(isWildcard({ ...western, voteAverage: 6.5 }, p, false)).toBe(false);
+    expect(wildGenre(western, p)).toBe("Western");
+  });
+  it("without a taste profile only hidden gems are wild", () => {
+    const empty = buildProfile([]);
+    expect(isWildcard({ voteAverage: 8, genreRefs: [] }, empty, false)).toBe(false);
+    expect(isWildcard({ voteAverage: 8, genreRefs: [] }, empty, true)).toBe(true);
+  });
+  it("better rated safe picks go first (Planet 51 case)", () => {
+    expect(safeRank(1, 7.0)).toBeGreaterThan(safeRank(1.5, 5.9));
+  });
+});

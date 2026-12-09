@@ -35,6 +35,8 @@ export interface Profile {
   names: Map<string, Feature>;
   /** genre ids you like most, best first */
   topGenres: number[];
+  /** every genre you clearly like (at least a quarter of your favourite's weight) */
+  likedGenres: number[];
 }
 
 /**
@@ -51,12 +53,11 @@ export function buildProfile(seeds: { weight: number; movie: TmdbItem }[], learn
     }
   for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + v);
   for (const [k, n] of Object.entries(learned.names)) if (!names.has(k)) names.set(k, n);
-  const topGenres = [...w.entries()]
-    .filter(([k, v]) => k.startsWith("g") && v > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([k]) => Number(k.slice(1)));
-  return { w, names, topGenres };
+  const genres = [...w.entries()].filter(([k, v]) => k.startsWith("g") && v > 0).sort((a, b) => b[1] - a[1]);
+  const topGenres = genres.slice(0, 3).map(([k]) => Number(k.slice(1)));
+  const max = genres[0]?.[1] ?? 0;
+  const likedGenres = genres.filter(([, v]) => v >= max * 0.25).map(([k]) => Number(k.slice(1)));
+  return { w, names, topGenres, likedGenres };
 }
 
 /**
@@ -207,4 +208,32 @@ export function cacheRelease(id: number, prefs: string, best: Ranked | null, now
   } catch {
     /* storage full: skip caching */
   }
+}
+
+// ---- safe vs wildcard ----
+
+/** a wildcard must at least be this well rated */
+export const WILD_MIN_RATING = 7;
+/** safe picks below this rating go behind the rest */
+export const SAFE_MIN_RATING = 6.5;
+
+/**
+ * A real wildcard sits outside your taste: none of its genres is one you
+ * clearly like. Without a taste profile yet, only hidden gems count.
+ */
+export function isWildcard(m: Pick<TmdbItem, "voteAverage" | "genreRefs">, p: Profile, gem: boolean): boolean {
+  if (m.voteAverage < WILD_MIN_RATING) return false;
+  if (!p.likedGenres.length) return gem;
+  return !m.genreRefs.some((g) => p.likedGenres.includes(g.id));
+}
+
+/** Order safe picks: taste match first, but better-rated movies clearly ahead. */
+export function safeRank(score: number, rating: number): number {
+  return score + (rating - SAFE_MIN_RATING) * 0.8 - (rating < SAFE_MIN_RATING ? 2 : 0);
+}
+
+/** The genre to name for a wildcard: one you haven't shown a liking for. */
+export function wildGenre(m: Pick<TmdbItem, "genreRefs">, p: Profile): string | null {
+  const g = m.genreRefs.find((x) => !p.likedGenres.includes(x.id) && (p.w.get(`g${x.id}`) ?? 0) <= 0) ?? m.genreRefs.find((x) => !p.likedGenres.includes(x.id));
+  return g?.name ?? null;
 }
