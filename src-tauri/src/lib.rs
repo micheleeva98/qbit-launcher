@@ -299,9 +299,12 @@ async fn tmdb_tonight(
     max_runtime: Option<u32>,
     today: String,
     page: u32,
+    since: Option<String>,
+    gem: Option<bool>,
 ) -> CmdResult<tmdb::BrowsePage> {
     let (t, _) = tmdb_client(&app, &state).await?;
-    t.tonight(&genres, max_runtime, &today, page).await.map_err(err)
+    let opts = tmdb::TonightOpts { since, gem: gem.unwrap_or(false) };
+    t.tonight(&genres, max_runtime, &today, page, &opts).await.map_err(err)
 }
 
 #[derive(Serialize)]

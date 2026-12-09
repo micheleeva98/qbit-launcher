@@ -41,13 +41,13 @@ export default function DownloadDock({
     <footer className="dock">
       {shown.length > 0 && !hidden && shown.map((d) => <DockItem key={d.hash} d={d} />)}
       {shown.length > 0 && hidden && (
-        <button className="link small" onClick={() => setHidden(false)}>▴ {t("{n} downloading", { n: downloading })}</button>
+        <button className="ghost xs" onClick={() => setHidden(false)}>▴ {t("{n} downloading", { n: downloading })}</button>
       )}
       <div className="dock-side">
         {shown.length > 0 && (
           <>
-            <button className="link small" onClick={onOpenLibrary}>{t("Library")} →</button>
-            {!hidden && <button className="link small muted" title={t("Hide")} onClick={() => setHidden(true)}>▾</button>}
+            <button className="ghost xs" onClick={onOpenLibrary}>▤ {t("Open library")}</button>
+            {!hidden && <button className="ghost xs" title={t("Hide the downloads from this bar")} onClick={() => setHidden(true)}>{t("Hide")}</button>}
           </>
         )}
         <SpeedMenu settings={settings} onSave={onSaveSettings} />

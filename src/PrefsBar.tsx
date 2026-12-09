@@ -32,6 +32,35 @@ export function advancedLabel(k: AdvancedKey, p: Prefs): string {
 
 const LANGS = Object.entries(LANGUAGE_NAMES);
 
+const RES_SHORT: Record<string, string> = { "2160p": "≤4K", "1080p": "≤1080p", "720p": "≤720p", any: "Best res" };
+const MODE_SHORT: Record<string, string> = { fastest: "Fastest", small: "Smallest", balanced: "Balanced", best: "Best quality" };
+
+/** One-line summary of the release preferences, e.g. "EN · ≤4K · Fastest". */
+export function prefsSummary(p: Prefs): string {
+  const adv = (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).filter((k) => p[k] !== DEFAULT_ADVANCED[k]).length;
+  return [
+    p.audioLanguage === "any" ? t("Any audio") : p.audioLanguage.toUpperCase(),
+    p.subtitleLanguage !== "none" ? t("{l} subs", { l: p.subtitleLanguage.toUpperCase() }) : null,
+    t(RES_SHORT[p.resolution] ?? p.resolution),
+    t(MODE_SHORT[p.sizeMode] ?? p.sizeMode),
+    p.maxSizeGb ? t("≤{n} GB", { n: p.maxSizeGb }) : null,
+    adv ? t("+{n} filters", { n: adv }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Header pill that opens the release preferences panel. */
+export function PrefsPill({ prefs, open, onToggle }: { prefs: Prefs; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={`prefs-pill ${open ? "on" : ""}`} title={t("Release preferences: language, quality, priority")} onClick={onToggle}>
+      <span className="prefs-pill-ic">⚙</span>
+      <span className="prefs-pill-text">{prefsSummary(prefs)}</span>
+      <span className="prefs-pill-caret">{open ? "▴" : "▾"}</span>
+    </button>
+  );
+}
+
 export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => void }) {
   const set = <K extends keyof Prefs>(k: K, v: Prefs[K]) => onChange({ ...prefs, [k]: v });
   const active = (Object.keys(DEFAULT_ADVANCED) as AdvancedKey[]).filter((k) => prefs[k] !== DEFAULT_ADVANCED[k]).length;

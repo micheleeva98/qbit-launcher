@@ -1,6 +1,7 @@
 import { t, tn } from "./i18n";
+import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
-import { api, formatSize, MovieHit, open, TmdbItem } from "./api";
+import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
 import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
 import { advancedLabel } from "./PrefsBar";
@@ -171,7 +172,8 @@ export function Hero({ movie: m }: { movie: TmdbItem }) {
           </div>
         )}
         <p className="overview">{m.overview || <span className="muted">{t("No plot available.")}</span>}</p>
-        <div className="links">
+        <div className="hero-actions">
+          <div className="hero-main">
           {m.trailerKey && (
             <button className="secondary" onClick={() => setTrailer(true)}>▶ Trailer</button>
           )}
@@ -185,20 +187,17 @@ export function Hero({ movie: m }: { movie: TmdbItem }) {
           <button className={`secondary ${fb.rating(m.id) === "liked" ? "on" : ""}`} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))}>👍</button>
           <button className={`secondary ${fb.rating(m.id) === "disliked" ? "on" : ""}`} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))}>👎</button>
           </>)}
-          <button className="link" onClick={() => open(m.tmdbUrl)}>TMDB</button>
-          {m.imdbId && <button className="link" onClick={() => open(`https://www.imdb.com/title/${m.imdbId}/`)}>IMDb</button>}
-          {!tv && <button className="link" onClick={() => open(`https://letterboxd.com/tmdb/${m.id}/`)}>Letterboxd</button>}
+          </div>
+          <div className="hero-links">
+            <button className="ext-link" onClick={() => open(m.tmdbUrl)}>TMDB ↗</button>
+            {m.imdbId && <button className="ext-link" onClick={() => open(`https://www.imdb.com/title/${m.imdbId}/`)}>IMDb ↗</button>}
+            {!tv && <button className="ext-link" onClick={() => open(`https://letterboxd.com/tmdb/${m.id}/`)}>Letterboxd ↗</button>}
+          </div>
         </div>
         {m.collectionName && m.collectionId && (
           <div className="small muted">{t("Part of {c}", { c: m.collectionName })}</div>
         )}
-        {m.keywords.length > 0 && (
-          <div className="chips small-chips">
-            {m.keywords.map((k) => (
-              <button key={k.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
-            ))}
-          </div>
-        )}
+        {m.keywords.length > 0 && <Keywords keywords={m.keywords} tv={tv} />}
         {trailer && m.trailerKey && <TrailerModal videoKey={m.trailerKey} onClose={() => setTrailer(false)} />}
       </div>
     </div>
@@ -448,7 +447,7 @@ function Cast({ movie }: { movie: TmdbItem }) {
   return (
     <section className="movie-section">
       <h2>{t("Cast")}</h2>
-      <div className="row">
+      <ScrollRow>
         {movie.cast.map((c) => (
           <button key={c.id} className="cast-btn" onClick={() => nav.go({ kind: "person", id: c.id, name: c.name })}>
             {c.profileUrl ? <img src={c.profileUrl} alt="" loading="lazy" /> : <div className="noposter">👤</div>}
@@ -456,7 +455,26 @@ function Cast({ movie }: { movie: TmdbItem }) {
             <span className="muted small">{c.character}</span>
           </button>
         ))}
-      </div>
+      </ScrollRow>
     </section>
+  );
+}
+
+const KEYWORDS_SHOWN = 8;
+
+/** Keyword tags: one row by default, "+N more" expands the rest. */
+function Keywords({ keywords, tv }: { keywords: NamedRef[]; tv: boolean }) {
+  const nav = useNav();
+  const [all, setAll] = useState(false);
+  const shown = all ? keywords : keywords.slice(0, KEYWORDS_SHOWN);
+  const more = keywords.length - shown.length;
+  return (
+    <div className="chips small-chips hero-keywords">
+      {shown.map((k) => (
+        <button key={k.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", keyword: k })}>{k.name}</button>
+      ))}
+      {more > 0 && <button className="chip chip-more" onClick={() => setAll(true)}>{t("+{n} more", { n: more })}</button>}
+      {all && keywords.length > KEYWORDS_SHOWN && <button className="chip chip-more" onClick={() => setAll(false)}>{t("Show less")}</button>}
+    </div>
   );
 }

@@ -37,6 +37,9 @@ const MAX_JOBS = 4;
 let activeJobs = 0;
 const waiting: (() => void)[] = [];
 
+/** true when no release search is running or waiting (background work can go). */
+export const searchesIdle = () => activeJobs === 0 && waiting.length === 0;
+
 function acquireSlot(): Promise<void> {
   if (activeJobs < MAX_JOBS) {
     activeJobs++;

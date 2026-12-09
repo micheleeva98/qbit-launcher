@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import ScrollRow from "./ScrollRow";
 import { ReactNode } from "react";
 import type { MovieHit } from "./api";
 import { useNav } from "./nav";
@@ -38,7 +39,7 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
   return (
     <div className="poster-cell">
       <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
-        {m.posterUrl ? <img src={m.posterUrl} alt="" loading="lazy" /> : <div className="noposter">?</div>}
+        {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter">?</div>}
         <span className="pt" title={m.title}>{m.title}</span>
         <span className="pc-meta">
           {m.year ?? "—"}
@@ -46,7 +47,36 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
         </span>
       </button>
       {sub && <div className="pc-why" title={sub}>{sub}</div>}
-      {children}
+      {children && <div className="pc-actions">{children}</div>}
+    </div>
+  );
+}
+
+/** A poster image that fades in once loaded instead of popping in. */
+export function FadeImg({ src, className = "" }: { src: string; className?: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      className={`fade-img ${className}`}
+      onLoad={(e) => e.currentTarget.classList.add("loaded")}
+      onError={(e) => e.currentTarget.classList.add("loaded")}
+    />
+  );
+}
+
+/** Grey placeholder cards while a row loads. */
+export function SkeletonRow({ n = 8 }: { n?: number }) {
+  return (
+    <div className="row skeleton-row" aria-busy="true" aria-label={t("Loading…")}>
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="poster-cell skeleton">
+          <div className="sk-poster" />
+          <div className="sk-line" />
+          <div className="sk-line short" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -54,16 +84,16 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
 /** A row of suggestions; movies you marked seen / not interested are left out. */
 export function PosterRow({ items, empty, actions = true }: { items: MovieHit[] | null; empty?: string; actions?: boolean }) {
   const fb = useFeedbackCtx();
-  if (items === null) return <div className="muted small">{t("Loading…")}</div>;
+  if (items === null) return <SkeletonRow />;
   const shown = items.filter((m) => !fb.hidden(m.id));
   if (!shown.length) return <div className="muted small">{empty ?? t("Nothing here.")}</div>;
   return (
-    <div className="row">
+    <ScrollRow>
       {shown.map((m) => (
         <Poster key={m.id} m={m}>
           {actions && <SuggestionActions m={m} />}
         </Poster>
       ))}
-    </div>
+    </ScrollRow>
   );
 }
