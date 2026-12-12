@@ -158,8 +158,9 @@ async function tasteProfile(
   feedback: FeedbackState | null,
   _alive: () => boolean,
 ): Promise<{ profile: Profile; seeds: ReturnType<typeof buildTaste> }> {
-  const { profile, taste } = await tasteProfileAll(items, watchlist, feedback);
-  return { profile, seeds: taste };
+  const full = await tasteProfileAll(items, watchlist, feedback);
+  // Recommendation seeds picked across your genres from the whole history.
+  return { profile: full.profile, seeds: { ...full.taste, seeds: full.seeds.length ? full.seeds : full.taste.seeds } };
 }
 
 function reason(c: Candidate, kind: Kind, profile: Profile, likeTitle: string | null): string {
@@ -336,9 +337,9 @@ export default function Tonight() {
       const lim = Number.isFinite(limit) && limit > 0 ? limit : null;
       const page = (p: number, gem?: boolean) => api.tmdbTonight(md.genres, lim, p, { since, gem: gem ?? md.gem, without: md.without }).then((x) => x.results).catch(() => [] as MovieHit[]);
 
-      const taste = buildTaste(items, watchlist.items, fb.data);
-      const [{ profile }, recs, popular, gems] = await Promise.all([
-        tasteProfile(items, watchlist.items, fb.data, alive),
+      const { profile, seeds: taste } = await tasteProfile(items, watchlist.items, fb.data, alive);
+      if (!alive()) return;
+      const [recs, popular, gems] = await Promise.all([
         // "Like X": that movie's recommendations; otherwise yours.
         like
           ? api.tmdbRecommend([{ id: like.id, title: like.title, weight: 1 }], taste.exclude, 40).catch(() => [] as MovieHit[])

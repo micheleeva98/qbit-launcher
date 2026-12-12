@@ -14,7 +14,7 @@ import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
 import { fillPages } from "./fill";
-import { rerank, tasteProfileAll } from "./profile";
+import { FullTaste, personalize, tasteProfileAll } from "./profile";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -90,27 +90,38 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     () => seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(","),
     [seeds, exclude],
   );
+  // Your whole-history taste (first time: a minute or two to read it).
+  const [full, setFull] = useState<FullTaste | null>(null);
   useEffect(() => {
     if (!hasTmdbKey || !feedback) return;
-    if (!seeds.some((s) => s.weight > 0)) {
+    let cancelled = false;
+    tasteProfileAll(downloads.items, watchlist.items, feedback)
+      .then((f) => !cancelled && setFull(f))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTmdbKey, seedKey, !!feedback]);
+
+  // Recommended: seeds picked across your genres from the whole history,
+  // re-ordered by how well each film fits you. Until the profile is ready,
+  // last time's row (or a quick one from your strongest films) shows.
+  useEffect(() => {
+    if (!hasTmdbKey || !feedback) return;
+    const use = full?.seeds.length ? full.seeds : seeds;
+    if (!use.some((s) => s.weight > 0)) {
       setRecs([]);
       return;
     }
+    if (!full && recs?.length) return; // keep the cached row until the full profile is in
     let cancelled = false;
     setRecsError(null);
     api
-      .tmdbRecommend(seeds, exclude, 30)
+      .tmdbRecommend(use, exclude, 30)
       .then(async (r) => {
         if (cancelled) return;
-        setRecs(r);
-        // Then re-order by your whole taste profile (first time: a minute or two to read your history).
-        try {
-          const { profile } = await tasteProfileAll(downloads.items, watchlist.items, feedback);
-          const facts = await api.tmdbFilmFacts(r.map((m) => m.id));
-          if (!cancelled) setRecs(rerank(r, profile, facts));
-        } catch {
-          /* keep TMDB's order */
-        }
+        const ordered = full ? await personalize(r, full).catch(() => r) : r;
+        if (!cancelled) setRecs(ordered);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -121,32 +132,54 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     return () => {
       cancelled = true;
     };
-  }, [hasTmdbKey, seedKey, !!feedback]);
+  }, [hasTmdbKey, seedKey, !!feedback, full]);
 
-  // "Because you like <genre>": your top genres, best first, popular
-  // digital/Blu-ray movies you haven't seen or rejected.
+  // "Because you like <genre>": the genres your whole history rates highest,
+  // popular digital/Blu-ray movies you haven't seen, ordered by fit.
   useEffect(() => {
-    if (!hasTmdbKey || !feedback) return;
-    const positive = seeds.filter((s) => s.weight > 0);
-    if (!positive.length) return setGenreRows([]);
+    if (!hasTmdbKey || !full) return;
+    const top = [...full.profile.w.entries()]
+      .filter(([k, v]) => k.startsWith("g") && v > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([k]) => ({ id: Number(k.slice(1)), name: full.profile.names.get(k)?.name ?? "" }));
+    if (!top.length) return setGenreRows([]);
     let cancelled = false;
-    api
-      .tmdbGenreAffinity(seeds)
-      .then(async (top) => {
-        const rows = await Promise.all(
-          top.slice(0, 4).map(async (g) => {
-            const skip = new Set(exclude);
-            const items = await fillPages((p) => api.tmdbBrowse(g.id, null, p).then((x) => x.results), (m) => !skip.has(m.id));
-            return { genre: { id: g.id, name: g.name }, items };
-          }),
-        );
-        if (!cancelled) setGenreRows(rows.filter((r) => r.items.length));
-      })
+    const skip = new Set(exclude);
+    Promise.all(
+      top.map(async (g) => {
+        const items = await fillPages((p) => api.tmdbBrowse(g.id, null, p).then((x) => x.results), (m) => !skip.has(m.id), 30);
+        return { genre: g, items: await personalize(items, full).catch(() => items) };
+      }),
+    )
+      .then((rows) => !cancelled && setGenreRows(rows.filter((r) => r.items.length)))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [hasTmdbKey, seedKey, !!feedback]);
+  }, [hasTmdbKey, full]);
+
+  // Popularity rows (new, popular, seasonal) re-ordered by fit too.
+  const [fitted, setFitted] = useState<Record<string, MovieHit[]>>({});
+  const rowsKey = [...rows, seasonal?.items ?? null].map((r) => (r ?? []).map((m) => m.id).join(",")).join("|");
+  useEffect(() => {
+    if (!full) return;
+    let cancelled = false;
+    const lists: [string, MovieHit[] | null][] = [["0", rows[0]], ["1", rows[1]], ["season", seasonal?.items ?? null]];
+    Promise.all(lists.map(async ([k, l]) => [k, l ? await personalize(l, full).catch(() => l) : null] as const)).then((done) => {
+      if (cancelled) return;
+      const next: Record<string, MovieHit[]> = {};
+      for (const [k, l] of done) if (l) next[k] = l;
+      setFitted(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [full, rowsKey]);
+  const fit = (k: string, l: MovieHit[] | null) => {
+    const f = fitted[k];
+    return l && f && f.length === l.length ? f : l;
+  };
 
   // "Continue your shows": next episode after the last one you watched, if it has aired.
   const tvKey = (feedback?.tv ?? []).map((s) => `${s.id}:${s.episodes.length}`).join(",");
@@ -211,7 +244,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
               <button className="ghost xs" onClick={() => nav.go({ kind: "browse", keyword: seasonal.keyword })}>{t("See all")} →</button>
             )}
           </h2>
-          <PosterRow items={seasonal?.key === season.key ? seasonal.items : null} />
+          <PosterRow items={seasonal?.key === season.key ? fit("season", seasonal.items) : null} />
         </section>
       )}
 
@@ -262,7 +295,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       <section>
         <h2>{t(ROWS[0].title)}</h2>
-        <PosterRow items={rows[0]} />
+        <PosterRow items={fit("0", rows[0])} />
       </section>
 
       {genreRows.map((r) => (
@@ -277,7 +310,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       <section>
         <h2>{t(ROWS[1].title)}</h2>
-        <PosterRow items={rows[1]} />
+        <PosterRow items={fit("1", rows[1])} />
       </section>
       <details className="info-note">
         <summary className="muted small">ⓘ {t("How suggestions work")}</summary>
