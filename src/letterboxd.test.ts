@@ -115,17 +115,21 @@ describe("mergeImport", () => {
 });
 
 describe("taste profile from the whole history", () => {
-  it("every rated film counts, centred on 3★", async () => {
+  it("every rating counts the same, wherever it came from and however old", async () => {
     const { profileSeeds } = await import("./taste");
-    const now = new Date(2026, 11, 12).getTime();
     const old = new Date(2018, 7, 15).getTime();
     const st = empty();
     st.seen.push({ id: 1, title: "A", at: old, stars: 5 }, { id: 2, title: "B", at: old, stars: 3 }, { id: 3, title: "C", at: old, stars: 1 });
     st.disliked.push({ id: 3, title: "C", at: old, stars: 1, lb: "x" });
-    const w = new Map(profileSeeds(st, [], now).map((s) => [s.id, s.weight]));
-    expect(w.get(1)).toBeGreaterThan(0.5); // 8 years old still counts
+    st.seen.push({ id: 4, title: "In app", at: Date.now() }); // watched here, unrated
+    st.liked.push({ id: 5, title: "App 👍", at: Date.now() });
+    st.liked.push({ id: 6, title: "LB 4.5", at: old, stars: 4.5, lb: "y" });
+    const w = new Map(profileSeeds(st).map((s) => [s.id, s.weight]));
+    expect(w.get(1)).toBe(1);
     expect(w.has(2)).toBe(false);
-    expect(w.get(3)).toBeLessThan(-0.5);
+    expect(w.get(3)).toBe(-1);
+    expect(w.has(4)).toBe(false);
+    expect(w.get(5)).toBe(w.get(6)); // app 👍 = 4.5★
   });
   it("profile mass is capped so 2,000 films don't drown out learned nudges", async () => {
     const { buildProfile } = await import("./tonightEngine");

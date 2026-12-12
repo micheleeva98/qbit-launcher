@@ -21,7 +21,7 @@ export async function tasteProfileAll(
   feedback: FeedbackState | null,
 ): Promise<FullTaste & { taste: ReturnType<typeof buildTaste> }> {
   const taste = buildTaste(downloads, watchlist, feedback);
-  const all = profileSeeds(feedback, taste.seeds);
+  const all = profileSeeds(feedback);
   const key = all.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + JSON.stringify(loadLearned());
   if (memo?.key !== key) {
     const value = api.tmdbFilmFacts(all.map((s) => s.id)).then((facts) => {
