@@ -165,3 +165,23 @@ export function moodFocus(m: { genreRefs: { id: number }[] }, mood: Mood): numbe
   const i = m.genreRefs.findIndex((g) => mood.genres.includes(g.id));
   return i === 0 ? 1 : i > 0 ? 0.4 : 0;
 }
+
+/**
+ * Weights for the taste profile: every film you rated counts, however old
+ * (5★ +1 … 3★ 0 … 1★ −1, an app 👍 +1 / 👎 −0.8), fading only slowly
+ * (5-year half-life, never below half). Recommendation seeds keep their
+ * own weights for films without a rating (recent watches, downloads, watchlist).
+ */
+export function profileSeeds(feedback: FeedbackState | null, seeds: Seed[], now = Date.now()): Seed[] {
+  const out = new Map(seeds.map((s) => [s.id, s]));
+  const slow = (at: number) => 0.5 + 0.5 * Math.pow(0.5, Math.max(0, now - at) / (365 * 86400_000) / 5);
+  const put = (id: number, title: string, weight: number) => {
+    const cur = out.get(id);
+    if (!cur || Math.abs(weight) > Math.abs(cur.weight)) out.set(id, { id, title, weight });
+  };
+  for (const s of feedback?.seen ?? []) if (s.stars != null) put(s.id, s.title, ((s.stars - 3) / 2) * slow(s.at));
+  for (const l of feedback?.liked ?? []) put(l.id, l.title, (l.stars != null ? (l.stars - 3) / 2 : 1) * slow(l.at));
+  // A 👎 always wins over a positive signal for the same film.
+  for (const l of feedback?.disliked ?? []) out.set(l.id, { id: l.id, title: l.title, weight: (l.stars != null ? (l.stars - 3) / 2 : -0.8) * slow(l.at) });
+  return [...out.values()].filter((s) => s.weight !== 0);
+}

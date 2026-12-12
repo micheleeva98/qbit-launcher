@@ -274,6 +274,58 @@ async fn cached_movie(t: &Tmdb, lang: &str, state: &AppState, id: i64) -> Result
     Ok(item)
 }
 
+/// Film facts (genres, keywords, director, cast, series) by TMDB id, kept in
+/// memory and in film_facts.json. Never change for a film, so never refetched.
+type FactsMap = HashMap<i64, tmdb::FilmFacts>;
+fn facts_cache() -> &'static Mutex<Option<FactsMap>> {
+    static C: std::sync::OnceLock<Mutex<Option<FactsMap>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Facts for these movies: cached ones at once, missing ones fetched (under
+/// the shared TMDB limit) and saved. Holding the lock while fetching makes a
+/// second caller wait instead of fetching the same films again.
+async fn film_facts(app: &AppHandle, t: &Tmdb, ids: &[i64]) -> FactsMap {
+    use futures_util::future::join_all;
+    let mut guard = facts_cache().lock().await;
+    let path = config_file(app, "film_facts.json");
+    let cache = guard.get_or_insert_with(|| path.as_deref().and_then(store::read_json).unwrap_or_default());
+    let mut missing: Vec<i64> = ids.iter().copied().filter(|id| !cache.contains_key(id)).collect();
+    missing.sort_unstable();
+    missing.dedup();
+    if !missing.is_empty() {
+        let found = join_all(missing.iter().map(|&id| async move { (id, t.film_facts(id).await) })).await;
+        let mut changed = false;
+        for (id, r) in found {
+            match r {
+                Ok(f) => {
+                    cache.insert(id, f);
+                    changed = true;
+                }
+                // Gone from TMDB: remember as empty so it isn't asked again.
+                Err(tmdb::TmdbError::Status(404)) => {
+                    cache.insert(id, Default::default());
+                    changed = true;
+                }
+                Err(_) => {}
+            }
+        }
+        if changed {
+            if let Some(p) = &path {
+                let _ = store::write_json(p, &*cache);
+            }
+        }
+    }
+    ids.iter().filter_map(|id| cache.get(id).map(|f| (*id, f.clone()))).collect()
+}
+
+/// Taste-profile facts for many movies (your whole rated history).
+#[tauri::command]
+async fn tmdb_film_facts(app: AppHandle, state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<FactsMap> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    Ok(film_facts(&app, &t, &ids).await)
+}
+
 type CollectionCache = Mutex<HashMap<String, (std::time::Instant, tmdb::Collection)>>;
 fn collection_cache() -> &'static CollectionCache {
     static C: std::sync::OnceLock<CollectionCache> = std::sync::OnceLock::new();
@@ -410,36 +462,15 @@ async fn tmdb_collection_next(
     use futures_util::future::join_all;
     let (t, lang) = tmdb_client(&app, &state).await?;
     let owned: std::collections::HashSet<i64> = owned.into_iter().chain(watched.iter().copied()).collect();
-    // Which series each watched movie belongs to: remembered on disk (it
-    // never changes), so even thousands of imported films are looked up once.
+    // Which series each watched movie belongs to: from the film facts kept
+    // on disk, so even thousands of imported films are looked up once.
     let st = &state;
-    let path = config_file(&app, "collection_of.json");
-    let mut known: HashMap<i64, Option<i64>> = path.as_deref().and_then(store::read_json).unwrap_or_default();
-    let missing: Vec<i64> = watched.iter().copied().filter(|id| !known.contains_key(id)).collect();
-    if !missing.is_empty() {
-        let found = join_all(missing.iter().map(|&id| {
-            let t = t.clone();
-            async move { (id, t.collection_of(id).await) }
-        }))
-        .await;
-        let mut changed = false;
-        for (id, r) in found {
-            if let Ok(c) = r {
-                known.insert(id, c);
-                changed = true;
-            }
-        }
-        if changed {
-            if let Some(p) = &path {
-                let _ = store::write_json(p, &known);
-            }
-        }
-    }
+    let known = film_facts(&app, &t, &watched).await;
     let mut cids = Vec::new();
     for id in &watched {
-        if let Some(Some(cid)) = known.get(id) {
-            if !cids.contains(cid) {
-                cids.push(*cid);
+        if let Some(cid) = known.get(id).and_then(|f| f.collection) {
+            if !cids.contains(&cid) {
+                cids.push(cid);
             }
         }
     }
@@ -877,6 +908,7 @@ pub fn run() {
             search_delete,
             tmdb_search_movies,
             tmdb_match_films,
+            tmdb_film_facts,
             tmdb_movie,
             tmdb_check,
             tmdb_search_tv,

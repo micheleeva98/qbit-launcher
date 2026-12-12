@@ -11,9 +11,9 @@ import { SuggestionActions } from "./Posters";
 import { queriesFor, SearchHandle, searchesIdle, searchReleases } from "./useReleaseSearch";
 import { useWatchlistCtx } from "./useWatchlist";
 import { fillPages } from "./fill";
+import { tasteProfileAll } from "./profile";
 import { buildTaste, fitsMood, Mood, moodFocus, recentlyShown, rememberShown } from "./taste";
 import {
-  buildProfile,
   isWildcard,
   safeRank,
   WILD_MIN_RATING,
@@ -151,21 +151,14 @@ async function details(ids: number[], alive: () => boolean): Promise<TmdbItem[]>
   return out;
 }
 
-/** Your taste profile: details of your strongest seeds (liked, watched, disliked…). */
+/** Your taste profile from every film you rated or watched (see profile.ts). */
 async function tasteProfile(
   items: DownloadView[],
   watchlist: WatchItem[],
   feedback: FeedbackState | null,
-  alive: () => boolean,
+  _alive: () => boolean,
 ): Promise<{ profile: Profile; seeds: ReturnType<typeof buildTaste> }> {
-  const taste = buildTaste(items, watchlist, feedback);
-  const strongest = [...taste.seeds].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 40);
-  const movies = await details(strongest.map((s) => s.id), alive);
-  const byId = new Map(movies.map((m) => [m.id, m]));
-  const profile = buildProfile(
-    strongest.filter((s) => byId.has(s.id)).map((s) => ({ weight: s.weight, movie: byId.get(s.id)! })),
-    loadLearned(),
-  );
+  const { profile, taste } = await tasteProfileAll(items, watchlist, feedback);
   return { profile, seeds: taste };
 }
 

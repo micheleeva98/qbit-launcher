@@ -16,7 +16,16 @@ export type Feature = { key: string; name: string; kind: "genre" | "keyword" | "
 const KIND_WEIGHT: Record<Feature["kind"], number> = { genre: 1, keyword: 0.6, director: 1.5, cast: 0.5, decade: 0.4 };
 
 /** The movie as features: genres, keywords, director(s), top 5 cast, decade. */
-export function features(m: Pick<TmdbItem, "genreRefs" | "keywords" | "crew" | "cast" | "year">): Feature[] {
+/** What features() reads: a full TmdbItem, or the cached film facts. */
+export interface FeatureSource {
+  genreRefs?: NamedRef[];
+  keywords?: NamedRef[];
+  crew?: { id: number; name: string; job: string }[];
+  cast?: { id: number; name: string }[];
+  year: number | null;
+}
+
+export function features(m: FeatureSource): Feature[] {
   const out: Feature[] = [];
   for (const g of m.genreRefs ?? []) out.push({ key: `g${g.id}`, name: g.name, kind: "genre" });
   for (const k of (m.keywords ?? []).slice(0, 15)) out.push({ key: `k${k.id}`, name: k.name, kind: "keyword" });
@@ -43,12 +52,17 @@ export interface Profile {
  * Taste profile from seed movies (weight from the recommendation seeds:
  * watched/liked > 0, disliked < 0) plus what Tonight learned.
  */
-export function buildProfile(seeds: { weight: number; movie: TmdbItem }[], learned: Learned = emptyLearned()): Profile {
+/** Seeds add up to at most this much weight, so 2,000 rated films don't drown out what Tonight learned. */
+const PROFILE_MASS = 10;
+
+export function buildProfile(seeds: { weight: number; movie: FeatureSource }[], learned: Learned = emptyLearned()): Profile {
   const w = new Map<string, number>();
   const names = new Map<string, Feature>();
+  const total = seeds.reduce((a, s) => a + Math.abs(s.weight), 0);
+  const scale = total > PROFILE_MASS ? PROFILE_MASS / total : 1;
   for (const { weight, movie } of seeds)
     for (const f of features(movie)) {
-      w.set(f.key, (w.get(f.key) ?? 0) + weight * KIND_WEIGHT[f.kind]);
+      w.set(f.key, (w.get(f.key) ?? 0) + weight * scale * KIND_WEIGHT[f.kind]);
       names.set(f.key, f);
     }
   for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + v);
@@ -65,6 +79,12 @@ export function buildProfile(seeds: { weight: number; movie: TmdbItem }[], learn
  * Normalised by the number of features so keyword-heavy movies don't win by count.
  */
 export function scoreMovie(p: Profile, m: TmdbItem, learned: Learned = emptyLearned()): { score: number; because: Feature | null } {
+  const { score, because } = profileScore(p, m);
+  return { score: score + numericBonus(m, learned), because };
+}
+
+/** scoreMovie without the runtime/year/popularity bonus: works on cached film facts. */
+export function profileScore(p: Profile, m: FeatureSource): { score: number; because: Feature | null } {
   const fs = features(m);
   let sum = 0;
   let best: { f: Feature; v: number } | null = null;
@@ -74,8 +94,7 @@ export function scoreMovie(p: Profile, m: TmdbItem, learned: Learned = emptyLear
     // A named reason reads better as a director/genre/actor than a decade.
     if (v > 0 && f.kind !== "decade" && (!best || v > best.v)) best = { f, v };
   }
-  const base = fs.length ? sum / Math.sqrt(fs.length) : 0;
-  return { score: base + numericBonus(m, learned), because: best?.f ?? null };
+  return { score: fs.length ? sum / Math.sqrt(fs.length) : 0, because: best?.f ?? null };
 }
 
 /** Bonus (up to ~1) for being close to the runtime, year and popularity of picks you started. */

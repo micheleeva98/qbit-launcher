@@ -179,7 +179,7 @@ pub struct CastMember {
     pub profile_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CrewMember {
     pub id: i64,
@@ -409,6 +409,20 @@ struct CollectionPage {
     name: String,
     #[serde(default)]
     parts: Vec<MovieSearchHit>,
+}
+
+/// The parts of a movie the taste profile uses, plus its series.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmFacts {
+    pub collection: Option<i64>,
+    pub year: Option<i32>,
+    pub genre_refs: Vec<NamedRef>,
+    pub keywords: Vec<NamedRef>,
+    /// directors only
+    pub crew: Vec<CrewMember>,
+    /// top 5
+    pub cast: Vec<NamedRef>,
 }
 
 /// A film series: its name and parts ordered by release date (undated last).
@@ -764,18 +778,64 @@ impl Tmdb {
         }))
     }
 
-    /// The series a movie belongs to (light call: no credits/videos).
-    pub async fn collection_of(&self, id: i64) -> Result<Option<i64>> {
+    /// What the taste profile needs about a movie (and its series), in one
+    /// call without videos/images/recommendations. Cached on disk by the app.
+    pub async fn film_facts(&self, id: i64) -> Result<FilmFacts> {
         #[derive(Deserialize)]
-        struct Light {
+        struct Raw {
+            #[serde(default)]
+            release_date: Option<String>,
+            #[serde(default)]
             belongs_to_collection: Option<IdOnly>,
+            #[serde(default)]
+            genres: Vec<NamedRef>,
+            #[serde(default)]
+            keywords: Option<Kw>,
+            #[serde(default)]
+            credits: Option<Credits>,
         }
         #[derive(Deserialize)]
         struct IdOnly {
             id: i64,
         }
-        let l: Light = self.json(self.get(&format!("movie/{id}"))).await?;
-        Ok(l.belongs_to_collection.map(|c| c.id))
+        #[derive(Deserialize, Default)]
+        struct Kw {
+            #[serde(default)]
+            keywords: Vec<NamedRef>,
+        }
+        #[derive(Deserialize, Default)]
+        struct Credits {
+            #[serde(default)]
+            cast: Vec<NamedRef>,
+            #[serde(default)]
+            crew: Vec<Job>,
+        }
+        #[derive(Deserialize)]
+        struct Job {
+            id: i64,
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            job: String,
+        }
+        let rb = self
+            .get(&format!("movie/{id}"))
+            .query(&[("language", self.language.as_str()), ("append_to_response", "credits,keywords")]);
+        let r: Raw = self.json(rb).await?;
+        let credits = r.credits.unwrap_or_default();
+        Ok(FilmFacts {
+            collection: r.belongs_to_collection.map(|c| c.id),
+            year: r.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
+            genre_refs: r.genres,
+            keywords: r.keywords.unwrap_or_default().keywords.into_iter().take(15).collect(),
+            crew: credits
+                .crew
+                .into_iter()
+                .filter(|c| c.job == "Director")
+                .map(|c| CrewMember { id: c.id, name: c.name, job: c.job })
+                .collect(),
+            cast: credits.cast.into_iter().take(5).collect(),
+        })
     }
 
     pub async fn collection(&self, id: i64) -> Result<Collection> {
@@ -1192,6 +1252,29 @@ mod tests {
             .await;
         let c = client(&server, "k");
         assert_eq!(c.match_film("La La Land", Some(2016)).await.unwrap().unwrap().id, 9);
+    }
+
+    #[tokio::test]
+    async fn film_facts_keeps_what_taste_needs() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/movie/5"))
+            .and(query_param("append_to_response", "credits,keywords"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"release_date":"1999-03-31","belongs_to_collection":{"id":2344},"genres":[{"id":28,"name":"Azione"}],
+                    "keywords":{"keywords":[{"id":1,"name":"hacker"}]},
+                    "credits":{"cast":[{"id":6384,"name":"Keanu Reeves","character":"Neo"}],
+                               "crew":[{"id":9339,"name":"Lana Wachowski","job":"Director"},{"id":1,"name":"X","job":"Editor"}]}}"#,
+            ))
+            .mount(&server)
+            .await;
+        let f = client(&server, "k").film_facts(5).await.unwrap();
+        assert_eq!(f.collection, Some(2344));
+        assert_eq!(f.year, Some(1999));
+        assert_eq!(f.genre_refs[0].id, 28);
+        assert_eq!(f.keywords[0].name, "hacker");
+        assert_eq!(f.crew.len(), 1);
+        assert_eq!(f.cast[0].name, "Keanu Reeves");
     }
 
     fn hit(id: i64) -> MovieHit {

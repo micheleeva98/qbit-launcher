@@ -14,6 +14,7 @@ import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
 import { fillPages } from "./fill";
+import { rerank, tasteProfileAll } from "./profile";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -98,8 +99,19 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     let cancelled = false;
     setRecsError(null);
     api
-      .tmdbRecommend(seeds, exclude, 20)
-      .then((r) => !cancelled && setRecs(r))
+      .tmdbRecommend(seeds, exclude, 30)
+      .then(async (r) => {
+        if (cancelled) return;
+        setRecs(r);
+        // Then re-order by your whole taste profile (first time: a minute or two to read your history).
+        try {
+          const { profile } = await tasteProfileAll(downloads.items, watchlist.items, feedback);
+          const facts = await api.tmdbFilmFacts(r.map((m) => m.id));
+          if (!cancelled) setRecs(rerank(r, profile, facts));
+        } catch {
+          /* keep TMDB's order */
+        }
+      })
       .catch((e) => {
         if (cancelled) return;
         setRecsError(String(e));

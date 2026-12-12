@@ -388,7 +388,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.13.0: Home in December shows 🎄 Christmas movies (Halloween in October, Valentine's in early February)
 - [ ] 0.13.0: mouse Back button = ← Back (on another tab: back to Home); Forward reopens the page you left
 - [ ] 0.14.0: Settings → Letterboxd → pick the export .zip → progress bar → "N films matched"; Watched shows ★ ratings; import again → 0 new
-- [ ] 0.14.1 (after a big Letterboxd import): Home rows are full; *Continue the series* lists many series (first open takes ~1 min to look them all up); Browse a genre fills a full grid
+- [ ] 0.14.1 (after a big Letterboxd import): Home rows are full; *Continue the series* lists many series (first open takes ~1–2 min to read your history); Browse a genre fills a full grid
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 
