@@ -17,6 +17,8 @@ export function starFloor(stars: number | undefined, atMs: number, now: number):
   const years = Math.max(0, now - atMs) / (365 * 86400_000);
   return f * (0.5 + 0.5 * Math.pow(0.5, years / 5));
 }
+/** Letterboxd stars as a taste multiplier: 5★ 1, 4★ 0.6, 3★ 0.2, 2.5★ and below 0. */
+export const starWeight = (stars: number) => Math.max(0, Math.min(1, (stars - 2.5) / 2.5));
 /** seeds weaker than this never reach the top of the list: left out */
 const MIN_WEIGHT = 0.001;
 
@@ -52,9 +54,12 @@ export function buildTaste(
   for (const w of watchlist) add(w.tmdbId, w.title, WEIGHT.watchlist, w.addedAt);
   for (const s of feedback?.seen ?? []) {
     watched.push(s.id);
-    add(s.id, s.title, WEIGHT.watched, s.at);
+    // A film you watched but gave 3★ isn't "more like this": stars scale it.
+    const w = s.stars == null ? WEIGHT.watched : WEIGHT.watched * starWeight(s.stars);
+    if (w > 0) add(s.id, s.title, w, s.at, starFloor(s.stars, s.at, now));
   }
-  for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at, starFloor(l.stars, l.at, now));
+  for (const l of feedback?.liked ?? [])
+    add(l.id, l.title, WEIGHT.liked * (l.stars == null ? 1 : Math.max(0.5, starWeight(l.stars))), l.at, starFloor(l.stars, l.at, now));
   // A thumbs-down overrides any positive signal for that movie.
   for (const l of feedback?.disliked ?? []) {
     const weight = WEIGHT.disliked * Math.max(starFloor(l.stars, l.at, now), decay(l.at, now));
@@ -159,4 +164,24 @@ export function moodFocus(m: { genreRefs: { id: number }[] }, mood: Mood): numbe
   if (!mood.genres.length) return 0;
   const i = m.genreRefs.findIndex((g) => mood.genres.includes(g.id));
   return i === 0 ? 1 : i > 0 ? 0.4 : 0;
+}
+
+/**
+ * Weights for the taste profile: every film you rated counts, however old
+ * (5★ +1 … 3★ 0 … 1★ −1, an app 👍 +1 / 👎 −0.8), fading only slowly
+ * (5-year half-life, never below half). Recommendation seeds keep their
+ * own weights for films without a rating (recent watches, downloads, watchlist).
+ */
+export function profileSeeds(feedback: FeedbackState | null, seeds: Seed[], now = Date.now()): Seed[] {
+  const out = new Map(seeds.map((s) => [s.id, s]));
+  const slow = (at: number) => 0.5 + 0.5 * Math.pow(0.5, Math.max(0, now - at) / (365 * 86400_000) / 5);
+  const put = (id: number, title: string, weight: number) => {
+    const cur = out.get(id);
+    if (!cur || Math.abs(weight) > Math.abs(cur.weight)) out.set(id, { id, title, weight });
+  };
+  for (const s of feedback?.seen ?? []) if (s.stars != null) put(s.id, s.title, ((s.stars - 3) / 2) * slow(s.at));
+  for (const l of feedback?.liked ?? []) put(l.id, l.title, (l.stars != null ? (l.stars - 3) / 2 : 1) * slow(l.at));
+  // A 👎 always wins over a positive signal for the same film.
+  for (const l of feedback?.disliked ?? []) out.set(l.id, { id: l.id, title: l.title, weight: (l.stars != null ? (l.stars - 3) / 2 : -0.8) * slow(l.at) });
+  return [...out.values()].filter((s) => s.weight !== 0);
 }

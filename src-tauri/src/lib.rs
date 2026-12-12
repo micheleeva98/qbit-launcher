@@ -274,6 +274,76 @@ async fn cached_movie(t: &Tmdb, lang: &str, state: &AppState, id: i64) -> Result
     Ok(item)
 }
 
+/// Film facts (genres, keywords, director, cast, series) by TMDB id, kept in
+/// memory and in film_facts.json. Never change for a film, so never refetched.
+type FactsMap = HashMap<i64, tmdb::FilmFacts>;
+fn facts_cache() -> &'static Mutex<Option<FactsMap>> {
+    static C: std::sync::OnceLock<Mutex<Option<FactsMap>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Facts for these movies: cached ones at once, missing ones fetched (under
+/// the shared TMDB limit) and saved. Holding the lock while fetching makes a
+/// second caller wait instead of fetching the same films again.
+async fn film_facts(app: &AppHandle, t: &Tmdb, ids: &[i64]) -> FactsMap {
+    use futures_util::future::join_all;
+    let mut guard = facts_cache().lock().await;
+    let path = config_file(app, "film_facts.json");
+    let cache = guard.get_or_insert_with(|| path.as_deref().and_then(store::read_json).unwrap_or_default());
+    let mut missing: Vec<i64> = ids.iter().copied().filter(|id| !cache.contains_key(id)).collect();
+    missing.sort_unstable();
+    missing.dedup();
+    if !missing.is_empty() {
+        let found = join_all(missing.iter().map(|&id| async move { (id, t.film_facts(id).await) })).await;
+        let mut changed = false;
+        for (id, r) in found {
+            match r {
+                Ok(f) => {
+                    cache.insert(id, f);
+                    changed = true;
+                }
+                // Gone from TMDB: remember as empty so it isn't asked again.
+                Err(tmdb::TmdbError::Status(404)) => {
+                    cache.insert(id, Default::default());
+                    changed = true;
+                }
+                Err(_) => {}
+            }
+        }
+        if changed {
+            if let Some(p) = &path {
+                let _ = store::write_json(p, &*cache);
+            }
+        }
+    }
+    ids.iter().filter_map(|id| cache.get(id).map(|f| (*id, f.clone()))).collect()
+}
+
+/// Taste-profile facts for many movies (your whole rated history).
+#[tauri::command]
+async fn tmdb_film_facts(app: AppHandle, state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<FactsMap> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    Ok(film_facts(&app, &t, &ids).await)
+}
+
+type CollectionCache = Mutex<HashMap<String, (std::time::Instant, tmdb::Collection)>>;
+fn collection_cache() -> &'static CollectionCache {
+    static C: std::sync::OnceLock<CollectionCache> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+async fn cached_collection(t: &Tmdb, lang: &str, id: i64) -> Option<tmdb::Collection> {
+    let key = format!("{lang}|{id}");
+    if let Some((at, c)) = collection_cache().lock().await.get(&key) {
+        if at.elapsed() < std::time::Duration::from_secs(6 * 3600) {
+            return Some(c.clone());
+        }
+    }
+    let c = t.collection(id).await.ok()?;
+    collection_cache().lock().await.insert(key, (std::time::Instant::now(), c.clone()));
+    Some(c)
+}
+
 async fn cached_released(t: &Tmdb, state: &AppState, id: i64, today: &str) -> bool {
     if let Some(&b) = state.released_cache.lock().await.get(&id) {
         return b;
@@ -392,25 +462,22 @@ async fn tmdb_collection_next(
     use futures_util::future::join_all;
     let (t, lang) = tmdb_client(&app, &state).await?;
     let owned: std::collections::HashSet<i64> = owned.into_iter().chain(watched.iter().copied()).collect();
-    // Details of every watched movie at once (cached), then each distinct
-    // collection at once: this used to be up to 60 calls one after another.
+    // Which series each watched movie belongs to: from the film facts kept
+    // on disk, so even thousands of imported films are looked up once.
     let st = &state;
-    let movies = join_all(watched.iter().take(30).map(|&id| {
-        let (t, lang) = (t.clone(), lang.clone());
-        async move { cached_movie(&t, &lang, st, id).await.ok() }
-    }))
-    .await;
+    let known = film_facts(&app, &t, &watched).await;
     let mut cids = Vec::new();
-    for m in movies.into_iter().flatten() {
-        if let Some(cid) = m.collection_id {
+    for id in &watched {
+        if let Some(cid) = known.get(id).and_then(|f| f.collection) {
             if !cids.contains(&cid) {
                 cids.push(cid);
             }
         }
     }
+    // Series parts change rarely: kept for 6 hours.
     let collections = join_all(cids.iter().map(|&cid| {
-        let t = t.clone();
-        async move { t.collection(cid).await.ok() }
+        let (t, lang) = (t.clone(), lang.clone());
+        async move { cached_collection(&t, &lang, cid).await }
     }))
     .await;
     let mut wanted = Vec::new();
@@ -503,10 +570,11 @@ async fn tmdb_discover(
     from: Option<String>,
     to: String,
     min_votes: u32,
+    page: Option<u32>,
 ) -> CmdResult<Vec<MovieHit>> {
     let (t, lang) = tmdb_client(&app, &state).await?;
     let region = lang.split('-').nth(1).unwrap_or("US").to_uppercase();
-    t.discover_released(&region, from.as_deref(), &to, min_votes).await.map_err(err)
+    t.discover_released_page(&region, from.as_deref(), &to, min_votes, page.unwrap_or(1)).await.map_err(err)
 }
 
 /// Personal "Recommended for you" row: TMDB recommendations of the seeds,
@@ -523,40 +591,62 @@ async fn tmdb_recommend(
     use futures_util::future::join_all;
     let (t, lang) = tmdb_client(&app, &state).await?;
 
-    // Strongest seeds first; cap the number of API calls.
+    // Strongest seeds first. With a long watched list most recommendations of
+    // the top seeds are films you've seen, so more seeds are added (12 at a
+    // time, up to 48) until there are plenty of unseen candidates. A single
+    // seed ("Like X") reads three pages of its recommendations instead.
     let mut seeds = seeds;
     seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
-    seeds.truncate(12);
-
-    // Recommendations per seed (cached), fetched concurrently.
-    let cached: HashMap<i64, Vec<MovieHit>> = {
-        let c = state.recs_cache.lock().await;
-        seeds.iter().filter_map(|s| c.get(&format!("{lang}|{}", s.id)).map(|v| (s.id, v.clone()))).collect()
-    };
-    let missing: Vec<i64> = seeds.iter().map(|s| s.id).filter(|id| !cached.contains_key(id)).collect();
-    let fetched = join_all(missing.iter().map(|&id| {
-        let t = t.clone();
-        async move { (id, t.recommendations(id).await.ok()) }
-    }))
-    .await;
-    let mut recs = cached;
-    {
-        let mut c = state.recs_cache.lock().await;
-        for (id, v) in fetched {
-            if let Some(v) = v {
-                c.insert(format!("{lang}|{id}"), v.clone());
-                recs.insert(id, v);
+    seeds.truncate(48);
+    let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
+    let pages: &[u32] = if seeds.len() == 1 { &[1, 2, 3] } else { &[1] };
+    let want = limit * 3;
+    let mut lists: Vec<(tmdb::Seed, Vec<MovieHit>)> = Vec::new();
+    let mut any_failed = false;
+    let mut used = 0;
+    while used < seeds.len() {
+        let batch: Vec<tmdb::Seed> = seeds[used..(used + 12).min(seeds.len())].to_vec();
+        used += batch.len();
+        let keys: Vec<(i64, u32)> = batch.iter().flat_map(|s| pages.iter().map(move |&p| (s.id, p))).collect();
+        let key = |id: i64, p: u32| if p == 1 { format!("{lang}|{id}") } else { format!("{lang}|{id}|p{p}") };
+        let cached: HashMap<(i64, u32), Vec<MovieHit>> = {
+            let c = state.recs_cache.lock().await;
+            keys.iter().filter_map(|&(id, p)| c.get(&key(id, p)).map(|v| ((id, p), v.clone()))).collect()
+        };
+        let missing: Vec<(i64, u32)> = keys.iter().copied().filter(|k| !cached.contains_key(k)).collect();
+        let fetched = join_all(missing.iter().map(|&(id, p)| {
+            let t = t.clone();
+            async move { ((id, p), t.recommendations_page(id, p).await.ok()) }
+        }))
+        .await;
+        let mut recs = cached;
+        {
+            let mut c = state.recs_cache.lock().await;
+            for ((id, p), v) in fetched {
+                match v {
+                    Some(v) => {
+                        c.insert(key(id, p), v.clone());
+                        recs.insert((id, p), v);
+                    }
+                    None => any_failed = true,
+                }
             }
         }
+        for s in batch {
+            let hits: Vec<MovieHit> = pages.iter().filter_map(|&p| recs.get(&(s.id, p))).flatten().cloned().collect();
+            if !hits.is_empty() || pages.iter().any(|&p| recs.contains_key(&(s.id, p))) {
+                lists.push((s, hits));
+            }
+        }
+        if tmdb::aggregate(&lists, &exclude).len() >= want {
+            break;
+        }
     }
-    let lists: Vec<(tmdb::Seed, Vec<MovieHit>)> =
-        seeds.into_iter().filter_map(|s| recs.get(&s.id).cloned().map(|v| (s, v))).collect();
-    if lists.is_empty() && !missing.is_empty() {
+    if lists.is_empty() && any_failed {
         // Every TMDB call failed: say so instead of showing an empty row.
         return Err("Couldn't load recommendations from TMDB, try again in a moment".into());
     }
 
-    let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
     let candidates = tmdb::aggregate(&lists, &exclude);
 
     // Check release types for the best candidates only, in batches, until we
@@ -818,6 +908,7 @@ pub fn run() {
             search_delete,
             tmdb_search_movies,
             tmdb_match_films,
+            tmdb_film_facts,
             tmdb_movie,
             tmdb_check,
             tmdb_search_tv,

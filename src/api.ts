@@ -115,6 +115,15 @@ export interface AiredEpisode {
   airDate: string | null;
 }
 
+export interface FilmFacts {
+  collection: number | null;
+  year: number | null;
+  genreRefs: NamedRef[];
+  keywords: NamedRef[];
+  crew: { id: number; name: string; job: string }[];
+  cast: NamedRef[];
+}
+
 export interface NamedRef {
   id: number;
   name: string;
@@ -370,6 +379,8 @@ export const api = {
   searchStop: (id: number) => invoke<void>("search_stop", { id }),
   searchDelete: (id: number) => invoke<void>("search_delete", { id }),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  /** genres/keywords/director/cast/series per movie, cached on disk (taste profile) */
+  tmdbFilmFacts: (ids: number[]) => invoke<Record<string, FilmFacts>>("tmdb_film_facts", { ids }),
   /** TMDB matches for imported films, same order (null = not found) */
   tmdbMatchFilms: (films: { title: string; year: number | null }[]) => invoke<(MovieHit | null)[]>("tmdb_match_films", { films }),
   tmdbSearchMovies: (query: string, year?: number) =>
@@ -404,8 +415,8 @@ export const api = {
   opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),
   getWatchlist: () => invoke<WatchItem[]>("get_watchlist"),
   saveWatchlist: (items: WatchItem[]) => invoke<void>("save_watchlist", { items }),
-  tmdbDiscover: (from: string | null, to: string, minVotes: number) =>
-    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes }),
+  tmdbDiscover: (from: string | null, to: string, minVotes: number, page = 1) =>
+    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes, page }),
   setupStatus: () => invoke<SetupStatus>("setup_status"),
   startQbittorrent: () => invoke<string>("start_qbittorrent"),
   getStore: <T,>(name: "follows" | "blocklist" | "show_prefs") => invoke<T | null>("get_store", { name }),

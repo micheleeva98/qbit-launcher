@@ -10,9 +10,10 @@ import { FeedbackState, useFeedbackCtx } from "./useFeedback";
 import { SuggestionActions } from "./Posters";
 import { queriesFor, SearchHandle, searchesIdle, searchReleases } from "./useReleaseSearch";
 import { useWatchlistCtx } from "./useWatchlist";
+import { fillPages } from "./fill";
+import { tasteProfileAll } from "./profile";
 import { buildTaste, fitsMood, Mood, moodFocus, recentlyShown, rememberShown } from "./taste";
 import {
-  buildProfile,
   isWildcard,
   safeRank,
   WILD_MIN_RATING,
@@ -150,21 +151,14 @@ async function details(ids: number[], alive: () => boolean): Promise<TmdbItem[]>
   return out;
 }
 
-/** Your taste profile: details of your strongest seeds (liked, watched, disliked…). */
+/** Your taste profile from every film you rated or watched (see profile.ts). */
 async function tasteProfile(
   items: DownloadView[],
   watchlist: WatchItem[],
   feedback: FeedbackState | null,
-  alive: () => boolean,
+  _alive: () => boolean,
 ): Promise<{ profile: Profile; seeds: ReturnType<typeof buildTaste> }> {
-  const taste = buildTaste(items, watchlist, feedback);
-  const strongest = [...taste.seeds].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 20);
-  const movies = await details(strongest.map((s) => s.id), alive);
-  const byId = new Map(movies.map((m) => [m.id, m]));
-  const profile = buildProfile(
-    strongest.filter((s) => byId.has(s.id)).map((s) => ({ weight: s.weight, movie: byId.get(s.id)! })),
-    loadLearned(),
-  );
+  const { profile, taste } = await tasteProfileAll(items, watchlist, feedback);
   return { profile, seeds: taste };
 }
 
@@ -208,7 +202,7 @@ export function TonightPrecheck() {
       const { profile, seeds } = await tasteProfile(items, watchlist.items, fb.data, alive);
       const [recs, popular] = await Promise.all([
         seeds.seeds.some((s) => s.weight > 0) ? api.tmdbRecommend(seeds.seeds, seeds.exclude, 30).catch(() => [] as MovieHit[]) : Promise.resolve([] as MovieHit[]),
-        api.tmdbTonight([], null, 1).then((p) => p.results).catch(() => [] as MovieHit[]),
+        fillPages((p) => api.tmdbTonight([], null, p).then((x) => x.results), (m) => !fb.hidden(m.id) && !fb.isSeen(m.id), 20, 5),
       ]);
       const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
       const key = prefsKey(prefs);
@@ -347,12 +341,13 @@ export default function Tonight() {
         tasteProfile(items, watchlist.items, fb.data, alive),
         // "Like X": that movie's recommendations; otherwise yours.
         like
-          ? api.tmdbRecommend([{ id: like.id, title: like.title, weight: 1 }], [], 40).catch(() => [] as MovieHit[])
+          ? api.tmdbRecommend([{ id: like.id, title: like.title, weight: 1 }], taste.exclude, 40).catch(() => [] as MovieHit[])
           : taste.seeds.some((x) => x.weight > 0)
             ? api.tmdbRecommend(taste.seeds, taste.exclude, 40).catch(() => [] as MovieHit[])
             : Promise.resolve([] as MovieHit[]),
-        like ? Promise.resolve([] as MovieHit[]) : Promise.all([page(1), page(2)]).then((x) => x.flat()),
-        like ? Promise.resolve([] as MovieHit[]) : page(1, true),
+        // Pages until enough you haven't seen: a long watched list empties page 1.
+        like ? Promise.resolve([] as MovieHit[]) : fillPages((p) => page(p), (m) => !skip(m.id), 30, 8),
+        like ? Promise.resolve([] as MovieHit[]) : fillPages((p) => page(p, true), (m) => !skip(m.id), 15, 4),
       ]);
       if (!alive()) return;
       const recent = recentlyShown();

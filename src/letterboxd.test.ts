@@ -101,4 +101,37 @@ describe("mergeImport", () => {
     expect(w(3)).toBeUndefined(); // watched 2024, unrated: faded
     expect(exclude).toEqual(expect.arrayContaining([1, 2, 3, 4]));
   });
+
+  it("a recent 3★ watch is not a 'more like this' seed", () => {
+    const now = new Date(2026, 11, 12).getTime();
+    const st = empty();
+    st.seen.push({ id: 7, title: "Meh", at: now - 86400_000, stars: 3 }, { id: 8, title: "Great", at: now - 86400_000, stars: 5 }, { id: 9, title: "Unrated", at: now - 86400_000 });
+    const { seeds } = buildTaste([], [], st, now);
+    const w = (id: number) => seeds.find((s) => s.id === id)?.weight ?? 0;
+    expect(w(7)).toBeLessThan(0.25);
+    expect(w(8)).toBeGreaterThan(0.9);
+    expect(w(9)).toBeGreaterThan(0.9);
+  });
+});
+
+describe("taste profile from the whole history", () => {
+  it("every rated film counts, centred on 3★", async () => {
+    const { profileSeeds } = await import("./taste");
+    const now = new Date(2026, 11, 12).getTime();
+    const old = new Date(2018, 7, 15).getTime();
+    const st = empty();
+    st.seen.push({ id: 1, title: "A", at: old, stars: 5 }, { id: 2, title: "B", at: old, stars: 3 }, { id: 3, title: "C", at: old, stars: 1 });
+    st.disliked.push({ id: 3, title: "C", at: old, stars: 1, lb: "x" });
+    const w = new Map(profileSeeds(st, [], now).map((s) => [s.id, s.weight]));
+    expect(w.get(1)).toBeGreaterThan(0.5); // 8 years old still counts
+    expect(w.has(2)).toBe(false);
+    expect(w.get(3)).toBeLessThan(-0.5);
+  });
+  it("profile mass is capped so 2,000 films don't drown out learned nudges", async () => {
+    const { buildProfile } = await import("./tonightEngine");
+    const movie = { genreRefs: [{ id: 18, name: "Drama" }], year: 2000 };
+    const p = buildProfile(Array.from({ length: 2000 }, () => ({ weight: 1, movie })));
+    expect(p.w.get("g18")).toBeCloseTo(10);
+    expect(p.topGenres).toEqual([18]);
+  });
 });
