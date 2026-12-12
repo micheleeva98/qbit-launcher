@@ -1,11 +1,11 @@
 import { t, tn } from "./i18n";
 import { IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
 import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
-import { advancedLabel } from "./PrefsBar";
+import { advancedLabel, PrefsAppliedContext } from "./PrefsBar";
 import { useReleaseSearch } from "./useReleaseSearch";
 import { useBlocklistCtx } from "./useBlocklist";
 import { useDownloadsCtx } from "./useDownloads";
@@ -272,6 +272,35 @@ function BestRelease({
     [search.results, movie, prefs, blocklist.version],
   );
   const best = out.ranked[0];
+
+  // Apply in the preferences panel: say whether the pick changed. Already
+  // downloading this movie: show the releases for the new preferences too.
+  const applied = useContext(PrefsAppliedContext);
+  const appliedSeen = useRef(applied);
+  const [pickNote, setPickNote] = useState<{ text: string; n: number } | null>(null);
+  const lastBest = useRef(best?.fileUrl ?? null);
+  useEffect(() => {
+    if (applied === appliedSeen.current) {
+      lastBest.current = best?.fileUrl ?? null;
+      return;
+    }
+    appliedSeen.current = applied;
+    if (have.length && !another) {
+      setAnother(true);
+      return;
+    }
+    const before = lastBest.current;
+    const now = best?.fileUrl ?? null;
+    lastBest.current = now;
+    if (!now) setPickNote(null);
+    else if (before && before === now) setPickNote({ text: t("Same release: it's still the best match for these preferences."), n: applied });
+    else setPickNote({ text: t("Picked again for your new preferences."), n: applied });
+  }, [applied, best?.fileUrl]);
+  useEffect(() => {
+    if (!pickNote) return;
+    const id = window.setTimeout(() => setPickNote(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [pickNote]);
   const block = (r: Ranked) => blocklist.block({ name: r.fileName, reason: "other", title: movie.title, tmdbId: movie.id });
 
   async function start(r: Ranked) {
@@ -340,8 +369,9 @@ function BestRelease({
       {startError && <div className="error">{t("Couldn't start the download: {e}", { e: startError })}</div>}
 
       {best ? (
-        <div className="best-card">
+        <div key={pickNote?.n ?? 0} className={`best-card ${pickNote ? "just-changed" : ""}`}>
           <div className="best-main">
+            {pickNote && <div className="pick-note small">{pickNote.text}</div>}
             <div className="best-desc">{describe(best) || t("Unknown format")}</div>
             <div className="best-sub muted small">
               {formatSize(best.fileSize)}

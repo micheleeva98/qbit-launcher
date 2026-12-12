@@ -5,6 +5,8 @@ import { ReactNode } from "react";
 import type { MovieHit } from "./api";
 import { useNav } from "./nav";
 import { useFeedbackCtx } from "./useFeedback";
+import { useWatchlistCtx } from "./useWatchlist";
+import { useMovieMenu } from "./ContextMenu";
 
 /** One clickable poster: title, year and an optional extra line. */
 /** "Already watched" / "Not interested" buttons for suggestion cards. After
@@ -48,14 +50,17 @@ export function SuggestionActions({ m, like, keepSeen }: { m: MovieHit; like?: b
 
 export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; children?: ReactNode }) {
   const nav = useNav();
+  const menu = useMovieMenu();
+  const onList = useWatchlistCtx().has(m.id) && m.media !== "tv";
   return (
-    <div className="poster-cell">
+    <div className="poster-cell" onContextMenu={(e) => menu(e, m)}>
       <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
         {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter">?</div>}
         <span className="pt" title={m.title}>{m.title}</span>
         <span className="pc-meta">
           {m.year ?? "—"}
           {m.media === "tv" && <span className="pc-badge">TV</span>}
+          {onList && <span className="pc-badge pc-wl" title={t("On your watchlist")}>★ {t("Watchlist")}</span>}
         </span>
       </button>
       {sub && <div className="pc-why" title={sub}>{sub}</div>}

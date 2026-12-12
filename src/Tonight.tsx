@@ -8,6 +8,7 @@ import { describe, Prefs, rankReleases, Ranked } from "./rank";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
 import { FeedbackState, useFeedbackCtx } from "./useFeedback";
 import { SuggestionActions } from "./Posters";
+import { useMovieMenu } from "./ContextMenu";
 import { queriesFor, SearchHandle, searchesIdle, searchReleases } from "./useReleaseSearch";
 import { useWatchlistCtx } from "./useWatchlist";
 import { fillPages } from "./fill";
@@ -242,6 +243,7 @@ export default function Tonight() {
   const { items, refresh } = useDownloadsCtx();
   const watchlist = useWatchlistCtx();
   const nav = useNav();
+  const menu = useMovieMenu();
   const [open, setOpen] = useState(false);
   const [mood, setMood] = useState("any");
   const [maxMin, setMaxMin] = useState(120);
@@ -595,7 +597,7 @@ export default function Tonight() {
       {shown.length > 0 && (
         <div className="tonight-picks">
           {shown.map((p) => (
-            <div key={p.movie.id} className={`tonight-pick kind-${p.kind}`}>
+            <div key={p.movie.id} className={`tonight-pick kind-${p.kind}`} onContextMenu={(e) => menu(e, toHit(p.movie))}>
               <button className="poster-btn" onClick={() => nav.go({ kind: "id", id: p.movie.id })}>
                 {p.movie.posterUrl ? <img src={p.movie.posterUrl} alt="" /> : <div className="noposter">🎬</div>}
               </button>

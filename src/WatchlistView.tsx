@@ -5,6 +5,7 @@ import { useState } from "react";
 import { formatRuntime } from "./MovieView";
 import { formatSize } from "./api";
 import { MIN_SEEDS, useWatchlistCtx } from "./useWatchlist";
+import { useMovieMenu } from "./ContextMenu";
 
 type Filter = "all" | "available" | "waiting";
 type Sort = "added" | "title" | "year";
@@ -12,6 +13,7 @@ type Sort = "added" | "title" | "year";
 export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void }) {
   const w = useWatchlistCtx();
   const fb = useFeedbackCtx();
+  const menu = useMovieMenu();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
   const [q, setQ] = useState("");
@@ -66,7 +68,7 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
       </p>
       <div className="grid">
         {list.map((it) => (
-          <div key={it.tmdbId} className={`tile ${it.found ? "hl-ok" : ""}`}>
+          <div key={it.tmdbId} className={`tile ${it.found ? "hl-ok" : ""}`} onContextMenu={(e) => menu(e, { id: it.tmdbId, title: it.title, year: it.year, posterUrl: it.posterUrl })}>
             <button className="tile-poster" onClick={() => onOpen(it.tmdbId)} title={t("Open {x}", { x: it.title })}>
               {it.posterUrl ? <img src={it.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{it.title}</small></div>}
               <span className={`tile-badge ${it.found ? "ok" : ""}`}>

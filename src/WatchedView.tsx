@@ -1,4 +1,5 @@
 import { ReactNode, useMemo, useState } from "react";
+import { useMovieMenu } from "./ContextMenu";
 import { IconButton, RatingBadge } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { FadeImg } from "./Posters";
@@ -78,6 +79,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
     return rows;
   }, [fb.data, items]);
 
+  const menu = useMovieMenu();
   const hit = (r: Row) => ({ id: r.id, title: r.title, originalTitle: "", year: r.year, posterUrl: r.posterUrl, overview: "", popularity: 0, voteCount: 0 });
   const needle = q.trim().toLowerCase();
   const list = rows
@@ -116,7 +118,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
     const stars = fb.stars(r.id);
     const tv = r.episodes !== undefined;
     return (
-      <div key={`${tv ? "tv" : "m"}-${r.id}`} className="tile wtile">
+      <div key={`${tv ? "tv" : "m"}-${r.id}`} className="tile wtile" onContextMenu={(e) => menu(e, { ...hit(r), media: tv ? "tv" : undefined })}>
         <div className="wposter">
         <button className="tile-poster" onClick={() => nav.go(tv ? { kind: "tv", id: r.id } : { kind: "id", id: r.id })} title={t("Open {x}", { x: r.title })}>
           {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter"><span>🎬</span><small>{r.title}</small></div>}

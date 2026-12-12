@@ -3,7 +3,7 @@ import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
 import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
 import { nextEpisode } from "./tv";
-import { useNav } from "./nav";
+import { Target, useNav } from "./nav";
 import { Poster, PosterRow, SkeletonRow, SuggestionActions } from "./Posters";
 import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
@@ -16,13 +16,23 @@ import { currentSeason } from "./seasons";
 import { fillPages } from "./fill";
 import { FullTaste, personalize, tasteProfileAll } from "./profile";
 
+import { CATEGORIES } from "./BrowseView";
+
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
 
-const ROWS = [
-  { title: "New on digital & Blu-ray", from: 90, minVotes: 20 },
-  { title: "Popular on digital & Blu-ray", from: 3 * 365, minVotes: 300 },
-];
+const ROWS = [CATEGORIES.new, CATEGORIES.popular];
+
+/** A row title that opens the whole list as its own page. */
+function RowTitle({ title, to }: { title: string; to: Target }) {
+  const nav = useNav();
+  return (
+    <h2>
+      <button className="row-title" title={t("See all")} onClick={() => nav.go(to)}>{title}</button>
+      <button className="ghost xs" onClick={() => nav.go(to)}>{t("See all")} →</button>
+    </h2>
+  );
+}
 
 export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: boolean; onOpenSettings: () => void }) {
   const nav = useNav();
@@ -238,12 +248,11 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
       {season && (
         <section className="seasonal">
-          <h2>
-            {t(season.title)}
-            {seasonal?.key === season.key && (
-              <button className="ghost xs" onClick={() => nav.go({ kind: "browse", keyword: seasonal.keyword })}>{t("See all")} →</button>
-            )}
-          </h2>
+          {seasonal?.key === season.key ? (
+            <RowTitle title={t(season.title)} to={{ kind: "browse", keyword: seasonal.keyword }} />
+          ) : (
+            <h2>{t(season.title)}</h2>
+          )}
           <PosterRow items={seasonal?.key === season.key ? fit("season", seasonal.items) : null} />
         </section>
       )}
@@ -294,22 +303,19 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       </section>
 
       <section>
-        <h2>{t(ROWS[0].title)}</h2>
+        <RowTitle title={t(ROWS[0].title)} to={{ kind: "category", cat: "new" }} />
         <PosterRow items={fit("0", rows[0])} />
       </section>
 
       {genreRows.map((r) => (
         <section key={r.genre.id}>
-          <h2>
-            {t("Because you like {g}", { g: r.genre.name })}
-            <button className="ghost xs" onClick={() => nav.go({ kind: "browse", genre: r.genre })}>{t("See all")} →</button>
-          </h2>
+          <RowTitle title={t("Because you like {g}", { g: r.genre.name })} to={{ kind: "browse", genre: r.genre }} />
           <PosterRow items={r.items} />
         </section>
       ))}
 
       <section>
-        <h2>{t(ROWS[1].title)}</h2>
+        <RowTitle title={t(ROWS[1].title)} to={{ kind: "category", cat: "popular" }} />
         <PosterRow items={fit("1", rows[1])} />
       </section>
       <details className="info-note">

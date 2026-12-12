@@ -66,9 +66,10 @@ export function buildTaste(
     if (Math.abs(weight) >= MIN_WEIGHT) seeds.set(l.id, { id: l.id, title: l.title, weight });
     else seeds.delete(l.id);
   }
+  // Watchlist films stay in suggestions (marked there): saving one for later
+  // shouldn't make it vanish from the rows you browse.
   const exclude = [
     ...owned,
-    ...watchlist.map((w) => w.tmdbId),
     ...(feedback?.liked ?? []).map((l) => l.id),
     ...(feedback?.disliked ?? []).map((l) => l.id),
     ...(feedback?.seen ?? []).map((l) => l.id),

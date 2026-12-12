@@ -1,4 +1,5 @@
 import { formatRuntime } from "./MovieView";
+import { MenuItem, useContextMenu, useMovieMenu } from "./ContextMenu";
 import ContinueRow from "./ContinueRow";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { epKey, formatClock, PlayPosition } from "./api";
@@ -280,8 +281,29 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
   const bufferPct = m && m.size > 0 ? Math.min(100, (m.contiguousBytes / m.size) * 100) : 0;
   const neededPct = m && d.ready && m.size > 0 ? Math.min(100, (d.ready.neededBytes / m.size) * 100) : 0;
 
+  const menu = useMovieMenu();
+  const show = useContextMenu();
+  const onMenu = (e: import("react").MouseEvent) => {
+    const extra: MenuItem[] = [
+      { icon: "▶", label: ready || d.complete ? t("Play") : t("Play anyway"), disabled: !m, onClick: play },
+      ...(pos ? [{ icon: "⏮", label: t("Play from the start"), onClick: playFromStart }] : []),
+      ...(d.complete
+        ? []
+        : d.paused
+          ? [{ icon: "⏵", label: t("Resume"), onClick: run(() => api.resumeDownload(d.hash)) }]
+          : [
+              { icon: "⏸", label: t("Pause"), onClick: run(() => api.pauseDownload(d.hash)) },
+              { icon: "⚡", label: t("Watch now: download this first"), onClick: run(() => api.watchNow(d.hash)) },
+            ]),
+      { icon: "📂", label: t("Show in folder"), disabled: !d.mainFile?.path, onClick: run(() => api.showInFolder(d.hash)) },
+      { icon: "📋", label: t("Copy release name"), onClick: () => navigator.clipboard?.writeText(d.meta?.releaseName || d.name).catch(() => {}) },
+    ];
+    const id = d.meta?.tmdbId;
+    if (id) menu(e, { id, title: d.meta!.title, year: d.meta!.year, posterUrl: d.meta!.posterUrl, media: d.meta!.media === "tv" ? "tv" : undefined }, extra);
+    else show(e, extra, title);
+  };
   return (
-    <div className={`dl ${highlight ? "hl" : ""} ${ready ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`}>
+    <div className={`dl ${highlight ? "hl" : ""} ${ready ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`} onContextMenu={onMenu}>
       {d.meta?.posterUrl ? <img className="dl-poster" src={d.meta.posterUrl} alt="" /> : <div className="dl-poster noposter">🎬</div>}
       <div className="dl-body">
         <div className="dl-title">

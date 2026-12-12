@@ -10,11 +10,14 @@ const FIRST_CHECK_DELAY_MS = 60_000;
 /** a release needs at least this many seeds to count as "available" */
 export const MIN_SEEDS = 5;
 
+/** what adding needs: a full TMDB item, or just a card's basics */
+export type WatchAdd = Pick<TmdbItem, "id" | "title" | "year" | "posterUrl"> & Partial<Pick<TmdbItem, "runtime" | "certification">>;
+
 export interface WatchlistCtx {
   items: WatchItem[];
   checking: number | null;
   has: (id: number) => boolean;
-  add: (m: TmdbItem) => void;
+  add: (m: WatchAdd) => void;
   remove: (id: number) => void;
   checkNow: () => void;
 }
