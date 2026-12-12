@@ -1,6 +1,6 @@
 [package]
 name = "qbit-launcher"
-version = "0.13.0"
+version = "0.14.0"
 description = "Desktop launcher and search helper for qBittorrent"
 authors = ["micheleeva98"]
 edition = "2024"

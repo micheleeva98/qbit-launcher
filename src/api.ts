@@ -370,6 +370,8 @@ export const api = {
   searchStop: (id: number) => invoke<void>("search_stop", { id }),
   searchDelete: (id: number) => invoke<void>("search_delete", { id }),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  /** TMDB matches for imported films, same order (null = not found) */
+  tmdbMatchFilms: (films: { title: string; year: number | null }[]) => invoke<(MovieHit | null)[]>("tmdb_match_films", { films }),
   tmdbSearchMovies: (query: string, year?: number) =>
     invoke<MovieHit[]>("tmdb_search_movies", { query, year: year ?? null }),
   tmdbMovie: (id: number) => invoke<TmdbItem>("tmdb_movie", { id }),

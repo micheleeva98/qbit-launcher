@@ -7,6 +7,18 @@ export type Seed = { id: number; title: string; weight: number };
 export const WEIGHT = { watched: 1, liked: 1, library: 0.7, watchlist: 0.5, disliked: -0.8 };
 const HALF_LIFE_DAYS = 90;
 const decay = (atMs: number, now: number) => Math.pow(0.5, Math.max(0, now - atMs) / 86400_000 / HALF_LIFE_DAYS);
+/**
+ * Letterboxd stars keep a minimum weight however old the rating: a 5★ from
+ * 2019 is still your taste, while an unrated film watched in 2019 fades out.
+ */
+export function starFloor(stars: number | undefined, atMs: number, now: number): number {
+  const f = stars == null ? 0 : stars >= 5 ? 0.3 : stars >= 4.5 ? 0.2 : stars >= 4 ? 0.1 : stars <= 1 ? 0.2 : stars <= 2 ? 0.1 : 0;
+  // Slow fade (5-year half-life, never below half) so newer favourites come first.
+  const years = Math.max(0, now - atMs) / (365 * 86400_000);
+  return f * (0.5 + 0.5 * Math.pow(0.5, years / 5));
+}
+/** seeds weaker than this never reach the top of the list: left out */
+const MIN_WEIGHT = 0.001;
 
 /**
  * Your taste as recommendation seeds (from what you watched, downloaded,
@@ -19,9 +31,10 @@ export function buildTaste(
   now = Date.now(),
 ): { seeds: Seed[]; exclude: number[]; watched: number[]; owned: number[] } {
   const seeds = new Map<number, Seed>();
-  const add = (id: number | null | undefined, title: string, w: number, atMs: number) => {
+  const add = (id: number | null | undefined, title: string, w: number, atMs: number, floor = 0) => {
     if (!id) return;
-    const weight = w * decay(atMs, now);
+    const weight = w * Math.max(floor, decay(atMs, now));
+    if (Math.abs(weight) < MIN_WEIGHT) return;
     const cur = seeds.get(id);
     if (!cur || Math.abs(weight) > Math.abs(cur.weight)) seeds.set(id, { id, title, weight });
   };
@@ -41,9 +54,13 @@ export function buildTaste(
     watched.push(s.id);
     add(s.id, s.title, WEIGHT.watched, s.at);
   }
-  for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at);
+  for (const l of feedback?.liked ?? []) add(l.id, l.title, WEIGHT.liked, l.at, starFloor(l.stars, l.at, now));
   // A thumbs-down overrides any positive signal for that movie.
-  for (const l of feedback?.disliked ?? []) seeds.set(l.id, { id: l.id, title: l.title, weight: WEIGHT.disliked * decay(l.at, now) });
+  for (const l of feedback?.disliked ?? []) {
+    const weight = WEIGHT.disliked * Math.max(starFloor(l.stars, l.at, now), decay(l.at, now));
+    if (Math.abs(weight) >= MIN_WEIGHT) seeds.set(l.id, { id: l.id, title: l.title, weight });
+    else seeds.delete(l.id);
+  }
   const exclude = [
     ...owned,
     ...watchlist.map((w) => w.tmdbId),
