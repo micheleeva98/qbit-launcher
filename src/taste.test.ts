@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitsMood, mixCandidates, moodFocus, recentlyShown, rememberShown } from "./taste";
+import { buildTaste, fitsMood, mixCandidates, moodFocus, recentlyShown, rememberShown } from "./taste";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -55,5 +55,14 @@ describe("Laugh mood", () => {
     expect(moodFocus({ genreRefs: [{ id: 35 }, { id: 18 }] }, laugh)).toBe(1);
     expect(moodFocus({ genreRefs: [{ id: 18 }, { id: 35 }] }, laugh)).toBe(0.4);
     expect(moodFocus({ genreRefs: [{ id: 18 }] }, laugh)).toBe(0);
+  });
+});
+
+describe("buildTaste", () => {
+  it("keeps watchlist films in suggestions (still a seed, not excluded)", () => {
+    const now = Date.now();
+    const { seeds, exclude } = buildTaste([], [{ tmdbId: 42, title: "Saved", year: 2020, posterUrl: null, addedAt: now }], null, now);
+    expect(exclude).not.toContain(42);
+    expect(seeds.find((s) => s.id === 42)?.weight).toBeGreaterThan(0);
   });
 });

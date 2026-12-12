@@ -7,7 +7,11 @@ export type Target =
   | { kind: "id"; id: number }
   | { kind: "tv"; id: number }
   | { kind: "person"; id: number; name?: string }
-  | { kind: "browse"; genre?: NamedRef; keyword?: NamedRef };
+  | { kind: "browse"; genre?: NamedRef; keyword?: NamedRef }
+  /** a Home row opened as its own endless page */
+  | { kind: "category"; cat: Category };
+
+export type Category = "new" | "popular";
 
 export interface Nav {
   go: (t: Target) => void;

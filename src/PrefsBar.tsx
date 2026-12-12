@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { LANGUAGE_NAMES } from "./parse";
-import { useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { AdvancedKey, DEFAULT_ADVANCED, Prefs } from "./rank";
 
 export const ADVANCED: { key: Exclude<AdvancedKey, "minSeeds">; label: string; options: [string, string][] }[] = [
@@ -148,6 +148,45 @@ export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: 
         <span className="muted small adv-note">{t("Strict filters skip releases whose name doesn't say. “Prefer SDR” only ranks. CAM copies are always skipped.")}</span>
       </div>
     )}
+    </div>
+  );
+}
+
+/** Counts "Apply" presses: pages show what the new preferences changed. */
+export const PrefsAppliedContext = createContext(0);
+
+const samePrefs = (a: Prefs, b: Prefs) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Preferences on a movie or show page: changes wait for Apply, which re-picks
+ * the release (so the Download & play button switches to the new best match).
+ */
+export function PrefsEditor({ prefs, onApply }: { prefs: Prefs; onApply: (p: Prefs) => void }) {
+  const [draft, setDraft] = useState(prefs);
+  // saved from elsewhere (e.g. a "Drop …" button): start from that
+  useEffect(() => setDraft(prefs), [prefs]);
+  const dirty = !samePrefs(draft, prefs);
+  useEffect(() => {
+    if (!dirty) return;
+    const enter = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && (e.target as HTMLElement | null)?.closest(".prefs-wrap")) {
+        e.preventDefault();
+        onApply(draft);
+      }
+    };
+    window.addEventListener("keydown", enter);
+    return () => window.removeEventListener("keydown", enter);
+  }, [dirty, draft]);
+  return (
+    <div className="prefs-editor">
+      <PrefsBar prefs={draft} onChange={setDraft} />
+      {dirty && (
+        <div className="prefs-apply">
+          <span className="small grow">{t("Preferences changed. Apply them to pick the release again.")}</span>
+          <button type="button" className="ghost sm" onClick={() => setDraft(prefs)}>{t("Discard")}</button>
+          <button type="button" className="sm" onClick={() => onApply(draft)}>{t("Apply")}</button>
+        </div>
+      )}
     </div>
   );
 }

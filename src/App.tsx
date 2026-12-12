@@ -1,15 +1,17 @@
-import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FormEvent, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PageKeyContext, rowScroll } from "./scrollMemory";
+import { ContextMenuProvider } from "./ContextMenu";
 import { api, Connected, Settings } from "./api";
 import ConnectScreen from "./ConnectScreen";
 import HomeView from "./HomeView";
 import LibraryView, { LibCtx } from "./LibraryView";
 import DownloadDock from "./DownloadDock";
-import BrowseView from "./BrowseView";
+import BrowseView, { CategoryView } from "./BrowseView";
 import MovieView from "./MovieView";
 import { NavContext, Target } from "./nav";
 import PersonView from "./PersonView";
 import ShowView from "./ShowView";
-import PrefsBar, { PrefsPill } from "./PrefsBar";
+import { PrefsAppliedContext, PrefsEditor, PrefsPill } from "./PrefsBar";
 import { TonightPrecheck } from "./Tonight";
 import { Prefs } from "./rank";
 import SettingsScreen from "./SettingsScreen";
@@ -83,6 +85,8 @@ export default function App() {
   const detailPage = view === "home" && !!target && (target.kind === "query" || target.kind === "id" || target.kind === "tv");
   const [prefsOpen, setPrefsOpen] = useStored("prefsOpen", false);
   const [highlight, setHighlight] = useState<string | null>(null);
+  // Apply presses in the preferences panel (pages say what the change did)
+  const [applied, setApplied] = useState(0);
   const downloads = useDownloads(!!conn, !!(settings?.osApiKey && settings?.osUsername));
   const watchlist = useWatchlist(!!conn, settings);
   const feedback = useFeedback();
@@ -188,6 +192,7 @@ export default function App() {
       const next = replace ? [t] : [...s, t].slice(-30);
       // a page you open starts at the top; one you go back to restores its spot
       scrollPos.current.delete(`home:${next.length}`);
+      rowScroll.forgetPage(`home:${next.length}`);
       return next;
     });
     setView("home");
@@ -292,6 +297,7 @@ export default function App() {
     <DownloadsContext.Provider value={downloads}>
       <WatchlistContext.Provider value={watchlist}>
       <LibCtx.Provider value={{ autoNext: settings.autoNextEpisode, prefs: settings.prefs }}>
+      <ContextMenuProvider>
         <div className="app">
           <TonightPrecheck />
           <header className="topbar">
@@ -328,10 +334,21 @@ export default function App() {
           )}
           {tvMode && <div className="tv-hint">{t("TV mode · arrows move · Enter selects · Esc goes back · F11 exits")}</div>}
 
-          {detailPage && prefsOpen && <PrefsBar prefs={settings.prefs} onChange={savePrefs} />}
+          {detailPage && prefsOpen && (
+            <PrefsEditor
+              prefs={settings.prefs}
+              onApply={(p) => {
+                setApplied((n) => n + 1);
+                savePrefs(p);
+              }}
+            />
+          )}
 
           <main className="content">
             <div className={`home-pane ${target?.kind === "id" || target?.kind === "tv" ? "has-back-overlay" : ""}`} style={{ display: view === "home" ? "block" : "none" }}>
+              <PrefsAppliedContext.Provider value={applied}>
+              <PageKeyContext.Provider value={`home:${stack.length}`}>
+              <Fragment key={`${stack.length}:${JSON.stringify(target)}`}>
               {target && (
                 <button className="ghost sm back" onClick={nav.back}>← {t("Back")}</button>
               )}
@@ -349,6 +366,8 @@ export default function App() {
                 <PersonView id={target.id} />
               ) : target?.kind === "browse" ? (
                 <BrowseView genre={target.genre} keyword={target.keyword} />
+              ) : target?.kind === "category" ? (
+                <CategoryView cat={target.cat} />
               ) : target ? (
                 <MovieView
                   target={target}
@@ -364,7 +383,11 @@ export default function App() {
               ) : (
                 <HomeView hasTmdbKey={!!settings.tmdbKey} onOpenSettings={() => setView("settings")} />
               )}
+              </Fragment>
+              </PageKeyContext.Provider>
+              </PrefsAppliedContext.Provider>
             </div>
+            <PageKeyContext.Provider value={view}>
             {view === "library" && (
               <LibraryView highlight={highlight} deleteAfterDays={settings.deleteAfterDays} autoNext={settings.autoNextEpisode} prefs={settings.prefs} />
             )}
@@ -390,6 +413,7 @@ export default function App() {
               />
             )}
             {view === "health" && <HealthView onBack={() => setView("settings")} />}
+            </PageKeyContext.Provider>
           </main>
           <DownloadDock
             onOpenLibrary={() => setView("library")}
@@ -409,6 +433,7 @@ export default function App() {
             }}
           />
         </div>
+      </ContextMenuProvider>
       </LibCtx.Provider>
       </WatchlistContext.Provider>
     </DownloadsContext.Provider>
