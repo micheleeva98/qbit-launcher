@@ -43,6 +43,8 @@ export default function WatchedView() {
   );
 }
 
+const PAGE = 240;
+
 const monthKey = (ms: number) => {
   const d = new Date(ms);
   return d.getFullYear() * 12 + d.getMonth();
@@ -58,6 +60,8 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
   const [rating, setRating] = useState<RatingFilter>("any");
   const [sort, setSort] = useState<Sort>("date");
   const [q, setQ] = useState("");
+  // A Letterboxd history is thousands of posters: show them in pages.
+  const [limit, setLimit] = useState(PAGE);
 
   const rows = useMemo(() => {
     const map = new Map<number, Row>();
@@ -85,7 +89,8 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
     .filter((r) => !needle || r.title.toLowerCase().includes(needle))
     .sort((a, b) => (sort === "title" ? a.title.localeCompare(b.title) : sort === "year" ? (b.year ?? 0) - (a.year ?? 0) : b.at - a.at));
   // Movies without a 👍/👎 yet: rating them sharpens recommendations and Tonight.
-  const unrated = rows.filter((r) => r.episodes === undefined && fb.rating(r.id) === null).sort((a, b) => b.at - a.at);
+  // Letterboxd stars in the middle (2.5–3.5) are a rating too: not asked again.
+  const unrated = rows.filter((r) => r.episodes === undefined && fb.rating(r.id) === null && fb.stars(r.id) === null).sort((a, b) => b.at - a.at);
 
   if (!rows.length)
     return (
@@ -99,7 +104,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
 
   // Grouped by month when sorted by date; one plain grid otherwise.
   const groups: { label: string | null; rows: Row[] }[] = [];
-  for (const r of list) {
+  for (const r of list.slice(0, limit)) {
     const label = sort === "date" ? monthLabel(r.at) : null;
     const last = groups[groups.length - 1];
     if (last && (sort !== "date" || monthKey(last.rows[0].at) === monthKey(r.at))) last.rows.push(r);
@@ -108,6 +113,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
 
   const tile = (r: Row) => {
     const v = fb.rating(r.id);
+    const stars = fb.stars(r.id);
     const tv = r.episodes !== undefined;
     return (
       <div key={`${tv ? "tv" : "m"}-${r.id}`} className="tile wtile">
@@ -128,7 +134,10 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
         )}
         </div>
         <div className="tile-title" title={r.title}>{r.title}</div>
-        <div className="muted small">{[r.year, shortDate(r.at)].filter(Boolean).join(" · ")}</div>
+        <div className="muted small">
+          {[r.year, shortDate(r.at)].filter(Boolean).join(" · ")}
+          {stars != null && !tv && <span className="wtile-stars" title={t("Your Letterboxd rating")}> · ★{stars}</span>}
+        </div>
       </div>
     );
   };
@@ -176,6 +185,13 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
           <div className="grid watched-grid">{g.rows.map(tile)}</div>
         </section>
       ))}
+      {list.length > limit && (
+        <div className="lb-actions">
+          <button className="secondary" onClick={() => setLimit((n) => n + PAGE)}>
+            {t("Show more ({n} left)", { n: list.length - limit })}
+          </button>
+        </div>
+      )}
       {!list.length && <div className="notice muted">{t("Nothing matches.")}</div>}
     </div>
   );

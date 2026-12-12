@@ -1,7 +1,15 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, Feedback, MovieHit } from "./api";
+import { ImportResult, LbFilm, mergeImport } from "./letterboxd";
 
-export type Rated = Feedback["liked"][number] & { posterUrl?: string | null; year?: number | null };
+export type Rated = Feedback["liked"][number] & {
+  posterUrl?: string | null;
+  year?: number | null;
+  /** Letterboxd stars (0.5–5), when imported */
+  stars?: number;
+  /** Letterboxd link: set on entries that came from an import */
+  lb?: string;
+};
 export interface FeedbackState {
   liked: Rated[];
   disliked: Rated[];
@@ -30,6 +38,10 @@ export interface FeedbackCtx {
   /** marked Seen in the last few seconds: card stays to ask for a rating */
   justSeen: (id: number) => boolean;
   rating: (id: number) => "liked" | "disliked" | null;
+  /** Letterboxd stars, if imported */
+  stars: (id: number) => number | null;
+  /** merge a Letterboxd import (see letterboxd.ts) and save it */
+  importLetterboxd: (matched: { film: LbFilm; hit: MovieHit }[]) => ImportResult | null;
   isSeen: (id: number) => boolean;
   like: (m: MovieHit) => void;
   dislike: (m: MovieHit) => void;
@@ -50,6 +62,8 @@ export const FeedbackContext = createContext<FeedbackCtx>({
   hidden: () => false,
   justSeen: () => false,
   rating: () => null,
+  stars: () => null,
+  importLetterboxd: () => null,
   isSeen: () => false,
   like: noop,
   dislike: noop,
@@ -68,6 +82,15 @@ const PROMPT_MS = 10_000;
 export function useFeedback(): FeedbackCtx {
   const [data, setData] = useState<FeedbackState | null>(null);
   const [prompt, setPrompt] = useState<number[]>([]);
+  const latest = useRef(data);
+  latest.current = data;
+  // Lookups by id: an imported Letterboxd history is thousands of entries.
+  const idx = useMemo(() => {
+    const ids = (l: Rated[] | undefined) => new Set((l ?? []).map((x) => x.id));
+    const stars = new Map<number, number>();
+    for (const s of data?.seen ?? []) if (s.stars != null) stars.set(s.id, s.stars);
+    return { liked: ids(data?.liked), disliked: ids(data?.disliked), seen: ids(data?.seen), stars };
+  }, [data]);
   useEffect(() => {
     api
       .getFeedback()
@@ -91,11 +114,20 @@ export function useFeedback(): FeedbackCtx {
 
   return {
     data,
-    hidden: (id) =>
-      !!data && !prompt.includes(id) && (data.seen.some((x) => x.id === id) || data.disliked.some((x) => x.id === id)),
+    hidden: (id) => !!data && !prompt.includes(id) && (idx.seen.has(id) || idx.disliked.has(id)),
     justSeen: (id) => prompt.includes(id),
-    rating: (id) => (data?.liked.some((x) => x.id === id) ? "liked" : data?.disliked.some((x) => x.id === id) ? "disliked" : null),
-    isSeen: (id) => !!data?.seen.some((x) => x.id === id),
+    rating: (id) => (idx.liked.has(id) ? "liked" : idx.disliked.has(id) ? "disliked" : null),
+    stars: (id) => idx.stars.get(id) ?? null,
+    importLetterboxd: (matched) => {
+      const cur = latest.current;
+      if (!cur) return null;
+      const r = mergeImport(cur, matched);
+      latest.current = r.state;
+      setData(r.state);
+      api.saveFeedback(r.state as Feedback).catch(() => {});
+      return r;
+    },
+    isSeen: (id) => idx.seen.has(id),
     like: (m) => {
       update((f) => ({ ...f, liked: [...drop(f.liked, m.id), entry(m)], disliked: drop(f.disliked, m.id) }));
       endPrompt(m.id);

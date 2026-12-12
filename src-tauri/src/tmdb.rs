@@ -581,6 +581,39 @@ fn to_hit(h: MovieSearchHit) -> MovieHit {
     }
 }
 
+/// Lowercase letters and digits only, "&" read as "and": "Crazy, Stupid, Love." = "crazy stupid love".
+pub fn norm_title(s: &str) -> String {
+    let s = s.to_lowercase().replace('&', " and ");
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with(' ') && !out.is_empty() {
+            out.push(' ');
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// Best search hit for a title + year. `year_filtered`: TMDB already kept
+/// only that year, so the top hit is trusted even if its title differs
+/// (translated titles). Otherwise the title must match and the year be ±1.
+pub fn pick_match(hits: &[MovieHit], title: &str, year: Option<i32>, year_filtered: bool) -> Option<MovieHit> {
+    let want = norm_title(title);
+    let same = |h: &MovieHit| norm_title(&h.title) == want || norm_title(&h.original_title) == want;
+    let near = |h: &MovieHit| match (year, h.year) {
+        (Some(a), Some(b)) => (a - b).abs() <= 1,
+        (None, _) => true,
+        _ => false,
+    };
+    let exact_year = |h: &MovieHit| year.is_some() && h.year == year;
+    hits.iter()
+        .find(|h| same(h) && exact_year(h))
+        .or_else(|| hits.iter().find(|h| same(h) && near(h)))
+        .or_else(|| if year_filtered { hits.first() } else { None })
+        .cloned()
+}
+
 #[derive(Clone)]
 pub struct Tmdb {
     http: Client,
@@ -664,6 +697,21 @@ impl Tmdb {
         }
         let page: MovieSearchPage = self.json(rb).await?;
         Ok(hits(page, 10))
+    }
+
+    /// The TMDB movie for a title + year from another service (Letterboxd
+    /// export). Searches with the year first, then without it (allowing ±1
+    /// year, since release years differ between sites). None when nothing
+    /// fits well enough: a wrong match is worse than none.
+    pub async fn match_film(&self, title: &str, year: Option<i32>) -> Result<Option<MovieHit>> {
+        if let Some(y) = year {
+            let hits = self.search_movies(title, Some(y)).await?;
+            if let Some(h) = pick_match(&hits, title, year, true) {
+                return Ok(Some(h));
+            }
+        }
+        let hits = self.search_movies(title, None).await?;
+        Ok(pick_match(&hits, title, year, false))
     }
 
     /// Movies already out digitally or on disc (TMDB release types 4 and 5)
@@ -1069,6 +1117,52 @@ mod tests {
         assert_eq!(c.recommendations(7).await.unwrap()[0].id, 8);
         assert!(c.released_at_home(8, "2026-12-08").await.unwrap());
         assert!(!c.released_at_home(8, "2026-11-30").await.unwrap()); // only cinema by then
+    }
+
+    fn titled(id: i64, title: &str, orig: &str, year: i32) -> MovieHit {
+        MovieHit { title: title.into(), original_title: orig.into(), year: Some(year), ..hit(id) }
+    }
+
+    #[test]
+    fn norm_title_ignores_punctuation() {
+        assert_eq!(norm_title("Crazy, Stupid, Love."), "crazy stupid love");
+        assert_eq!(norm_title("Fast & Furious"), "fast and furious");
+        assert_eq!(norm_title("Star Wars: The Force Awakens"), "star wars the force awakens");
+    }
+
+    #[test]
+    fn pick_match_rules() {
+        let hits = vec![titled(1, "Il risveglio", "Star Wars: The Force Awakens", 2015), titled(2, "Other", "Other", 2015)];
+        assert_eq!(pick_match(&hits, "Star Wars: The Force Awakens", Some(2015), true).unwrap().id, 1);
+        // translated title, year already filtered by TMDB: top hit
+        let hits = vec![titled(3, "Parasite", "기생충", 2019)];
+        assert_eq!(pick_match(&hits, "Parasite", Some(2019), true).unwrap().id, 3);
+        assert_eq!(pick_match(&[titled(4, "Gisaengchung", "기생충", 2019)], "Parasite", Some(2019), false), None);
+        // unfiltered search: title must match and year be within 1
+        let hits = vec![titled(5, "Dune", "Dune", 1984), titled(6, "Dune", "Dune", 2021)];
+        assert_eq!(pick_match(&hits, "Dune", Some(2020), false).unwrap().id, 6);
+        assert_eq!(pick_match(&hits, "Dune", Some(2000), false), None);
+    }
+
+    #[tokio::test]
+    async fn match_film_falls_back_to_no_year() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/3/search/movie"))
+            .and(query_param("year", "2016"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"results":[]}"#))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/3/search/movie"))
+            .and(query_param_is_missing("year"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"id":9,"title":"La La Land","original_title":"La La Land","release_date":"2017-01-26"}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let c = client(&server, "k");
+        assert_eq!(c.match_film("La La Land", Some(2016)).await.unwrap().unwrap().id, 9);
     }
 
     fn hit(id: i64) -> MovieHit {

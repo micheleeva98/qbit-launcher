@@ -767,3 +767,8 @@ button.srow-btn svg { display: block; }
 .drag-row.can-drag > .dl { cursor: grab; }
 .drag-row.can-drag > .dl :is(button, a, input, select) { cursor: pointer; }
 .drag-row.dragging, .drag-row.dragging * { cursor: grabbing !important; user-select: none; }
+
+/* Settings → Letterboxd import */
+.lb-actions { display: flex; gap: var(--sp-2, 8px); align-items: center; margin: 6px 0; }
+.lb-missed { max-height: 180px; overflow-y: auto; margin: 6px 0 0; padding-left: 18px; }
+.wtile-stars { color: var(--accent, #f5c518); }
