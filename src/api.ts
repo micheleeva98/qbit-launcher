@@ -404,8 +404,8 @@ export const api = {
   opensubsHasPassword: (username: string) => invoke<boolean>("opensubs_has_password", { username }),
   getWatchlist: () => invoke<WatchItem[]>("get_watchlist"),
   saveWatchlist: (items: WatchItem[]) => invoke<void>("save_watchlist", { items }),
-  tmdbDiscover: (from: string | null, to: string, minVotes: number) =>
-    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes }),
+  tmdbDiscover: (from: string | null, to: string, minVotes: number, page = 1) =>
+    invoke<MovieHit[]>("tmdb_discover", { from, to, minVotes, page }),
   setupStatus: () => invoke<SetupStatus>("setup_status"),
   startQbittorrent: () => invoke<string>("start_qbittorrent"),
   getStore: <T,>(name: "follows" | "blocklist" | "show_prefs") => invoke<T | null>("get_store", { name }),

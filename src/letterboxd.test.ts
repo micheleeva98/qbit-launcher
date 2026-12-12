@@ -101,4 +101,15 @@ describe("mergeImport", () => {
     expect(w(3)).toBeUndefined(); // watched 2024, unrated: faded
     expect(exclude).toEqual(expect.arrayContaining([1, 2, 3, 4]));
   });
+
+  it("a recent 3★ watch is not a 'more like this' seed", () => {
+    const now = new Date(2026, 11, 12).getTime();
+    const st = empty();
+    st.seen.push({ id: 7, title: "Meh", at: now - 86400_000, stars: 3 }, { id: 8, title: "Great", at: now - 86400_000, stars: 5 }, { id: 9, title: "Unrated", at: now - 86400_000 });
+    const { seeds } = buildTaste([], [], st, now);
+    const w = (id: number) => seeds.find((s) => s.id === id)?.weight ?? 0;
+    expect(w(7)).toBeLessThan(0.25);
+    expect(w(8)).toBeGreaterThan(0.9);
+    expect(w(9)).toBeGreaterThan(0.9);
+  });
 });

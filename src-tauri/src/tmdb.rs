@@ -716,8 +716,16 @@ impl Tmdb {
 
     /// Movies already out digitally or on disc (TMDB release types 4 and 5)
     /// in `region`, between the given dates (YYYY-MM-DD), most popular first.
+    #[allow(dead_code)] // tests; the app reads pages
     pub async fn discover_released(&self, region: &str, from: Option<&str>, to: &str, min_votes: u32) -> Result<Vec<MovieHit>> {
+        self.discover_released_page(region, from, to, min_votes, 1).await
+    }
+
+    /// One page of `discover_released` (pages hold 20; later pages fill rows
+    /// when you've already seen most of the first ones).
+    pub async fn discover_released_page(&self, region: &str, from: Option<&str>, to: &str, min_votes: u32, page: u32) -> Result<Vec<MovieHit>> {
         let mut rb = self.get("discover/movie").query(&[
+            ("page", page.max(1).to_string().as_str()),
             ("language", self.language.as_str()),
             ("region", region),
             ("with_release_type", "4|5"),
@@ -734,8 +742,15 @@ impl Tmdb {
     }
 
     /// TMDB's "if you liked this" list for one movie (first page, up to 20).
+    #[allow(dead_code)] // tests; the app reads pages
     pub async fn recommendations(&self, id: i64) -> Result<Vec<MovieHit>> {
-        let rb = self.get(&format!("movie/{id}/recommendations")).query(&[("language", self.language.as_str())]);
+        self.recommendations_page(id, 1).await
+    }
+
+    pub async fn recommendations_page(&self, id: i64, page: u32) -> Result<Vec<MovieHit>> {
+        let rb = self
+            .get(&format!("movie/{id}/recommendations"))
+            .query(&[("language", self.language.as_str()), ("page", page.max(1).to_string().as_str())]);
         let page: MovieSearchPage = self.json(rb).await?;
         Ok(hits(page, 20))
     }
@@ -747,6 +762,20 @@ impl Tmdb {
         Ok(r.results.iter().flat_map(|c| &c.release_dates).any(|d| {
             (d.kind == 4 || d.kind == 5) && d.release_date.get(0..10).is_some_and(|day| day <= today)
         }))
+    }
+
+    /// The series a movie belongs to (light call: no credits/videos).
+    pub async fn collection_of(&self, id: i64) -> Result<Option<i64>> {
+        #[derive(Deserialize)]
+        struct Light {
+            belongs_to_collection: Option<IdOnly>,
+        }
+        #[derive(Deserialize)]
+        struct IdOnly {
+            id: i64,
+        }
+        let l: Light = self.json(self.get(&format!("movie/{id}"))).await?;
+        Ok(l.belongs_to_collection.map(|c| c.id))
     }
 
     pub async fn collection(&self, id: i64) -> Result<Collection> {

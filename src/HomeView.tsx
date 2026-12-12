@@ -13,6 +13,7 @@ import ContinueRow from "./ContinueRow";
 import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
+import { fillPages } from "./fill";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
@@ -40,15 +41,23 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
   useEffect(() => {
     if (!hasTmdbKey) return;
-    const today = iso(new Date());
     api.tmdbGenres().then(setGenres).catch(() => {});
-    ROWS.forEach((r, i) =>
-      api
-        .tmdbDiscover(daysAgo(r.from), today, r.minVotes)
-        .then((hits) => setRows((x) => x.map((v, j) => (j === i ? hits : v))))
-        .catch((e) => setError(String(e))),
-    );
   }, [hasTmdbKey]);
+  // Rows skip what you've seen, reading more pages so they stay full.
+  const feedbackReady = !!fb.data;
+  useEffect(() => {
+    if (!hasTmdbKey || !feedbackReady) return;
+    const today = iso(new Date());
+    let cancelled = false;
+    ROWS.forEach((r, i) =>
+      fillPages((p) => api.tmdbDiscover(daysAgo(r.from), today, r.minVotes, p).catch((e) => (p === 1 && setError(String(e)), null)), (m) => !fb.hidden(m.id))
+        .then((hits) => !cancelled && setRows((x) => x.map((v, j) => (j === i ? hits : v))))
+        .catch(() => {}),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTmdbKey, feedbackReady]);
 
   // Seasonal row (Christmas in December, Halloween in October…): the
   // keyword's most popular movies out on digital/Blu-ray.
@@ -61,14 +70,13 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       const found = await api.tmdbKeyword(season.keyword);
       const kw = found.find((k) => k.name.toLowerCase() === season.keyword) ?? found[0];
       if (!kw) return;
-      const pages = await Promise.all([1, 2].map((p) => api.tmdbBrowse(null, kw.id, p).catch(() => null)));
-      const items = pages.flatMap((p) => p?.results ?? []).filter((m, i, all) => all.findIndex((x) => x.id === m.id) === i);
+      const items = await fillPages((p) => api.tmdbBrowse(null, kw.id, p).then((x) => x.results), (m) => !fb.hidden(m.id), 30);
       if (!cancelled) setSeasonal({ key: season.key, keyword: kw, items });
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [hasTmdbKey, season?.key]);
+  }, [hasTmdbKey, season?.key, feedbackReady]);
 
   // Seeds from what you watched, downloaded, saved and rated.
   const { seeds, exclude, watched, owned } = useMemo(
@@ -115,8 +123,9 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       .then(async (top) => {
         const rows = await Promise.all(
           top.slice(0, 4).map(async (g) => {
-            const p = await api.tmdbBrowse(g.id, null, 1).catch(() => null);
-            return { genre: { id: g.id, name: g.name }, items: (p?.results ?? []).filter((m) => !exclude.includes(m.id)) };
+            const skip = new Set(exclude);
+            const items = await fillPages((p) => api.tmdbBrowse(g.id, null, p).then((x) => x.results), (m) => !skip.has(m.id));
+            return { genre: { id: g.id, name: g.name }, items };
           }),
         );
         if (!cancelled) setGenreRows(rows.filter((r) => r.items.length));
@@ -153,7 +162,11 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const ownedKey = [...watched, "|", ...owned].join(",");
   useEffect(() => {
     if (!hasTmdbKey || !watched.length) return setNext([]);
-    api.tmdbCollectionNext([...new Set(watched)], owned).then(setNext).catch(() => setNext([]));
+    // Series you liked first, then the ones you watched most recently.
+    const byAt = (l: { id: number; at: number }[]) => [...l].sort((a, b) => b.at - a.at).map((x) => x.id);
+    const mine = new Set(watched);
+    const order = [...byAt(feedback?.liked ?? []), ...byAt(feedback?.seen ?? []), ...watched];
+    api.tmdbCollectionNext([...new Set(order)].filter((id) => mine.has(id)), owned).then(setNext).catch(() => setNext([]));
   }, [hasTmdbKey, ownedKey]);
 
 

@@ -46,6 +46,11 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
   }
 
   const fb = useFeedbackCtx();
+  const visible = items.filter((m) => !fb.hidden(m.id) || fb.justSeen(m.id));
+  // Seen films are hidden: keep reading pages (up to 10) until the grid has 20.
+  useEffect(() => {
+    if (!loading && !error && visible.length < 20 && page < pages && page < 10) load(page + 1);
+  }, [loading, page, pages, visible.length]);
   const title = [genre?.name, keyword && `“${keyword.name}”`].filter(Boolean).join(" · ");
   return (
     <div className="discover">
@@ -65,13 +70,13 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
       <p className="muted small">{t("Most popular first. Only movies already out on digital or Blu-ray.")}</p>
       {error && <div className="error">{error}</div>}
       <div className="poster-grid">
-        {items.filter((m) => !fb.hidden(m.id) || fb.justSeen(m.id)).map((m) => (
+        {visible.map((m) => (
           <Poster key={m.id} m={m}>
             <SuggestionActions m={m} />
           </Poster>
         ))}
       </div>
-      {!loading && !error && items.length === 0 && <div className="muted">{t("No movies found.")}</div>}
+      {!loading && !error && visible.length === 0 && <div className="muted">{t("No movies found.")}</div>}
       {page < pages && (
         <button className="secondary load-more" disabled={loading} onClick={() => load(page + 1)}>
           {loading ? t("Loading…") : t("Load more")}
