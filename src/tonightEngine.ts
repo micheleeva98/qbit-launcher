@@ -65,7 +65,12 @@ export function buildProfile(seeds: { weight: number; movie: FeatureSource }[], 
       w.set(f.key, (w.get(f.key) ?? 0) + weight * scale * KIND_WEIGHT[f.kind]);
       names.set(f.key, f);
     }
-  for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + v);
+  // What Tonight learned from your clicks nudges the profile but never
+  // outweighs your ratings: at most a tenth of their mass.
+  const seedMass = Math.min(total, PROFILE_MASS);
+  const learnedTotal = Object.values(learned.f).reduce((a, v) => a + Math.abs(v), 0);
+  const lscale = learnedTotal > seedMass / 10 && learnedTotal > 0 ? Math.max(seedMass, 1) / 10 / learnedTotal : 1;
+  for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + v * lscale);
   for (const [k, n] of Object.entries(learned.names)) if (!names.has(k)) names.set(k, n);
   const genres = [...w.entries()].filter(([k, v]) => k.startsWith("g") && v > 0).sort((a, b) => b[1] - a[1]);
   const topGenres = genres.slice(0, 3).map(([k]) => Number(k.slice(1)));
