@@ -77,7 +77,10 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   );
 
   // Only refetch when the seed set actually changes (downloads poll every few seconds).
-  const seedKey = seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(",");
+  const seedKey = useMemo(
+    () => seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(","),
+    [seeds, exclude],
+  );
   useEffect(() => {
     if (!hasTmdbKey || !feedback) return;
     if (!seeds.some((s) => s.weight > 0)) {

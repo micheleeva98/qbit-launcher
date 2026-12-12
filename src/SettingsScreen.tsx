@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, open, Player, Settings } from "./api";
 import { systemLang, t } from "./i18n";
 import { useBlocklistCtx } from "./useBlocklist";
+import LetterboxdImport from "./LetterboxdImport";
 
 const BLOCK_REASON: Record<string, string> = {
   fake: "Fake or wrong movie",
@@ -240,6 +241,8 @@ export default function SettingsScreen({
           </p>
           {portable && <p className="small muted">{t("Portable mode: settings and data are kept in the “data” folder next to the app.")}</p>}
         </section>
+
+        <LetterboxdImport />
 
         <section>
           <h2>{t("Blocked releases")}</h2>

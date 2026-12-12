@@ -1,7 +1,7 @@
 {
   "name": "qbit-launcher",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.14.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,6 +16,7 @@
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
+    "fflate": "^0.8.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

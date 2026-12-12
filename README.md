@@ -194,6 +194,10 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    counts. Filter by where you watched it and by rating, change 👍/👎, or **Remove** a title.
    **📊 Stats**: hours watched (an estimate from TMDB runtimes, as if each title was watched to the
    end), movies and episodes, top genres and directors, and per year a recap with your 👍 favourites.
+   **Import from Letterboxd** (Settings → Letterboxd): on letterboxd.com go to Settings → Data →
+   *Export your data*, then pick the downloaded .zip (or `watched.csv` + `ratings.csv`). Films are
+   matched to TMDB by title and year, added to Watched with your ★ rating, and 4★+ counts as 👍,
+   2★ and below as 👎 (a 👍/👎 you gave in the app wins). Importing again only adds what's new.
 9. **Subtitles out of sync?** Under a movie with subtitles, **↻ Out of sync? Next subtitle**
    downloads the next-best OpenSubtitles match (it cycles through all of them, "2 of 7") over the
    current file. If the launcher started VLC for that movie and VLC is still open, VLC is restarted at
@@ -383,6 +387,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.13.0: Library → Downloading: drag a card (or ⠿) up/down; with qBittorrent's queue off, a note offers to turn it on
 - [ ] 0.13.0: Home in December shows 🎄 Christmas movies (Halloween in October, Valentine's in early February)
 - [ ] 0.13.0: mouse Back button = ← Back (on another tab: back to Home); Forward reopens the page you left
+- [ ] 0.14.0: Settings → Letterboxd → pick the export .zip → progress bar → "N films matched"; Watched shows ★ ratings; import again → 0 new
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 

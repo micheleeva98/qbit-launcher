@@ -12,7 +12,7 @@ mod tray;
 
 use downloads::{MetaStore, TAG};
 use qbit::{QbitClient, SearchPlugin, SearchResults};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use settings::Settings;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
@@ -227,6 +227,25 @@ async fn search_delete(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
 }
 
 // ---- TMDB ------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct FilmRef {
+    title: String,
+    year: Option<i32>,
+}
+
+/// TMDB matches for films imported from Letterboxd, in the same order
+/// (null = no confident match). Runs concurrently under the shared TMDB limit.
+#[tauri::command]
+async fn tmdb_match_films(app: AppHandle, state: State<'_, AppState>, films: Vec<FilmRef>) -> CmdResult<Vec<Option<MovieHit>>> {
+    let (t, _) = tmdb_client(&app, &state).await?;
+    let results = futures_util::future::join_all(films.iter().map(|f| t.match_film(&f.title, f.year))).await;
+    // A bad key fails every call: report it instead of "nothing matched".
+    if let Some(Err(e)) = results.iter().find(|r| matches!(r, Err(tmdb::TmdbError::BadKey | tmdb::TmdbError::NoKey))) {
+        return Err(e.to_string());
+    }
+    Ok(results.into_iter().map(|r| r.ok().flatten()).collect())
+}
 
 #[tauri::command]
 async fn tmdb_search_movies(
@@ -798,6 +817,7 @@ pub fn run() {
             search_stop,
             search_delete,
             tmdb_search_movies,
+            tmdb_match_films,
             tmdb_movie,
             tmdb_check,
             tmdb_search_tv,
