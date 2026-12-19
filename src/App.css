@@ -792,109 +792,13 @@ button.srow-btn svg { display: block; }
 .cw-dismiss button { background: #000a; }
 body.tvmode .cw-dismiss { opacity: 1; }
 
-/* ---- 0.17.0: seasonal background themes (src/Backdrop.tsx) ----
+/* ---- 0.17.0/0.18.0: seasonal background themes (src/Backdrop.tsx, src/backdropScenes.ts) ----
    .app is its own stacking context, so the backdrop's z-index -1 paints above
-   .app's background and below all content. Only transform/opacity animate. */
+   .app's background and below all content. */
 .app { isolation: isolate; }
-.backdrop { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; }
-.backdrop i { position: absolute; display: block; font-style: normal; will-change: transform, opacity; }
-.bd-glow { position: absolute; inset: 0; }
-
-/* drifting out-of-focus circles */
-.bd-bokeh { width: var(--s); height: var(--s); border-radius: 50%; opacity: var(--op);
-  background: radial-gradient(circle, var(--c) 0%, transparent 68%); animation: bd-drift ease-in-out infinite alternate; }
-@keyframes bd-drift { from { transform: translate(0, 0); } to { transform: translate(var(--dx), var(--dy)); } }
-
-/* falling particles: start above the top, end below the bottom, swaying sideways */
-.bd-flake, .bd-petal, .bd-leaf { left: var(--x); top: -6vh; animation: bd-fall linear infinite; }
-@keyframes bd-fall {
-  0% { transform: translate(0, 0) rotate(0); opacity: 0; }
-  8% { opacity: var(--op); }
-  50% { transform: translate(var(--sway), 56vh) rotate(calc(var(--spin) / 2)); }
-  92% { opacity: var(--op); }
-  100% { transform: translate(0, 112vh) rotate(var(--spin)); opacity: 0; }
-}
-.bd-flake { width: calc(var(--s) * 1.6); height: calc(var(--s) * 1.6); border-radius: 50%; background: radial-gradient(circle, #fff 0%, #ffffffaa 35%, transparent 70%); }
-.bd-petal { width: var(--s); height: calc(var(--s) * 0.7); border-radius: 80% 0 80% 0; background: var(--c); filter: blur(0.8px); }
-.bd-leaf { width: var(--s); height: var(--s); border-radius: 0 75% 0 75%; background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 55%, #000)); filter: blur(1px); }
-
-/* rising particles */
-.bd-heart, .bd-ember { left: var(--x); bottom: -6vh; animation: bd-rise linear infinite; }
-@keyframes bd-rise {
-  0% { transform: translate(0, 0); opacity: 0; }
-  10% { opacity: var(--op); }
-  50% { transform: translate(var(--sway), -56vh); }
-  85% { opacity: var(--op); }
-  100% { transform: translate(0, -112vh); opacity: 0; }
-}
-.bd-heart { font-size: var(--s); line-height: 1; color: var(--c); filter: blur(1.5px); }
-.bd-ember { width: var(--s); height: var(--s); border-radius: 50%; background: var(--c); box-shadow: 0 0 10px 3px var(--c); }
-
-/* christmas */
-.bd-christmas .bd-glow { background:
-  radial-gradient(900px 600px at 0% 100%, rgba(255, 170, 80, 0.07), transparent 65%),
-  radial-gradient(800px 500px at 100% 0%, rgba(255, 80, 80, 0.06), transparent 65%),
-  radial-gradient(700px 500px at 60% 110%, rgba(80, 200, 120, 0.05), transparent 65%); }
-.bd-lights { position: absolute; inset: 0; }
-.bd-wire { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
-.bd-wire path { fill: none; stroke: #ffffff; stroke-opacity: 0.07; stroke-width: 1.5; }
-.bd-bulb { width: 7px; height: 7px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--c);
-  box-shadow: 0 0 10px 3px var(--c), 0 0 34px 12px color-mix(in srgb, var(--c) 35%, transparent);
-  animation: bd-twinkle ease-in-out infinite alternate; }
-@keyframes bd-twinkle { from { opacity: 0.12; } to { opacity: 0.5; } }
-
-/* winter */
-.bd-winter .bd-glow { background:
-  radial-gradient(1000px 600px at 10% 0%, rgba(140, 190, 255, 0.08), transparent 65%),
-  radial-gradient(900px 600px at 100% 100%, rgba(200, 225, 255, 0.05), transparent 65%); }
-.bd-frost { position: absolute; left: 0; right: 0; bottom: 0; height: 22vh; background: linear-gradient(0deg, rgba(200, 225, 255, 0.06), transparent); }
-
-/* valentine */
-.bd-valentine .bd-glow { background:
-  radial-gradient(900px 600px at 0% 0%, rgba(255, 90, 140, 0.08), transparent 65%),
-  radial-gradient(900px 600px at 100% 100%, rgba(255, 140, 180, 0.06), transparent 65%); }
-
-/* spring */
-.bd-spring .bd-glow { background:
-  radial-gradient(900px 600px at 0% 0%, rgba(255, 170, 210, 0.07), transparent 65%),
-  radial-gradient(900px 600px at 100% 100%, rgba(140, 230, 160, 0.06), transparent 65%); }
-
-/* summer: beach at dusk */
-.bd-summer .bd-glow { background:
-  radial-gradient(1000px 500px at 80% 70%, rgba(255, 160, 80, 0.08), transparent 65%),
-  radial-gradient(900px 500px at 0% 0%, rgba(80, 180, 255, 0.06), transparent 65%); }
-.bd-beach { position: absolute; inset: 0; opacity: 0.2; filter: blur(8px); }
-.bd-sun { position: absolute; left: 70vw; top: 52vh; width: 22vw; height: 22vw; margin: -11vw 0 0 -11vw; border-radius: 50%;
-  background: radial-gradient(circle, #ffd59a 0%, #ff9f5a 22%, rgba(255, 120, 70, 0.35) 45%, transparent 70%); }
-.bd-sea { position: absolute; left: 0; right: 0; top: 62vh; height: 24vh;
-  background: linear-gradient(180deg, transparent 0%, #2b6f8f 30%, #17465e 60%, #0f2f40 100%); }
-.bd-glitter { position: absolute; left: 63vw; width: 14vw; top: 62vh; height: 20vh;
-  background: repeating-linear-gradient(180deg, rgba(255, 200, 130, 0.55) 0 2px, transparent 2px 9px);
-  -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 0%, #000 0%, transparent 70%);
-  animation: bd-shimmer 7s ease-in-out infinite alternate; }
-@keyframes bd-shimmer { from { opacity: 0.5; transform: translateX(-0.6vw); } to { opacity: 1; transform: translateX(0.6vw); } }
-.bd-sand { position: absolute; left: 0; bottom: 0; width: 100vw; height: 22vh; }
-.bd-sand path { fill: #7a5e40; }
-.bd-palms { position: absolute; left: 1vw; bottom: 4vh; width: 26vw; height: 70vh; color: #06090c; }
-
-/* autumn */
-.bd-autumn .bd-glow { background:
-  radial-gradient(900px 600px at 0% 0%, rgba(255, 150, 60, 0.08), transparent 65%),
-  radial-gradient(900px 600px at 100% 100%, rgba(200, 90, 40, 0.07), transparent 65%); }
-
-/* halloween */
-.bd-halloween .bd-glow { background:
-  radial-gradient(900px 600px at 0% 100%, rgba(140, 70, 220, 0.09), transparent 65%),
-  radial-gradient(800px 500px at 100% 100%, rgba(255, 130, 40, 0.06), transparent 65%); }
-.bd-moon { position: absolute; right: 9vw; top: 16vh; width: 16vw; height: 16vw; border-radius: 50%; opacity: 0.22;
-  background: radial-gradient(circle, #ffe1b0 0%, #ffbf70 30%, rgba(255, 150, 60, 0.3) 50%, transparent 70%); }
-.bd-fog { position: absolute; left: -20vw; right: -20vw; bottom: -6vh; height: 34vh; border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 100%, rgba(160, 120, 220, 0.12), transparent 70%); animation: bd-fog 40s ease-in-out infinite alternate; }
-.bd-fog.two { bottom: -12vh; height: 26vh; animation-duration: 55s; animation-direction: alternate-reverse; background: radial-gradient(ellipse at 50% 100%, rgba(255, 140, 60, 0.07), transparent 70%); }
-@keyframes bd-fog { from { transform: translateX(-8vw); } to { transform: translateX(8vw); } }
+.backdrop { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
 
 /* the scene shows through the bar on top (it is already translucent and blurred) */
 .app:has(.backdrop) .topbar { background: rgba(14, 16, 19, 0.72); }
 
-@media (prefers-reduced-motion: reduce) { .backdrop i, .backdrop div { animation: none !important; } }
 
