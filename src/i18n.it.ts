@@ -441,6 +441,8 @@ export const IT: Record<string, string> = {
   "{n} min left": "mancano {n} min",
   "Stopped at {t}": "Interrotto a {t}",
   "Next episode": "Prossimo episodio",
+  "Don't continue this show: remove it from this row until you play it again": "Non continuare questa serie: toglila da questa riga finché non la riproduci di nuovo",
+  "Don't continue this movie: remove it from this row until you play it again": "Non continuare questo film: toglilo da questa riga finché non lo riproduci di nuovo",
   "Start over": "Ricomincia",
   "{p} (not VLC: no language choice or resume)": "{p} (non è VLC: niente scelta della lingua né ripresa)",
   "Not set up": "Non configurato",
