@@ -100,9 +100,10 @@ Next launches connect automatically, and **start qBittorrent for you** if it isn
 *Language* or in the first step of the setup wizard. Error messages coming from qBittorrent, TMDB or
 OpenSubtitles stay in English.
 
-**Seasonal background:** a subtle, blurred scene behind the app (Christmas lights in December, snow
-in winter, blossoms in spring, a beach in summer, leaves in autumn, plus Valentine's Day and
-Halloween). ⚙ Settings → *Appearance*: **Automatic** (changes with the date), **Always the same
+**Seasonal background:** a subtle, slowly moving scene behind the app: out-of-focus Christmas lights
+and snow in December, snow under a faint aurora in winter, drifting blossoms and light shafts in
+spring, a calm sea at sunset in summer, tumbling leaves in autumn, rising hearts for Valentine's Day,
+and a full moon with passing clouds, bats and two candle-lit pumpkins for Halloween. ⚙ Settings → *Appearance*: **Automatic** (changes with the date), **Always the same
 theme** (pick one) or **Off**. Changing it previews right away; Save keeps it. Windows' *Animation
 effects* off (Accessibility → Visual effects) stops the motion.
 
