@@ -100,6 +100,12 @@ Next launches connect automatically, and **start qBittorrent for you** if it isn
 *Language* or in the first step of the setup wizard. Error messages coming from qBittorrent, TMDB or
 OpenSubtitles stay in English.
 
+**Seasonal background:** a subtle, blurred scene behind the app (Christmas lights in December, snow
+in winter, blossoms in spring, a beach in summer, leaves in autumn, plus Valentine's Day and
+Halloween). ⚙ Settings → *Appearance*: **Automatic** (changes with the date), **Always the same
+theme** (pick one) or **Off**. Changing it previews right away; Save keeps it. Windows' *Animation
+effects* off (Accessibility → Visual effects) stops the motion.
+
 **Starting a movie:** **Download & play** keeps you on the movie page: the download shows up right
 there with its progress, *ready in ~X (estimate)* and **▶ Play**. A bar at the bottom of every page
 (the *dock*) shows what's downloading, with ▶ as soon as it's ready; click a title to open its page.

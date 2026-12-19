@@ -31,6 +31,8 @@ import { RescueContext, useRescue } from "./rescue";
 import AlertsButton from "./AlertsPanel";
 import HealthView from "./HealthView";
 import { useStored } from "./stored";
+import Backdrop from "./Backdrop";
+import { resolveTheme } from "./seasons";
 import "./App.css";
 
 type View = "home" | "library" | "watchlist" | "watched" | "settings" | "health";
@@ -102,9 +104,20 @@ export default function App() {
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   // a language previewed in Settings and not saved ends when you leave Settings (any tab)
+  const [previewTheme, setPreviewTheme] = useState<string | null>(null);
   useEffect(() => {
-    if (view !== "settings") setPreviewLang(null);
+    if (view !== "settings") {
+      setPreviewLang(null);
+      setPreviewTheme(null);
+    }
   }, [view]);
+  // "auto" follows the date: re-check every hour (the app can run for days in the tray)
+  const [day, setDay] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const id = window.setInterval(() => setDay(new Date().toDateString()), 3600_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const bgTheme = settings ? resolveTheme(previewTheme ?? settings.backgroundTheme, new Date(day)) : null;
   const [tvMode, setTvMode] = useState(() => localStorage.getItem("tvMode") === "1");
   const toggleTv = () =>
     setTvMode((v) => {
@@ -299,6 +312,7 @@ export default function App() {
       <LibCtx.Provider value={{ autoNext: settings.autoNextEpisode, prefs: settings.prefs }}>
       <ContextMenuProvider>
         <div className="app">
+          <Backdrop theme={bgTheme} />
           <TonightPrecheck />
           <header className="topbar">
             <div className="brand" onClick={() => { setTarget(null); setView("home"); }}>qBit Launcher</div>
@@ -404,11 +418,13 @@ export default function App() {
                 }}
                 onBack={() => {
                   setPreviewLang(null);
+                  setPreviewTheme(null);
                   setView("home");
                 }}
                 onChangeConnection={disconnect}
                 onRunSetup={() => setWizard(true)}
                 onPreviewLang={setPreviewLang}
+                onPreviewTheme={setPreviewTheme}
                 onHealth={() => setView("health")}
               />
             )}
