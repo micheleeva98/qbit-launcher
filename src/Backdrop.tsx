@@ -10,6 +10,7 @@ import { SCENES } from "./backdropScenes";
 // with reduced motion (Windows "Animation effects" off) it draws one still frame.
 
 const SCALE = 0.5;
+const BLUR = 3.5;
 
 
 export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
@@ -22,6 +23,9 @@ export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
     if (!ctx) return;
     const scene = SCENES[theme]();
     cv.style.opacity = String(scene.opacity);
+    // Blur the whole layer (on the GPU), so nothing reads as pixels at any
+    // Windows display scale: the canvas itself is low resolution on purpose.
+    cv.style.filter = `blur(${scene.blur ?? BLUR}px)`;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     let w = 0;

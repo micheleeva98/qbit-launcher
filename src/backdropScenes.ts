@@ -13,6 +13,8 @@ import type { ThemeKey } from "./seasons";
 export interface Scene {
   /** CSS opacity of the whole canvas */
   opacity: number;
+  /** CSS blur of the whole canvas, in CSS pixels: everything is out of focus */
+  blur?: number;
   draw(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number): void;
 }
 
@@ -638,6 +640,7 @@ function summer(): Scene {
   const clouds = Array.from({ length: 3 }, (_, i) => ({ x: r(), y: range(r, 0.3, 0.48), w: range(r, 18, 30), hgt: range(r, 1.4, 2.4), sp: range(r, 0.002, 0.004), a: 0.09 - i * 0.02 }));
   return {
     opacity: 1,
+    blur: 4.5,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
       const H = horizon * h;
@@ -666,12 +669,12 @@ function summer(): Scene {
         const x = sunX * w + g.off * spread * 2 + Math.sin(t * g.drift * TAU + g.p) * spread * 0.15;
         const tw = Math.max(0, Math.sin(t * g.f * TAU + g.p)) ** 3;
         const near = 1 - Math.abs(g.off) * 1.6;
-        const a = 0.38 * tw * near * (1 - g.d * 0.5);
+        const a = 0.5 * tw * near * (1 - g.d * 0.5);
         if (a <= 0.01) continue;
         const L = (0.5 + g.d * 2.6) * u * g.len;
+        const th = (0.35 + g.d * 0.6) * u;
         ctx.globalAlpha = a;
-        ctx.fillStyle = "#ffe3b0";
-        ctx.fillRect(x - L / 2, y, L, Math.max(1, (0.12 + g.d * 0.25) * u));
+        ctx.drawImage(glow("#ffe3b0"), x - L, y - th, L * 2, th * 2);
       }
       // long, slow swells rolling towards you
       ctx.globalCompositeOperation = "source-over";
@@ -798,6 +801,7 @@ function halloween(): Scene {
 
   return {
     opacity: 1,
+    blur: 4.5,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
       // moon halo, slowly breathing, behind everything
