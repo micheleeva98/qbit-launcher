@@ -4,6 +4,8 @@ import { api, epKey, formatClock, PlayPosition } from "./api";
 import { t } from "./i18n";
 import { DownloadView, useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
+import { continueKey, dismissContinue, isDismissed, useDismissed } from "./dismissed";
+import { IconButton } from "./Icon";
 
 interface Entry {
   key: string;
@@ -38,12 +40,13 @@ export function continueEntries(items: DownloadView[]): Entry[] {
         out.push({ key: `${d.hash}:next`, d, file: e.index, ep: k, pos: null, at: m.lastPlayedAt ?? m.watchedAt ?? 0 });
     }
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, 12);
+  return out.sort((a, b) => b.at - a.at);
 }
 
 export default function ContinueRow() {
   const { items, refresh } = useDownloadsCtx();
-  const entries = continueEntries(items);
+  const dismissed = useDismissed();
+  const entries = continueEntries(items).filter((e) => !isDismissed(dismissed, keyOf(e), e.at * 1000)).slice(0, 12);
   if (!entries.length) return null;
   return (
     <section>
@@ -56,6 +59,8 @@ export default function ContinueRow() {
     </section>
   );
 }
+
+const keyOf = (e: Entry) => continueKey(e.d.meta?.media, e.d.meta?.tmdbId, e.d.hash);
 
 function ContinueCard({ e, onPlayed }: { e: Entry; onPlayed: () => void }) {
   const fb = useFeedbackCtx();
@@ -80,6 +85,9 @@ function ContinueCard({ e, onPlayed }: { e: Entry; onPlayed: () => void }) {
         <span className="tile-play"><span className="tile-play-btn">▶</span></span>
         {e.pos && <span className="cw-bar"><span style={{ width: `${pct}%` }} /></span>}
       </button>
+      <span className="cw-dismiss">
+        <IconButton name="x" title={m.media === "tv" ? t("Don't continue this show: remove it from this row until you play it again") : t("Don't continue this movie: remove it from this row until you play it again")} onClick={() => dismissContinue(keyOf(e))} />
+      </span>
       <div className="cw-title" title={m.title}>
         {m.title}
         {e.ep && <span className="muted"> · {e.ep}</span>}

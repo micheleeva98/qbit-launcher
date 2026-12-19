@@ -10,6 +10,8 @@ import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
 import ContinueRow from "./ContinueRow";
+import { continueKey, dismissContinue, isDismissed, useDismissed } from "./dismissed";
+import { IconButton } from "./Icon";
 import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
@@ -44,10 +46,11 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const [recsError, setRecsError] = useState<string | null>(null);
   const [next, setNext] = useStored<NextPart[]>("home.next", []);
   const [genres, setGenres] = useStored<NamedRef[]>("home.genres", []);
-  const [shows, setShows] = useStored<(MovieHit & { next: string })[]>("home.shows", []);
+  const [shows, setShows] = useStored<(MovieHit & { next: string; at?: number })[]>("home.shows", []);
   const [genreRows, setGenreRows] = useStored<{ genre: NamedRef; items: MovieHit[] }[]>("home.genreRows", []);
   const fb = useFeedbackCtx();
   const feedback = fb.data;
+  const dismissed = useDismissed();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -206,13 +209,15 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         if (!show) return null;
         const next = await nextEpisode(show, se, ep).catch(() => null);
         if (!next || s.episodes.includes(epKey(next.season, next.episode))) return null;
-        return { id: show.id, media: "tv", title: show.title, originalTitle: show.originalTitle, year: show.year, posterUrl: show.posterUrl, overview: show.overview, popularity: 0, voteCount: 0, next: epKey(next.season, next.episode) };
+        return { id: show.id, media: "tv", title: show.title, originalTitle: show.originalTitle, year: show.year, posterUrl: show.posterUrl, overview: show.overview, popularity: 0, voteCount: 0, next: epKey(next.season, next.episode), at: s.at };
       }),
     ).then((r) => !cancelled && setShows(r.filter((x): x is NonNullable<typeof x> => !!x)));
     return () => {
       cancelled = true;
     };
   }, [hasTmdbKey, tvKey]);
+
+  const liveShows = shows.filter((m) => !isDismissed(dismissed, continueKey("tv", m.id), m.at ?? 0));
 
   const ownedKey = [...watched, "|", ...owned].join(",");
   useEffect(() => {
@@ -244,42 +249,22 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       </div>
       {error && <div className="error">{error}</div>}
       <ContinueRow />
-      <Tonight />
-
-      {season && (
-        <section className="seasonal">
-          {seasonal?.key === season.key ? (
-            <RowTitle title={t(season.title)} to={{ kind: "browse", keyword: seasonal.keyword }} />
-          ) : (
-            <h2>{t(season.title)}</h2>
-          )}
-          <PosterRow items={seasonal?.key === season.key ? fit("season", seasonal.items) : null} />
-        </section>
-      )}
-
-      {shows.length > 0 && (
+      {liveShows.length > 0 && (
         <section>
           <h2>{t("Continue your shows")}</h2>
           <ScrollRow>
-            {shows.map((m) => (
-              <Poster key={m.id} m={m} sub={t("next {e}", { e: m.next })} />
-            ))}
-          </ScrollRow>
-        </section>
-      )}
-
-      {next.length > 0 && (
-        <section>
-          <h2>{t("Continue the series")}</h2>
-          <ScrollRow>
-            {next.filter((m) => !fb.hidden(m.id)).map((m) => (
-              <Poster key={m.id} m={m} sub={t("after {x}", { x: m.after })}>
-                <SuggestionActions m={m} />
+            {liveShows.map((m) => (
+              <Poster key={m.id} m={m} sub={t("next {e}", { e: m.next })}>
+                <span className="cw-dismiss">
+                  <IconButton name="x" title={t("Don't continue this show: remove it from this row until you play it again")} onClick={() => dismissContinue(continueKey("tv", m.id))} />
+                </span>
               </Poster>
             ))}
           </ScrollRow>
         </section>
       )}
+
+      <Tonight />
 
       <section>
         <h2>{t("Recommended for you")}</h2>
@@ -303,9 +288,38 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       </section>
 
       <section>
+        <RowTitle title={t(ROWS[1].title)} to={{ kind: "category", cat: "popular" }} />
+        <PosterRow items={fit("1", rows[1])} />
+      </section>
+
+      <section>
         <RowTitle title={t(ROWS[0].title)} to={{ kind: "category", cat: "new" }} />
         <PosterRow items={fit("0", rows[0])} />
       </section>
+
+      {season && (
+        <section className="seasonal">
+          {seasonal?.key === season.key ? (
+            <RowTitle title={t(season.title)} to={{ kind: "browse", keyword: seasonal.keyword }} />
+          ) : (
+            <h2>{t(season.title)}</h2>
+          )}
+          <PosterRow items={seasonal?.key === season.key ? fit("season", seasonal.items) : null} />
+        </section>
+      )}
+
+      {next.length > 0 && (
+        <section>
+          <h2>{t("Continue the series")}</h2>
+          <ScrollRow>
+            {next.filter((m) => !fb.hidden(m.id)).map((m) => (
+              <Poster key={m.id} m={m} sub={t("after {x}", { x: m.after })}>
+                <SuggestionActions m={m} />
+              </Poster>
+            ))}
+          </ScrollRow>
+        </section>
+      )}
 
       {genreRows.map((r) => (
         <section key={r.genre.id}>
@@ -314,10 +328,6 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         </section>
       ))}
 
-      <section>
-        <RowTitle title={t(ROWS[1].title)} to={{ kind: "category", cat: "popular" }} />
-        <PosterRow items={fit("1", rows[1])} />
-      </section>
       <details className="info-note">
         <summary className="muted small">ⓘ {t("How suggestions work")}</summary>
       <p className="muted small">
