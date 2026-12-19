@@ -3,6 +3,7 @@ import { api, open, Player, Settings } from "./api";
 import { systemLang, t } from "./i18n";
 import { useBlocklistCtx } from "./useBlocklist";
 import LetterboxdImport from "./LetterboxdImport";
+import { THEMES, themeForDate } from "./seasons";
 
 const BLOCK_REASON: Record<string, string> = {
   fake: "Fake or wrong movie",
@@ -23,6 +24,7 @@ export default function SettingsScreen({
   onChangeConnection,
   onRunSetup,
   onPreviewLang,
+  onPreviewTheme,
   onHealth,
 }: {
   settings: Settings;
@@ -34,6 +36,8 @@ export default function SettingsScreen({
   onRunSetup: () => void;
   /** show the UI in this language until saved/cancelled (null = stop previewing) */
   onPreviewLang: (l: string | null) => void;
+  /** show this background theme until saved/cancelled (null = stop previewing) */
+  onPreviewTheme: (theme: string | null) => void;
   onHealth: () => void;
 }) {
   const blocklist = useBlocklistCtx();
@@ -81,6 +85,7 @@ export default function SettingsScreen({
     try {
       const saved = await api.saveSettings(s);
       onPreviewLang(null);
+      onPreviewTheme(null);
       onSaved(saved);
     } catch (e) {
       setError(String(e));
@@ -88,6 +93,13 @@ export default function SettingsScreen({
       setSaving(false);
     }
   }
+
+  function setTheme(v: string) {
+    set("backgroundTheme", v);
+    onPreviewTheme(v); // preview right away
+  }
+  const bgMode = s.backgroundTheme === "off" ? "off" : s.backgroundTheme === "auto" || !s.backgroundTheme ? "auto" : "pick";
+  const autoTheme = THEMES.find((x) => x.key === themeForDate())!;
 
   function setLanguage(l: string) {
     set("uiLanguage", l);
@@ -121,6 +133,31 @@ export default function SettingsScreen({
               ))}
             </select>
           </label>
+        </section>
+
+        <section>
+          <h2>{t("Appearance")}</h2>
+          <label>
+            {t("Seasonal background (subtle, behind the app)")}
+            <select
+              value={bgMode}
+              onChange={(e) => setTheme(e.target.value === "pick" ? (THEMES.some((x) => x.key === s.backgroundTheme) ? s.backgroundTheme : autoTheme.key) : e.target.value)}
+            >
+              <option value="auto">{t("Automatic (changes with the date: now {theme})", { theme: t(autoTheme.label) })}</option>
+              <option value="pick">{t("Always the same theme")}</option>
+              <option value="off">{t("Off")}</option>
+            </select>
+          </label>
+          {bgMode === "pick" && (
+            <label>
+              {t("Theme")}
+              <select value={s.backgroundTheme} onChange={(e) => setTheme(e.target.value)}>
+                {THEMES.map((x) => (
+                  <option key={x.key} value={x.key}>{t(x.label)}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </section>
 
         <section>
@@ -278,6 +315,7 @@ export default function SettingsScreen({
             className="secondary"
             onClick={() => {
               onPreviewLang(null);
+              onPreviewTheme(null);
               onBack();
             }}
           >

@@ -55,6 +55,8 @@ pub struct Settings {
     pub auto_next_episode: bool,
     /// App language: "en", "it" or "" (= system language)
     pub ui_language: String,
+    /// Background theme: "auto" (by date), "off", or a theme key (see src/seasons.ts)
+    pub background_theme: String,
     /// Bumped when defaults change, to move existing installs to the new ones once.
     #[serde(default)]
     pub defaults_version: u32,
@@ -125,6 +127,7 @@ impl Default for Settings {
             setup_done: false,
             auto_next_episode: true,
             ui_language: String::new(),
+            background_theme: "auto".into(),
             defaults_version: DEFAULTS_VERSION,
         }
     }

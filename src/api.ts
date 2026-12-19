@@ -41,6 +41,8 @@ export interface Settings {
   autoNextEpisode: boolean;
   /** "en", "it" or "" = system */
   uiLanguage: string;
+  /** "auto" (by date), "off", or a theme key from seasons.ts */
+  backgroundTheme: string;
 }
 
 export interface SubtitleFetched {
