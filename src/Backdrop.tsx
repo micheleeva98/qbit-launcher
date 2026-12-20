@@ -1,6 +1,6 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ThemeKey } from "./seasons";
-import { SCENES } from "./backdropScenes";
+import { moveCamera, SCENES } from "./backdropScenes";
 
 // Subtle seasonal scene behind the whole app (Settings → Appearance).
 // One canvas at half resolution, scaled up: soft by nature and cheap to draw.
@@ -8,24 +8,51 @@ import { SCENES } from "./backdropScenes";
 // app's background, below everything else, so it shows in the gaps between
 // panels. Stops while the window is hidden (requestAnimationFrame pauses);
 // with reduced motion (Windows "Animation effects" off) it draws one still frame.
+//
+// A scene doesn't pop in: it comes into focus (fades in while the blur and a
+// slight zoom settle), and switching themes cross-fades the two scenes.
 
 const SCALE = 0.5;
 const BLUR = 3.5;
+/** how long a scene takes to fade out when replaced or turned off (keep in sync with .backdrop-layer) */
+const LEAVE_MS = 1800;
 
+type Layer = { theme: ThemeKey; leaving: boolean };
 
 export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
+  const [layers, setLayers] = useState<Layer[]>(() => (theme ? [{ theme, leaving: false }] : []));
+
+  useEffect(() => {
+    setLayers((ls) => {
+      const kept = ls.filter((l) => !(l.theme === theme && l.leaving)).map((l) => (l.theme === theme ? l : { ...l, leaving: true }));
+      return theme && !kept.some((l) => l.theme === theme) ? [...kept, { theme, leaving: false }] : kept;
+    });
+    const id = window.setTimeout(() => setLayers((ls) => ls.filter((l) => !l.leaving)), LEAVE_MS + 100);
+    return () => window.clearTimeout(id);
+  }, [theme]);
+
+  return (
+    <>
+      {layers.map((l) => (
+        <SceneCanvas key={l.theme} theme={l.theme} leaving={l.leaving} />
+      ))}
+    </>
+  );
+});
+
+function SceneCanvas({ theme, leaving }: { theme: ThemeKey; leaving: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const cv = ref.current;
-    if (!theme || !cv) return;
+    if (!cv) return;
     const ctx = cv.getContext("2d", { alpha: true });
     if (!ctx) return;
     const scene = SCENES[theme]();
-    cv.style.opacity = String(scene.opacity);
     // Blur the whole layer (on the GPU), so nothing reads as pixels at any
     // Windows display scale: the canvas itself is low resolution on purpose.
-    cv.style.filter = `blur(${scene.blur ?? BLUR}px)`;
+    cv.style.setProperty("--bd-opacity", String(scene.opacity));
+    cv.style.setProperty("--bd-blur", `${scene.blur ?? BLUR}px`);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     let w = 0;
@@ -42,20 +69,25 @@ export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
     let t = 40;
     let last = performance.now();
     let raf = 0;
+    const paint = (dt: number) => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, w, h);
+      moveCamera(t);
+      scene.draw(ctx, w, h, t, dt);
+    };
     const frame = (now: number) => {
       // ~30 fps is plenty for slow motion and halves the work of repainting the page behind it
-      if (!still.matches && now - last < 30) {
+      // (25, not 33: at 60 Hz every second frame lands at a steady ~33 ms despite timer jitter)
+      if (!still.matches && now - last < 25) {
         raf = requestAnimationFrame(frame);
         return;
       }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       t += dt;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-      ctx.clearRect(0, 0, w, h);
-      scene.draw(ctx, w, h, t, dt);
+      paint(dt);
       if (!still.matches) raf = requestAnimationFrame(frame);
     };
     const restart = () => {
@@ -64,11 +96,16 @@ export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
       raf = requestAnimationFrame(frame);
     };
     const onResize = () => {
+      // resizing clears the canvas: repaint at once, or a drag-resize leaves it blank
       resize();
+      paint(0);
       restart();
     };
     // warm up the particle systems once, so a still frame looks settled
-    for (let i = 0; i < 20; i++) scene.draw(ctx, w, h, (t += 0.1), 0.1);
+    for (let i = 0; i < 20; i++) {
+      t += 0.1;
+      paint(0.1);
+    }
     restart();
     window.addEventListener("resize", onResize);
     still.addEventListener("change", restart);
@@ -79,6 +116,9 @@ export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
     };
   }, [theme]);
 
-  if (!theme) return null;
-  return <canvas ref={ref} key={theme} className="backdrop" aria-hidden="true" />;
-});
+  return (
+    <div className={leaving ? "backdrop-layer leaving" : "backdrop-layer"} aria-hidden="true">
+      <canvas ref={ref} className="backdrop" />
+    </div>
+  );
+}

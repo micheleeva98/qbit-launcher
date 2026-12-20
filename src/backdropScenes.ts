@@ -75,6 +75,22 @@ function glow(color: string) {
   });
 }
 
+/** Like glow(), without the bright core: a soft point that stays soft under the blur (snow). */
+function softGlow(color: string) {
+  return cached("softglow" + color, () => {
+    const c = canvas(128, 128);
+    const g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, rgba(color, 0.5));
+    gr.addColorStop(0.25, rgba(color, 0.38));
+    gr.addColorStop(0.55, rgba(color, 0.13));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    return c;
+  });
+}
+
 /** Out-of-focus light: an even disc with a soft rim, like a lens bokeh. */
 function bokehDisc(color: string) {
   return cached("bokeh" + color, () => {
@@ -83,8 +99,8 @@ function bokehDisc(color: string) {
     const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     gr.addColorStop(0, rgba(color, 0.55));
     gr.addColorStop(0.62, rgba(color, 0.62));
-    gr.addColorStop(0.8, rgba(color, 0.42));
-    gr.addColorStop(0.92, rgba(color, 0.1));
+    gr.addColorStop(0.7, rgba(color, 0.38));
+    gr.addColorStop(0.88, rgba(color, 0.08));
     gr.addColorStop(1, rgba(color, 0));
     g.fillStyle = gr;
     g.fillRect(0, 0, 128, 128);
@@ -217,7 +233,7 @@ function stamp(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x: number,
 function staticLayer(paint: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
   let c: HTMLCanvasElement | null = null;
   let key = "";
-  return (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+  return (ctx: CanvasRenderingContext2D, w: number, h: number, _t?: number) => {
     if (key !== `${w}x${h}`) {
       key = `${w}x${h}`;
       c = canvas(w, h);
@@ -228,18 +244,61 @@ function staticLayer(paint: (g: CanvasRenderingContext2D, w: number, h: number) 
   };
 }
 
-/** Large, soft colour washes in the corners. */
-function washes(spots: { x: number; y: number; r: number; color: string; a: number }[]) {
-  return staticLayer((g, w, h) => {
-    for (const s of spots) {
-      const gr = g.createRadialGradient(s.x * w, s.y * h, 0, s.x * w, s.y * h, s.r * Math.max(w, h));
-      gr.addColorStop(0, rgba(s.color, s.a));
-      gr.addColorStop(1, rgba(s.color, 0));
-      g.fillStyle = gr;
-      g.fillRect(0, 0, w, h);
-    }
+/** Even radial falloff, full colour in the middle to clear at the rim. */
+function washSprite(color: string) {
+  return cached("wash" + color, () => {
+    const c = canvas(256, 256);
+    const g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, rgba(color, 1));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 256, 256);
+    return c;
   });
 }
+
+/**
+ * Large, soft colour washes in the corners. Each one wanders on its own slow
+ * path (60 to 90 s, never quite repeating) and breathes in brightness, out of
+ * step with the others: the light of the whole scene shifts, very slowly.
+ */
+function washes(spots: { x: number; y: number; r: number; color: string; a: number }[]) {
+  const r = rng(spots.length * 7919 + Math.round(spots[0].x * 100));
+  const moving = spots.map((s) => ({
+    ...s,
+    fx: range(r, 0.07, 0.105),
+    fy: range(r, 0.07, 0.105),
+    px: r() * TAU,
+    py: r() * TAU,
+    bf: range(r, 0.16, 0.25),
+    bp: r() * TAU,
+  }));
+  return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
+    const u = h / 100;
+    for (const s of moving) {
+      const x = (s.x + 0.08 * Math.sin(t * s.fx + s.px)) * w + parX(0, u);
+      const y = (s.y + 0.06 * Math.sin(t * s.fy * 1.3 + s.py)) * h + parY(0, u);
+      const breath = 0.75 + 0.25 * Math.sin(t * s.bf + s.bp);
+      stamp(ctx, washSprite(s.color), x, y, s.r * Math.max(w, h), s.a * breath);
+    }
+  };
+}
+
+/**
+ * A slow, drifting camera (in u): the scene floats a little, and near things
+ * move more than far ones, so the layers separate and read as depth.
+ * Updated once per frame by Backdrop.tsx before draw().
+ */
+const cam = { x: 0, y: 0 };
+export function moveCamera(t: number) {
+  // periods of about 40 to 70 s, two sines each so the path never quite repeats
+  cam.x = 3 * Math.sin(t * 0.105) + 1 * Math.sin(t * 0.157 + 1.1);
+  cam.y = 1.8 * Math.sin(t * 0.09 + 2.3) + 0.7 * Math.sin(t * 0.143);
+}
+/** parallax offset in pixels for depth z (0 far .. 1 near) */
+const parX = (z: number, u: number) => cam.x * (0.15 + z) * u;
+const parY = (z: number, u: number) => cam.y * (0.15 + z) * u;
 
 /** Shared wind, in u per second: calm most of the time, with slow gusts. */
 const wind = (t: number) => 0.9 * Math.sin(t * 0.045) + 0.5 * Math.sin(t * 0.11 + 1.3) + 0.35 * Math.max(0, Math.sin(t * 0.23 + 4)) ** 3;
@@ -263,10 +322,10 @@ function snowfall(r: Rand, n: [number, number, number], tint = "#ffffff", maxA =
       a: L.a * range(r, 0.6, 1) * maxA,
       phase: r() * TAU,
       swayF: range(r, 0.15, 0.4),
-      swayA: range(r, 0.4, 1.4) * (0.5 + L.z),
+      swayA: range(r, 0.4, 1.4) * (0.5 + L.z) * (i === 0 ? 0.5 : 1),
     })),
   );
-  const img = glow(tint);
+  const img = softGlow(tint);
   return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number) => {
     const u = h / 100;
     const wnd = wind(t);
@@ -279,8 +338,9 @@ function snowfall(r: Rand, n: [number, number, number], tint = "#ffffff", maxA =
       }
       if (f.x > 1.04) f.x -= 1.08;
       if (f.x < -0.04) f.x += 1.08;
-      const x = f.x * w + Math.sin(t * f.swayF * TAU + f.phase) * f.swayA * u;
-      stamp(ctx, img, x, f.y * h, f.size * u * 2.2, f.a);
+      const sway = Math.sin(t * f.swayF * TAU + f.phase) + 0.3 * Math.sin(t * f.swayF * 2.3 * TAU + f.phase * 1.7);
+      const x = f.x * w + sway * f.swayA * u + parX(f.z, u);
+      stamp(ctx, img, x, f.y * h + parY(f.z, u), f.size * u * 2.2, f.a);
     }
   };
 }
@@ -308,12 +368,25 @@ function bokehField(
       breathF: range(r, 0.08, 0.22),
       breathP: r() * TAU,
       rise: (o.rise ?? 0) * range(r, 0.5, 1.2) * (0.4 + z),
+      z,
+      life: range(r, 18, 30),
+      age: r() * 30,
     };
   });
   return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number) => {
     const u = h / 100;
     ctx.globalCompositeOperation = "lighter";
     for (const b of items) {
+      // each light quietly appears, lives 18 to 30 s and dissolves, then
+      // comes back somewhere else: the field changes without anything popping
+      b.age += dt;
+      if (b.age > b.life) {
+        b.age = 0;
+        b.x = Math.random();
+        b.y = lerp(...(o.y ?? [0, 1]), Math.random());
+      }
+      const k = b.age / b.life;
+      const life = smooth(clamp01(k / 0.15)) * smooth(clamp01((1 - k) / 0.15));
       if (b.rise) {
         b.y -= (b.rise * dt) / 100;
         if (b.y < -0.1) {
@@ -321,37 +394,34 @@ function bokehField(
           b.x = Math.random();
         }
       }
-      const x = b.x * w + Math.sin(t * b.fx * TAU + b.px) * b.amp * u;
-      const y = b.y * h + Math.sin(t * b.fy * TAU + b.py) * b.amp * u;
+      const x = b.x * w + Math.sin(t * b.fx * TAU + b.px) * b.amp * u + parX(b.z, u);
+      const y = b.y * h + Math.sin(t * b.fy * TAU + b.py) * b.amp * u + parY(b.z, u);
       const breath = 0.65 + 0.35 * Math.sin(t * b.breathF * TAU + b.breathP);
-      stamp(ctx, bokehDisc(b.c), x, y, b.r * u, b.a * breath);
+      stamp(ctx, bokehDisc(b.c), x, y, b.r * u, b.a * breath * life);
     }
     ctx.globalCompositeOperation = "source-over";
   };
 }
 
-/** Rare four-point glints that bloom and fade. */
+/** Now and then a soft point of light blooms (1.2 s, eased) and fades away (2.5 s). */
 function sparkles(r: Rand, n: number, color: string, area: { y: [number, number] }) {
-  const items = Array.from({ length: n }, () => ({ x: r(), y: range(r, ...area.y), period: range(r, 7, 16), phase: r(), size: range(r, 1.2, 2.4) }));
+  const RISE = 1.2;
+  const FALL = 2.5;
+  const items = Array.from({ length: n }, () => ({ x: r(), y: range(r, ...area.y), period: range(r, 10, 20), phase: r(), size: range(r, 1.4, 2.6) }));
   const img = glow(color);
   return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
     const u = h / 100;
     ctx.globalCompositeOperation = "lighter";
     for (const s of items) {
-      const p = (t / s.period + s.phase) % 1;
-      if (p > 0.12) continue;
-      if (p < 0.005) {
+      const sec = ((t / s.period + s.phase) % 1) * s.period;
+      if (sec > RISE + FALL) {
+        // off: pick the next spot while nothing shows
         s.x = Math.random();
         s.y = lerp(area.y[0], area.y[1], Math.random());
+        continue;
       }
-      const k = Math.sin((p / 0.12) * Math.PI);
-      const x = s.x * w;
-      const y = s.y * h;
-      const L = s.size * u * 2.4 * k;
-      ctx.globalAlpha = 0.35 * k;
-      ctx.drawImage(img, x - L, y - 0.12 * u, L * 2, 0.24 * u);
-      ctx.drawImage(img, x - 0.12 * u, y - L, 0.24 * u, L * 2);
-      stamp(ctx, img, x, y, s.size * u * 0.7, 0.45 * k);
+      const k = sec < RISE ? 1 - (1 - sec / RISE) ** 3 : (1 - (sec - RISE) / FALL) ** 2;
+      stamp(ctx, img, s.x * w + parX(0.5, u), s.y * h + parY(0.5, u), s.size * u * (0.8 + 0.4 * k), 0.18 * k);
     }
     ctx.globalCompositeOperation = "source-over";
   };
@@ -396,8 +466,8 @@ function tumblers(
       }
       if (p.x > 1.06) p.x -= 1.12;
       if (p.x < -0.06) p.x += 1.12;
-      const x = p.x * w + Math.sin(phi) * p.swingA * u;
-      const y = p.y * h;
+      const x = p.x * w + Math.sin(phi) * p.swingA * u + parX(p.z, u);
+      const y = p.y * h + parY(p.z, u);
       const s = p.size * u;
       ctx.save();
       ctx.translate(x, y);
@@ -420,39 +490,48 @@ function christmas(): Scene {
     { x: 0.55, y: 1.1, r: 0.5, color: "#55cc88", a: 0.04 },
   ]);
   // Two garlands of fairy lights across the top, out of focus by different amounts.
-  const warm = ["#ffcf7a", "#ffcf7a", "#ffb45c", "#ffe2a8", "#ff6b6b", "#7fe0a0"];
+  // Mostly warm white and gold, the odd red or green: hand-hung, not a pattern.
+  const warm = () => {
+    const x = r();
+    return x < 0.08 ? "#ff6b6b" : x < 0.15 ? "#7fe0a0" : pick(r, ["#ffcf7a", "#ffcf7a", "#ffb45c", "#ffe2a8"]);
+  };
+  // Just under the top bar (which is translucent, so they glow through it too).
   const strings = [
-    { y: 0.1, sag: 0.09, n: 22, depth: 0.25, swayA: 0.006 },
-    { y: 0.02, sag: 0.06, n: 13, depth: 0.85, swayA: 0.01 },
+    { y: 0.045, sag: 0.04, n: 22, depth: 0.25, swayA: 0.006 },
+    { y: 0.07, sag: 0.03, n: 13, depth: 0.85, swayA: 0.01 },
   ];
   const bulbs = strings.flatMap((s, k) =>
     Array.from({ length: s.n }, (_, i) => ({
       k,
-      f: (i + 0.5 + k * 0.3) / s.n,
-      c: warm[(i * 7 + k * 3) % warm.length],
+      f: (i + 0.5 + k * 0.3 + range(r, -0.35, 0.35)) / s.n,
+      c: warm(),
       tw: range(r, 0.1, 0.3),
       tp: r() * TAU,
-      jitter: range(r, 0.85, 1.15),
+      jitter: range(r, 0.8, 1.2),
     })),
   );
-  const field = bokehField(r, 12, ["#ffcf7a", "#ffb45c", "#ff7a7a", "#7fe0a0"], { y: [0.2, 1], size: [3, 10], a: [0.05, 0.11] });
+  const field = bokehField(r, 12, ["#ffcf7a", "#ffb45c", "#ff7a7a", "#7fe0a0"], { y: [0.2, 1], size: [3, 7], a: [0.05, 0.11], rise: 0.25 });
   const snow = snowfall(r, [40, 20, 5], "#ffffff", 0.75);
   const glints = sparkles(r, 4, "#fff2d0", { y: [0.15, 0.9] });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       field(ctx, w, h, t, dt);
       ctx.globalCompositeOperation = "lighter";
       for (const b of bulbs) {
         const s = strings[b.k];
-        // the garland sways a little in the wind, like it hangs outside
-        const sway = Math.sin(t * 0.18 + b.k) * s.swayA + wind(t) * 0.002;
-        const x = lerp(-0.03, 1.03, b.f) * w;
-        const y = (s.y + s.sag * 4 * b.f * (1 - b.f) * (1 + sway * 8)) * h;
-        const tw = 0.55 + 0.45 * Math.sin(t * b.tw * TAU + b.tp);
-        const rad = lerp(0.9, 4.2, s.depth) * u * b.jitter;
+        // the garland swings gently in the wind (~14 s), almost all in step like a
+        // hanging rope, with only a slight lag along it
+        const sway = Math.sin(t * 0.45 + b.k * 1.7 - b.f * 0.15 * Math.PI) * s.swayA + wind(t) * 0.002;
+        const x = lerp(-0.06, 1.06, b.f) * w + parX(s.depth, u);
+        const y = (s.y + 4 * b.f * (1 - b.f) * (s.sag + sway)) * h + parY(s.depth, u);
+        // a slow swell of light travels along each garland (one pass every ~20 s,
+        // the two strings out of step), with a faint twinkle of each bulb on top
+        const wave = 0.5 + 0.5 * Math.sin(b.f * TAU * 1.3 - t * 0.31 + b.k * 2.1);
+        const tw = 0.4 + 0.45 * wave * wave + 0.15 * Math.sin(t * b.tw * TAU + b.tp);
+        const rad = lerp(0.9, 3.2, s.depth) * u * b.jitter;
         stamp(ctx, bokehDisc(b.c), x, y, rad, lerp(0.28, 0.12, s.depth) * tw);
         stamp(ctx, glow(b.c), x, y, rad * 2.6, 0.05 * tw);
       }
@@ -471,19 +550,19 @@ function winter(): Scene {
     { x: 0.5, y: 1.15, r: 0.55, color: "#dfefff", a: 0.05 },
   ]);
   const ribbons = [
-    { base: 0.17, amp: 0.05, k: 1.3, speed: 0.012, hgt: 0.22, color: "#5fe0b8", a: 0.04, p: 0 },
-    { base: 0.12, amp: 0.04, k: 2.1, speed: -0.009, hgt: 0.16, color: "#8f7cff", a: 0.028, p: 2 },
-    { base: 0.21, amp: 0.035, k: 2.9, speed: 0.016, hgt: 0.12, color: "#6fd6ff", a: 0.02, p: 4 },
+    { base: 0.3, amp: 0.05, k: 1.3, speed: 0.012, hgt: 0.22, color: "#5fe0b8", a: 0.04, p: 0 },
+    { base: 0.25, amp: 0.04, k: 2.1, speed: -0.009, hgt: 0.16, color: "#8f7cff", a: 0.028, p: 2 },
+    { base: 0.34, amp: 0.035, k: 2.9, speed: 0.016, hgt: 0.12, color: "#6fd6ff", a: 0.02, p: 4 },
   ];
   const snow = snowfall(r, [80, 34, 8], "#f2f8ff");
   const glints = sparkles(r, 3, "#e8f2ff", { y: [0.3, 0.95] });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       // aurora: curtains that slowly ripple and brighten in waves
       ctx.globalCompositeOperation = "lighter";
-      const step = Math.max(2, w / 220);
+      const step = Math.max(2, w / 140);
       for (const R of ribbons) {
         const img = auroraStrip(R.color);
         for (let x = -step; x < w + step; x += step) {
@@ -531,7 +610,7 @@ function valentine(): Scene {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       field(ctx, w, h, t, dt);
       for (const p of hearts) {
         p.y -= (p.speed * dt) / 100;
@@ -539,7 +618,7 @@ function valentine(): Scene {
           p.y = 1.08;
           p.x = Math.random();
         }
-        const x = p.x * w + Math.sin(t * p.swayF * TAU + p.ph) * 3 * u;
+        const x = p.x * w + Math.sin(t * p.swayF * TAU + p.ph) * 3 * u + parX(0.6, u);
         // a soft double heartbeat every few seconds
         const bp = ((t + p.ph) % p.beat) / p.beat;
         const beat = 1 + 0.06 * Math.exp(-((bp - 0.05) ** 2) / 0.0004) + 0.04 * Math.exp(-((bp - 0.12) ** 2) / 0.0004);
@@ -547,7 +626,7 @@ function valentine(): Scene {
         const fade = smooth(clamp01((1.08 - p.y) * 5)) * smooth(clamp01(p.y * 4));
         const s = p.size * u * beat;
         ctx.save();
-        ctx.translate(x, p.y * h);
+        ctx.translate(x, p.y * h + parY(0.6, u));
         ctx.rotate(Math.sin(t * p.swayF * TAU + p.ph + 1) * 0.25);
         ctx.globalAlpha = p.a * fade;
         ctx.drawImage(heart(p.c), -s, -s, s * 2, s * 2);
@@ -575,13 +654,13 @@ function spring(): Scene {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       // light shafts from the top right, slowly breathing
       ctx.globalCompositeOperation = "lighter";
       for (let i = 0; i < 4; i++) {
         const a = 0.025 * (0.5 + 0.5 * Math.sin(t * (0.05 + i * 0.013) + i * 1.7));
         ctx.save();
-        ctx.translate(w * (0.95 - i * 0.07), -5 * u);
+        ctx.translate(w * (0.95 - i * 0.07) + parX(0.1, u), -5 * u);
         ctx.rotate(0.5 + i * 0.09 + Math.sin(t * 0.03 + i) * 0.02);
         const gr = ctx.createLinearGradient(-6 * u, 0, 6 * u, 0);
         gr.addColorStop(0, "rgba(255,240,210,0)");
@@ -644,7 +723,7 @@ function summer(): Scene {
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
       const H = horizon * h;
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       ctx.globalCompositeOperation = "lighter";
       // the sun, half set, breathing very slowly
       const breathe = 0.85 + 0.15 * Math.sin(t * 0.12);
@@ -709,7 +788,7 @@ function autumn(): Scene {
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       motes(ctx, w, h, t, dt);
       leaves(ctx, w, h, t, dt);
     },
@@ -774,7 +853,8 @@ function halloween(): Scene {
   type Bat = { x: number; y: number; dir: number; sp: number; size: number; flap: number; bob: number; age: number };
   let bats: Bat[] = [];
   let nextBats = 2;
-  const flicker = (t: number, f: number) => 0.75 + 0.12 * Math.sin(t * 11 + f) + 0.08 * Math.sin(t * 23.7 + f * 2) + 0.05 * Math.sin(t * 5.3 + f);
+  // candle flicker kept around 3 Hz and below: faster would strobe at the canvas's ~30 fps
+  const flicker = (t: number, f: number) => 0.78 + 0.1 * Math.sin(t * 17 + f) * Math.sin(t * 3.1 + f) + 0.07 * Math.sin(t * 7.3 + f * 2) + 0.05 * Math.sin(t * 2.2 + f);
 
   function drawBat(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, flap: number, dir: number) {
     const k = Math.sin(flap); // wing up/down
@@ -808,13 +888,13 @@ function halloween(): Scene {
       ctx.globalCompositeOperation = "lighter";
       stamp(ctx, glow("#ffd9a0"), moon.x * w, moon.y * h, moon.r * u * 5, 0.13 + 0.03 * Math.sin(t * 0.15));
       ctx.globalCompositeOperation = "source-over";
-      bg(ctx, w, h);
+      bg(ctx, w, h, t);
       // clouds drift over the moon; their edges catch its light when close
       for (const c of clouds) {
         c.x += c.sp * dt * 0.1;
         if (c.x > 1.25) c.x = -0.25;
-        const cx = c.x * w;
-        const cy = c.y * h;
+        const cx = c.x * w + parX(0.2, u);
+        const cy = c.y * h + parY(0.2, u);
         const near = clamp01(1 - Math.hypot(c.x - moon.x, (c.y - moon.y) * (h / w)) * 4);
         // long thin wisps: stretched soft puffs, dark, with a silver edge near the moon
         for (const p of c.puffs) {
@@ -857,7 +937,7 @@ function halloween(): Scene {
         b.age += dt;
         const y = b.y * h + Math.sin(b.age * 1.3 + b.bob) * 2 * u + Math.sin(b.flap) * 0.25 * u;
         ctx.globalAlpha = 0.7;
-        drawBat(ctx, b.x * w, y, b.size * u, b.flap, b.dir);
+        drawBat(ctx, b.x * w + parX(0.5, u), y + parY(0.5, u), b.size * u, b.flap, b.dir);
       }
       ctx.globalAlpha = 1;
       // mist rolling along the hills
