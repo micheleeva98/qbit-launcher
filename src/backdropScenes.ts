@@ -124,29 +124,17 @@ function auroraStrip(color: string) {
   });
 }
 
-function heartPath(g: CanvasRenderingContext2D, s: number) {
-  g.beginPath();
-  g.moveTo(0, 0.38 * s);
-  g.bezierCurveTo(-0.62 * s, -0.02 * s, -0.42 * s, -0.62 * s, 0, -0.26 * s);
-  g.bezierCurveTo(0.42 * s, -0.62 * s, 0.62 * s, -0.02 * s, 0, 0.38 * s);
-  g.closePath();
-}
-
-/** Heart with a soft glow around it. */
-function heart(color: string) {
-  return cached("heart" + color, () => {
-    const c = canvas(128, 128);
+/** Vertical strip for a ribbon of light: bright in the middle, clear at both edges. */
+function ribbonStrip(color: string) {
+  return cached("ribbon" + color, () => {
+    const c = canvas(4, 128);
     const g = c.getContext("2d")!;
-    g.translate(64, 68);
-    g.shadowColor = rgba(color, 0.9);
-    g.shadowBlur = 22;
-    const gr = g.createRadialGradient(-10, -14, 4, 0, 0, 60);
-    gr.addColorStop(0, rgba("#ffffff", 0.9));
-    gr.addColorStop(0.35, rgba(color, 0.95));
-    gr.addColorStop(1, rgba(color, 0.8));
+    const gr = g.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, rgba(color, 0));
+    gr.addColorStop(0.5, rgba(color, 1));
+    gr.addColorStop(1, rgba(color, 0));
     g.fillStyle = gr;
-    heartPath(g, 80);
-    g.fill();
+    g.fillRect(0, 0, 4, 128);
     return c;
   });
 }
@@ -175,31 +163,73 @@ function petal(color: string) {
   });
 }
 
-/** Autumn leaf: an oval leaf or a five-lobed maple, with a vein. */
-function leaf(color: string, maple: boolean) {
-  return cached(`leaf${color}${maple}`, () => {
+/** Petal with no hard edge: the petal shape, fading out towards its rim. */
+function softPetal(color: string) {
+  return cached("softpetal" + color, () => {
+    const c = canvas(64, 64);
+    const g = c.getContext("2d")!;
+    g.drawImage(petal(color), 0, 0);
+    g.globalCompositeOperation = "destination-in";
+    const gr = g.createRadialGradient(32, 34, 0, 32, 34, 30);
+    gr.addColorStop(0, "rgba(0,0,0,1)");
+    gr.addColorStop(0.5, "rgba(0,0,0,0.85)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  });
+}
+
+/** A sunbeam: soft across, fading out along its length. Stretched to size. */
+function beamSprite() {
+  return cached("beam", () => {
+    const c = canvas(32, 128);
+    const g = c.getContext("2d")!;
+    const across = g.createLinearGradient(0, 0, 32, 0);
+    across.addColorStop(0, "rgba(255,240,210,0)");
+    across.addColorStop(0.5, "rgba(255,240,210,1)");
+    across.addColorStop(1, "rgba(255,240,210,0)");
+    g.fillStyle = across;
+    g.fillRect(0, 0, 32, 128);
+    g.globalCompositeOperation = "destination-in";
+    const along = g.createLinearGradient(0, 0, 0, 128);
+    along.addColorStop(0, "rgba(0,0,0,1)");
+    along.addColorStop(0.35, "rgba(0,0,0,0.8)");
+    along.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = along;
+    g.fillRect(0, 0, 32, 128);
+    return c;
+  });
+}
+
+/** An oval leaf with no hard edge, for leaves drifting right past the lens. */
+function softLeaf(color: string) {
+  return cached("softleaf" + color, () => {
+    const c = canvas(96, 96);
+    const g = c.getContext("2d")!;
+    g.drawImage(leaf(color), 0, 0);
+    g.globalCompositeOperation = "destination-in";
+    const gr = g.createRadialGradient(48, 48, 0, 48, 48, 44);
+    gr.addColorStop(0, "rgba(0,0,0,1)");
+    gr.addColorStop(0.5, "rgba(0,0,0,0.8)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 96, 96);
+    return c;
+  });
+}
+
+/** Autumn leaf: an oval leaf with a vein. */
+function leaf(color: string) {
+  return cached(`leaf${color}`, () => {
     const c = canvas(96, 96);
     const g = c.getContext("2d")!;
     g.translate(48, 48);
     const s = 40;
     g.beginPath();
-    if (maple) {
-      for (let i = 0; i <= 200; i++) {
-        const a = (i / 200) * TAU - Math.PI / 2;
-        // five pointed lobes, the top one longest
-        const lobes = Math.pow(Math.abs(Math.cos(2.5 * (a + Math.PI / 2))), 0.7);
-        const top = 1 + 0.15 * Math.max(0, -Math.sin(a));
-        const r = s * (0.45 + 0.5 * lobes) * top * (Math.sin(a) > 0.85 ? 0.55 : 1);
-        const x = Math.cos(a) * r;
-        const y = Math.sin(a) * r;
-        if (i === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-    } else {
-      g.moveTo(0, -s);
-      g.bezierCurveTo(0.75 * s, -0.5 * s, 0.6 * s, 0.55 * s, 0, s);
-      g.bezierCurveTo(-0.6 * s, 0.55 * s, -0.75 * s, -0.5 * s, 0, -s);
-    }
+    g.moveTo(0, -s);
+    g.bezierCurveTo(0.75 * s, -0.5 * s, 0.6 * s, 0.55 * s, 0, s);
+    g.bezierCurveTo(-0.6 * s, 0.55 * s, -0.75 * s, -0.5 * s, 0, -s);
     g.closePath();
     const gr = g.createLinearGradient(-s, -s, s, s);
     gr.addColorStop(0, rgba(color, 1));
@@ -585,90 +615,81 @@ function winter(): Scene {
   };
 }
 
+/** Two satin ribbons of light drifting through the gap under the top panels, a sheen running along them. */
 function valentine(): Scene {
   const r = rng(303);
   const bg = washes([
     { x: 0, y: 0, r: 0.6, color: "#ff5a8c", a: 0.07 },
     { x: 1, y: 1, r: 0.6, color: "#ff8cb4", a: 0.06 },
   ]);
-  const field = bokehField(r, 16, ["#ff6b9a", "#ff9ec1", "#ffc2d6", "#ff4f6d"], { size: [1.5, 8], a: [0.06, 0.14], rise: 0.6 });
-  const hearts = Array.from({ length: 9 }, () => {
-    const z = r();
-    return {
-      x: r(),
-      y: r(),
-      size: lerp(1.6, 4.5, z),
-      speed: lerp(0.9, 2.2, z),
-      a: lerp(0.3, 0.14, z),
-      c: pick(r, ["#ff6b9a", "#ff8fb1", "#ff4f6d", "#ffb3c9"]),
-      ph: r() * TAU,
-      swayF: range(r, 0.05, 0.1),
-      beat: range(r, 4.5, 7),
-    };
-  });
+  const ribbons = [
+    { base: 0.27, amp: 0.03, k: 1.1, speed: 0.008, hgt: 0.1, color: "#ff6f9a", a: 0.06, p: 0, sheenP: 0 },
+    { base: 0.34, amp: 0.025, k: 1.7, speed: -0.006, hgt: 0.08, color: "#ffc2a8", a: 0.045, p: 2.4, sheenP: 0.55 },
+  ];
+  const field = bokehField(r, 16, ["#ff9ec1", "#ffd6b0"], { size: [1.5, 5], a: [0.06, 0.12], rise: 0.4 });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
       bg(ctx, w, h, t);
       field(ctx, w, h, t, dt);
-      for (const p of hearts) {
-        p.y -= (p.speed * dt) / 100;
-        if (p.y < -0.08) {
-          p.y = 1.08;
-          p.x = Math.random();
+      ctx.globalCompositeOperation = "lighter";
+      const step = Math.max(2, w / 140);
+      for (const R of ribbons) {
+        const img = ribbonStrip(R.color);
+        // a soft highlight travelling along the ribbon, 0.04 of the width per second
+        const sheenX = ((t * 0.04 + R.sheenP) % 1.4) - 0.2;
+        for (let x = -step; x < w + step; x += step) {
+          const nx = x / w;
+          const y =
+            (R.base + R.amp * (0.65 * Math.sin(nx * R.k * TAU + t * R.speed * TAU + R.p) + 0.35 * Math.sin(nx * R.k * 2.2 - t * R.speed * 1.3 * TAU))) * h +
+            parY(0.4, u);
+          const sheen = Math.exp(-(((nx - sheenX) / 0.3) ** 2));
+          const edge = smooth(clamp01(nx * 4)) * smooth(clamp01((1 - nx) * 4));
+          // the ribbon twists: thinner where it turns edge-on
+          const twist = 0.55 + 0.45 * Math.abs(Math.cos(nx * R.k * 3 + t * 0.05 + R.p));
+          ctx.globalAlpha = R.a * (0.6 + 0.4 * sheen) * edge;
+          const hh = R.hgt * h * twist;
+          ctx.drawImage(img, x - step + parX(0.4, u), y - hh / 2, step * 3, hh);
         }
-        const x = p.x * w + Math.sin(t * p.swayF * TAU + p.ph) * 3 * u + parX(0.6, u);
-        // a soft double heartbeat every few seconds
-        const bp = ((t + p.ph) % p.beat) / p.beat;
-        const beat = 1 + 0.06 * Math.exp(-((bp - 0.05) ** 2) / 0.0004) + 0.04 * Math.exp(-((bp - 0.12) ** 2) / 0.0004);
-        // fade in from the bottom, out towards the top
-        const fade = smooth(clamp01((1.08 - p.y) * 5)) * smooth(clamp01(p.y * 4));
-        const s = p.size * u * beat;
-        ctx.save();
-        ctx.translate(x, p.y * h + parY(0.6, u));
-        ctx.rotate(Math.sin(t * p.swayF * TAU + p.ph + 1) * 0.25);
-        ctx.globalAlpha = p.a * fade;
-        ctx.drawImage(heart(p.c), -s, -s, s * 2, s * 2);
-        ctx.restore();
       }
+      ctx.globalCompositeOperation = "source-over";
     },
   };
 }
 
+/** Sunbeams slanting in from the top left, dust glinting in them, a few blush petals drifting past. */
 function spring(): Scene {
   const r = rng(404);
   const bg = washes([
-    { x: 0, y: 0, r: 0.6, color: "#ffb0d4", a: 0.06 },
+    { x: 0, y: 0, r: 0.6, color: "#fff2b3", a: 0.05 },
     { x: 1, y: 1, r: 0.6, color: "#a8ecb8", a: 0.05 },
-    { x: 0.9, y: 0, r: 0.4, color: "#fff2b3", a: 0.04 },
+    { x: 0.9, y: 0.1, r: 0.4, color: "#ffb0d4", a: 0.04 },
   ]);
-  const petals = tumblers(r, 24, (r) => petal(pick(r, ["#ffc4dc", "#ffd9e8", "#ffadcf", "#fbe3ee"])), {
-    size: [0.7, 1.8],
-    speed: [2, 5],
-    a: [0.22, 0.5],
-    swing: [2, 5],
-  });
-  const motes = bokehField(r, 14, ["#fff6c8", "#ffe0f0"], { size: [0.3, 1.2], a: [0.12, 0.3] });
+  const shafts = [
+    { x: 0.35, wd: 14, a: 0.09, f: 0.21, p: 0 },
+    { x: 0.5, wd: 18, a: 0.08, f: 0.16, p: 2.1 },
+    { x: 0.62, wd: 12, a: 0.1, f: 0.27, p: 4.2 },
+  ];
+  const petals = tumblers(r, 6, () => softPetal("#ffd3e4"), { size: [3, 5], speed: [1.2, 2.5], a: [0.08, 0.14], swing: [2, 5] });
+  const motes = bokehField(r, 16, ["#fff6c8", "#fff0dc"], { y: [0, 0.5], size: [0.3, 1.1], a: [0.05, 0.08] });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
       bg(ctx, w, h, t);
-      // light shafts from the top right, slowly breathing
       ctx.globalCompositeOperation = "lighter";
-      for (let i = 0; i < 4; i++) {
-        const a = 0.025 * (0.5 + 0.5 * Math.sin(t * (0.05 + i * 0.013) + i * 1.7));
+      for (const s of shafts) {
+        // each beam breathes on its own 20 to 40 s cycle
+        const a = s.a * (0.85 + 0.15 * Math.sin(t * s.f * 0.15 * TAU + s.p));
         ctx.save();
-        ctx.translate(w * (0.95 - i * 0.07) + parX(0.1, u), -5 * u);
-        ctx.rotate(0.5 + i * 0.09 + Math.sin(t * 0.03 + i) * 0.02);
-        const gr = ctx.createLinearGradient(-6 * u, 0, 6 * u, 0);
-        gr.addColorStop(0, "rgba(255,240,210,0)");
-        gr.addColorStop(0.5, "rgba(255,240,210,1)");
-        gr.addColorStop(1, "rgba(255,240,210,0)");
-        ctx.fillStyle = gr;
+        ctx.translate(s.x * w + parX(0.1, u), -5 * u);
+        ctx.rotate(-0.45 + Math.sin(t * 0.02 + s.p) * 0.015);
+        const half = (s.wd / 2) * u;
+        // soft across the beam, and fading out along its length so it never
+        // reaches the bottom: one gradient sprite, stretched
         ctx.globalAlpha = a;
-        ctx.fillRect(-6 * u, 0, 12 * u, h * 1.2);
+        ctx.drawImage(beamSprite(), -half, 0, half * 2, h * 0.9);
         ctx.restore();
       }
       ctx.globalCompositeOperation = "source-over";
@@ -678,31 +699,30 @@ function spring(): Scene {
   };
 }
 
-/** Golden hour over a calm sea: no props, only light on water. */
+/** Golden hour over a calm sea, the whole scene kept in the gap above the first row of posters. */
 function summer(): Scene {
   const r = rng(505);
-  const horizon = 0.6;
+  const horizon = 0.32;
   const sunX = 0.7;
   const bg = staticLayer((g, w, h) => {
     const H = horizon * h;
     // warm sky just above the horizon
-    let gr = g.createLinearGradient(0, H - 0.35 * h, 0, H);
+    let gr = g.createLinearGradient(0, H - 0.25 * h, 0, H);
     gr.addColorStop(0, "rgba(255,150,90,0)");
     gr.addColorStop(1, "rgba(255,150,90,0.06)");
     g.fillStyle = gr;
     g.fillRect(0, 0, w, H);
-    gr = g.createRadialGradient(sunX * w, H, 0, sunX * w, H, 0.55 * w);
-    gr.addColorStop(0, "rgba(255,190,120,0.16)");
+    gr = g.createRadialGradient(sunX * w, H, 0, sunX * w, H, 0.5 * w);
+    gr.addColorStop(0, "rgba(255,190,120,0.14)");
     gr.addColorStop(1, "rgba(255,170,100,0)");
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
-    // the sea, deepening towards you, fading into the app at the bottom
-    gr = g.createLinearGradient(0, H, 0, h);
+    // the sea, fading into the app below the first row
+    gr = g.createLinearGradient(0, H, 0, H + 0.3 * h);
     gr.addColorStop(0, "rgba(70,140,170,0.07)");
-    gr.addColorStop(0.5, "rgba(30,90,120,0.05)");
     gr.addColorStop(1, "rgba(20,60,85,0)");
     g.fillStyle = gr;
-    g.fillRect(0, H, w, h - H);
+    g.fillRect(0, H, w, 0.3 * h);
     // a hairline of light on the horizon
     gr = g.createLinearGradient(0, 0, w, 0);
     gr.addColorStop(0, "rgba(255,210,160,0)");
@@ -711,12 +731,11 @@ function summer(): Scene {
     g.fillStyle = gr;
     g.fillRect(0, H - 0.6, w, 1.2);
   });
-  const glints = Array.from({ length: 110 }, () => {
-    const d = Math.pow(r(), 1.5);
+  const glints = Array.from({ length: 60 }, () => {
+    const d = Math.pow(r(), 1.3);
     return { d, off: r() - 0.5, f: range(r, 0.15, 0.5), p: r() * TAU, drift: range(r, 0.01, 0.03), len: range(r, 0.6, 1.4) };
   });
-  const swells = Array.from({ length: 6 }, (_, i) => ({ s: i / 6, wob: r() * TAU }));
-  const clouds = Array.from({ length: 3 }, (_, i) => ({ x: r(), y: range(r, 0.3, 0.48), w: range(r, 18, 30), hgt: range(r, 1.4, 2.4), sp: range(r, 0.002, 0.004), a: 0.09 - i * 0.02 }));
+  const clouds = Array.from({ length: 3 }, () => ({ x: r() * 1.7 - 0.35, y: range(r, 0.23, 0.28), sp: range(r, 0.004, 0.008), a: 0.05 }));
   return {
     opacity: 1,
     blur: 4.5,
@@ -725,258 +744,133 @@ function summer(): Scene {
       const H = horizon * h;
       bg(ctx, w, h, t);
       ctx.globalCompositeOperation = "lighter";
-      // the sun, half set, breathing very slowly
-      const breathe = 0.85 + 0.15 * Math.sin(t * 0.12);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, w, H);
-      ctx.clip();
-      stamp(ctx, glow("#ffc98a"), sunX * w, H + 1.2 * u, 16 * u, 0.16 * breathe);
-      stamp(ctx, glow("#ffe2b8"), sunX * w, H + 1.5 * u, 5 * u, 0.28);
-      ctx.restore();
-      // clouds lit from below
+      // the sun sitting on the horizon: a squashed glow, its lower half read as its reflection
+      const breathe = 0.92 + 0.08 * Math.sin(t * 0.12);
+      ctx.globalAlpha = 0.12 * breathe;
+      ctx.drawImage(glow("#ffc98a"), sunX * w - 20 * u, H + 0.5 * u - 5 * u, 40 * u, 10 * u);
+      ctx.globalAlpha = 0.12;
+      ctx.drawImage(glow("#ffe2b8"), sunX * w - 5 * u, H + 0.5 * u - 2.2 * u, 10 * u, 4.4 * u);
+      // thin streaks of cloud lit from below
       for (const c of clouds) {
-        c.x = (c.x + c.sp * dt * 0.1) % 1.3;
+        // drifts across in a few minutes; wraps while fully off-screen
+        c.x += c.sp * dt;
+        if (c.x > 1.35) c.x = -0.35;
         ctx.globalAlpha = c.a;
-        ctx.drawImage(glow("#ffb98a"), (c.x - 0.15) * w, c.y * h, c.w * u, c.hgt * u);
+        ctx.drawImage(glow("#ffb98a"), c.x * w - 15 * u + parX(0.1, u), c.y * h - 1.25 * u, 30 * u, 2.5 * u);
       }
       // the sun's path on the water: short streaks that twinkle and drift
-      const sea = h - H;
       for (const g of glints) {
-        const y = H + 0.4 * u + g.d * sea * 0.85;
-        const spread = (0.025 + g.d * 0.22) * w;
+        const y = H + 0.4 * u + g.d * 8 * u;
+        const spread = (0.02 + g.d * 0.1) * w;
         const x = sunX * w + g.off * spread * 2 + Math.sin(t * g.drift * TAU + g.p) * spread * 0.15;
         const tw = Math.max(0, Math.sin(t * g.f * TAU + g.p)) ** 3;
         const near = 1 - Math.abs(g.off) * 1.6;
-        const a = 0.5 * tw * near * (1 - g.d * 0.5);
+        // a slow swell of brightness rolls along the path towards you (~12 s)
+        const swell = 0.55 + 0.45 * Math.sin(g.d * 5 - t * 0.52);
+        const a = 0.3 * tw * near * (1 - g.d * 0.5) * swell;
         if (a <= 0.01) continue;
-        const L = (0.5 + g.d * 2.6) * u * g.len;
-        const th = (0.35 + g.d * 0.6) * u;
+        const L = (0.5 + g.d * 1.6) * u * g.len;
+        const th = (0.3 + g.d * 0.3) * u;
         ctx.globalAlpha = a;
         ctx.drawImage(glow("#ffe3b0"), x - L, y - th, L * 2, th * 2);
       }
-      // long, slow swells rolling towards you
       ctx.globalCompositeOperation = "source-over";
-      for (const s of swells) {
-        s.s += dt * 0.012;
-        if (s.s > 1) s.s -= 1;
-        const y = H + s.s * s.s * sea * 0.9;
-        const a = 0.035 * Math.sin(Math.PI * s.s);
-        ctx.strokeStyle = `rgba(190,225,240,${a})`;
-        ctx.lineWidth = (0.1 + s.s * 0.35) * u;
-        ctx.beginPath();
-        for (let x = 0; x <= w; x += w / 40) {
-          const yy = y + Math.sin(x / w * 9 + s.wob + t * 0.1) * (0.2 + s.s) * u * 0.5;
-          if (x === 0) ctx.moveTo(x, yy);
-          else ctx.lineTo(x, yy);
-        }
-        ctx.stroke();
-      }
     },
   };
 }
 
+/** Low afternoon sun dappling through a canopy; dust in the light; now and then a leaf passes close to the lens. */
 function autumn(): Scene {
   const r = rng(606);
   const bg = washes([
     { x: 1, y: 0, r: 0.6, color: "#ff9a40", a: 0.08 },
-    { x: 0, y: 1, r: 0.6, color: "#c85a28", a: 0.06 },
+    { x: 0, y: 1, r: 0.6, color: "#8a3a1c", a: 0.05 },
   ]);
-  const colors = ["#e8832f", "#c9542a", "#d9a03b", "#a8432a", "#e0b04a"];
-  const leaves = tumblers(r, 16, (r) => leaf(pick(r, colors), r() < 0.55), { size: [1.3, 2.8], speed: [2.2, 5], a: [0.2, 0.42], swing: [2.5, 6] });
-  const motes = bokehField(r, 14, ["#ffd08a", "#ffb060"], { size: [0.3, 1.3], a: [0.1, 0.25] });
+  // sun through a canopy, in the gap under the top panels
+  const dapples = Array.from({ length: 14 }, () => ({
+    x: r(),
+    y: range(r, 0.22, 0.38),
+    rad: range(r, 2.5, 5),
+    a: range(r, 0.06, 0.12),
+    f: range(r, 0.6, 1.2),
+    p: r() * TAU,
+    g: r() * TAU,
+  }));
+  const colors = ["#e8832f", "#c9542a", "#d9a03b", "#a8432a"];
+  // a few leaves very close to the lens: just warm, soft shapes passing
+  const leaves = tumblers(r, 3, (r) => softLeaf(pick(r, colors)), { size: [6, 8], speed: [1.5, 3], a: [0.05, 0.08], swing: [4, 7] });
+  const motes = bokehField(r, 16, ["#ffd08a", "#ffb060"], { y: [0, 0.45], size: [0.3, 1.2], a: [0.06, 0.12] });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
+      const u = h / 100;
       bg(ctx, w, h, t);
+      // patches of sun through moving leaves: they shimmer and wander a little
+      ctx.globalCompositeOperation = "lighter";
+      // the canopy sways as one, gusts open and close it, each patch shimmers
+      const sway = 1.5 * u * Math.sin(t * 0.3 + 0.5 * wind(t));
+      const gust = 0.75 + 0.25 * clamp01(0.5 + wind(t) * 0.4);
+      for (const d of dapples) {
+        const shimmer = 0.7 + 0.3 * Math.sin(t * d.f * TAU + d.p) * Math.sin(t * 0.23 + d.g);
+        const x = d.x * w + sway + parX(0.2, u);
+        const y = d.y * h + parY(0.2, u);
+        stamp(ctx, glow("#ffb45c"), x, y, d.rad * u, d.a * gust * shimmer);
+      }
+      ctx.globalCompositeOperation = "source-over";
       motes(ctx, w, h, t, dt);
       leaves(ctx, w, h, t, dt);
     },
   };
 }
 
-/** Full moon behind passing clouds, a bat now and then, mist, two jack-o'-lanterns. */
+/** Moonlight through drifting fog: the moon only as light, bands of mist passing in front of it, a few distant lanterns. */
 function halloween(): Scene {
   const r = rng(707);
-  const moon = { x: 0.8, y: 0.24, r: 6 };
-  const bg = staticLayer((g, w, h) => {
-    const u = h / 100;
-    let gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, "rgba(70,40,120,0.12)");
-    gr.addColorStop(0.6, "rgba(40,25,70,0.04)");
-    gr.addColorStop(1, "rgba(90,50,140,0.1)");
-    g.fillStyle = gr;
-    g.fillRect(0, 0, w, h);
-    // the moon: warm pale disc with soft maria
-    const mx = moon.x * w;
-    const my = moon.y * h;
-    const mr = moon.r * u;
-    gr = g.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr);
-    gr.addColorStop(0, "rgba(255,244,222,0.34)");
-    gr.addColorStop(0.85, "rgba(232,212,176,0.28)");
-    gr.addColorStop(1, "rgba(232,212,176,0.12)");
-    g.fillStyle = gr;
-    g.beginPath();
-    g.arc(mx, my, mr, 0, TAU);
-    g.fill();
-    for (const [dx, dy, rr] of [[-0.3, -0.2, 0.32], [0.25, 0.15, 0.25], [0.05, -0.45, 0.16], [-0.15, 0.4, 0.2]]) {
-      const cg = g.createRadialGradient(mx + dx * mr, my + dy * mr, 0, mx + dx * mr, my + dy * mr, rr * mr);
-      cg.addColorStop(0, "rgba(150,130,110,0.2)");
-      cg.addColorStop(1, "rgba(150,130,110,0)");
-      g.fillStyle = cg;
-      g.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
-    }
-    // low hills on the horizon, darker than the app
-    g.fillStyle = "rgba(5,4,10,0.65)";
-    g.beginPath();
-    g.moveTo(0, h);
-    for (let x = 0; x <= w; x += w / 60) {
-      const nx = x / w;
-      g.lineTo(x, h * (0.9 - 0.035 * Math.sin(nx * 5.2 + 0.6) - 0.02 * Math.sin(nx * 13 + 2)));
-    }
-    g.lineTo(w, h);
-    g.closePath();
-    g.fill();
-  });
-  const clouds = Array.from({ length: 4 }, (_, i) => ({
-    x: (i / 4) * 1.5 - 0.25 + r() * 0.1,
-    y: moon.y + range(r, -0.07, 0.08),
-    sp: range(r, 0.0035, 0.006),
-    puffs: Array.from({ length: 9 }, () => ({ dx: range(r, -12, 12), dy: range(r, -0.8, 0.8), s: range(r, 1.6, 3) })),
-    a: range(r, 0.3, 0.45),
+  const moon = { x: 0.78, y: 0.27 };
+  const bg = washes([
+    { x: 0, y: 0, r: 0.6, color: "#6a3cc0", a: 0.07 },
+    { x: 1, y: 1, r: 0.6, color: "#4f9a70", a: 0.03 },
+  ]);
+  const fog = Array.from({ length: 4 }, (_, i) => ({
+    x: r() * 1.4 - 0.2,
+    y: range(r, 0.22, 0.36),
+    sp: range(r, 0.3, 0.6) * (i % 2 ? -1 : 1),
+    a: range(r, 0.03, 0.05),
+    wd: range(r, 70, 100),
+    ht: range(r, 9, 12),
   }));
-  const mist = Array.from({ length: 9 }, () => ({ x: r(), y: range(r, 0.82, 1.0), s: range(r, 14, 26), sp: range(r, -0.004, 0.004) || 0.002, a: range(r, 0.05, 0.09) }));
-  const pumpkins = [
-    { x: 0.08, s: 2.8, f: 0 },
-    { x: 0.13, s: 2, f: 2 },
-  ];
-  type Bat = { x: number; y: number; dir: number; sp: number; size: number; flap: number; bob: number; age: number };
-  let bats: Bat[] = [];
-  let nextBats = 2;
-  // candle flicker kept around 3 Hz and below: faster would strobe at the canvas's ~30 fps
-  const flicker = (t: number, f: number) => 0.78 + 0.1 * Math.sin(t * 17 + f) * Math.sin(t * 3.1 + f) + 0.07 * Math.sin(t * 7.3 + f * 2) + 0.05 * Math.sin(t * 2.2 + f);
-
-  function drawBat(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, flap: number, dir: number) {
-    const k = Math.sin(flap); // wing up/down
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(dir, 1);
-    ctx.fillStyle = "rgba(6,4,10,0.9)";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, s * 0.18, s * 0.28, 0, 0, TAU);
-    ctx.fill();
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.05);
-      const tipY = -k * s * 0.7;
-      ctx.quadraticCurveTo(side * s * 0.5, tipY - s * 0.35, side * s * 1.1, tipY);
-      // scalloped trailing edge
-      ctx.quadraticCurveTo(side * s * 0.85, tipY + s * 0.15, side * s * 0.7, tipY * 0.6 + s * 0.12);
-      ctx.quadraticCurveTo(side * s * 0.45, tipY * 0.4 + s * 0.2, side * s * 0.25, s * 0.12);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
+  const lanterns = bokehField(r, 5, ["#ff9a3c"], { y: [0.25, 0.4], size: [2, 4], a: [0.1, 0.14] });
   return {
     opacity: 1,
     blur: 4.5,
     draw(ctx, w, h, t, dt) {
       const u = h / 100;
-      // moon halo, slowly breathing, behind everything
-      ctx.globalCompositeOperation = "lighter";
-      stamp(ctx, glow("#ffd9a0"), moon.x * w, moon.y * h, moon.r * u * 5, 0.13 + 0.03 * Math.sin(t * 0.15));
-      ctx.globalCompositeOperation = "source-over";
       bg(ctx, w, h, t);
-      // clouds drift over the moon; their edges catch its light when close
-      for (const c of clouds) {
-        c.x += c.sp * dt * 0.1;
-        if (c.x > 1.25) c.x = -0.25;
-        const cx = c.x * w + parX(0.2, u);
-        const cy = c.y * h + parY(0.2, u);
-        const near = clamp01(1 - Math.hypot(c.x - moon.x, (c.y - moon.y) * (h / w)) * 4);
-        // long thin wisps: stretched soft puffs, dark, with a silver edge near the moon
-        for (const p of c.puffs) {
-          const px = cx + p.dx * u;
-          const py = cy + p.dy * u;
-          const rw = p.s * u * 3.2;
-          const rh = p.s * u * 0.9;
-          ctx.globalAlpha = c.a;
-          ctx.drawImage(glow("#141020"), px - rw, py - rh, rw * 2, rh * 2);
-          if (near > 0) {
-            ctx.globalCompositeOperation = "lighter";
-            ctx.globalAlpha = 0.07 * near;
-            ctx.drawImage(glow("#b8a8c8"), px - rw * 0.8, py - rh * 1.1, rw * 1.6, rh);
-            ctx.globalCompositeOperation = "source-over";
-          }
+      const mx = moon.x * w + parX(0, u);
+      const my = moon.y * h + parY(0, u);
+      ctx.globalCompositeOperation = "lighter";
+      stamp(ctx, glow("#d6dcff"), mx, my, 20 * u, 0.07 + 0.015 * Math.sin(t * 0.15));
+      stamp(ctx, glow("#f0f2ff"), mx, my, 5 * u, 0.1);
+      ctx.globalCompositeOperation = "source-over";
+      lanterns(ctx, w, h, t, dt);
+      for (const f of fog) {
+        f.x += (f.sp * dt) / 100 * (h / w);
+        if (f.x > 1.6) f.x = -0.6;
+        if (f.x < -0.6) f.x = 1.6;
+        const x = f.x * w + parX(0.5, u);
+        const y = f.y * h + parY(0.5, u);
+        const fw = f.wd * u;
+        const fh = f.ht * u;
+        ctx.globalAlpha = f.a;
+        ctx.drawImage(washSprite("#7c6cb0"), x - fw / 2, y - fh / 2, fw, fh);
+        // a band lights up silver where it crosses the moon
+        const near = clamp01(1 - Math.hypot((x - mx) / (fw * 0.5), (y - my) / (12 * u)));
+        if (near > 0) {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.globalAlpha = 0.06 * near;
+          ctx.drawImage(washSprite("#c8c0ec"), x - fw / 2, y - fh / 2, fw, fh);
+          ctx.globalCompositeOperation = "source-over";
         }
-      }
-      // bats: a small group crosses near the moon every 15 to 35 seconds
-      nextBats -= dt;
-      if (nextBats <= 0) {
-        nextBats = 15 + Math.random() * 20;
-        const dir = Math.random() < 0.5 ? 1 : -1;
-        const n = 1 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < n; i++)
-          bats.push({
-            x: dir > 0 ? -0.05 - i * 0.04 : 1.05 + i * 0.04,
-            y: moon.y + (Math.random() - 0.5) * 0.18,
-            dir,
-            sp: 0.035 + Math.random() * 0.015,
-            size: 0.9 + Math.random() * 0.7,
-            flap: Math.random() * TAU,
-            bob: Math.random() * TAU,
-            age: 0,
-          });
-      }
-      bats = bats.filter((b) => b.x > -0.2 && b.x < 1.2);
-      for (const b of bats) {
-        b.x += b.dir * b.sp * dt;
-        b.flap += dt * 9;
-        b.age += dt;
-        const y = b.y * h + Math.sin(b.age * 1.3 + b.bob) * 2 * u + Math.sin(b.flap) * 0.25 * u;
-        ctx.globalAlpha = 0.7;
-        drawBat(ctx, b.x * w + parX(0.5, u), y + parY(0.5, u), b.size * u, b.flap, b.dir);
-      }
-      ctx.globalAlpha = 1;
-      // mist rolling along the hills
-      for (const m of mist) {
-        m.x += m.sp * dt;
-        if (m.x > 1.2) m.x = -0.2;
-        if (m.x < -0.2) m.x = 1.2;
-        ctx.globalAlpha = m.a * (0.8 + 0.2 * Math.sin(t * 0.1 + m.s));
-        ctx.drawImage(glow("#7a68a0"), m.x * w - m.s * u * 1.5, m.y * h - m.s * u * 0.35, m.s * u * 3, m.s * u * 0.7);
-      }
-      // two carved pumpkins on the hill, candle-lit
-      for (const p of pumpkins) {
-        const x = p.x * w;
-        const y = h * (0.9 - 0.035 * Math.sin(p.x * 5.2 + 0.6) - 0.02 * Math.sin(p.x * 13 + 2)) - p.s * u * 0.35;
-        const s = p.s * u;
-        const fl = flicker(t, p.f);
-        ctx.globalCompositeOperation = "lighter";
-        stamp(ctx, glow("#ff9a3d"), x, y, s * 3.2, 0.16 * fl);
-        ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = 0.95;
-        ctx.fillStyle = "#1b0d05";
-        ctx.beginPath();
-        ctx.ellipse(x, y, s * 0.62, s * 0.46, 0, 0, TAU);
-        ctx.fill();
-        ctx.fillRect(x - s * 0.05, y - s * 0.62, s * 0.1, s * 0.2);
-        ctx.fillStyle = `rgba(255,170,70,${0.75 * fl})`;
-        for (const side of [-1, 1]) {
-          ctx.beginPath();
-          ctx.moveTo(x + side * s * 0.3, y - s * 0.05);
-          ctx.lineTo(x + side * s * 0.12, y - s * 0.05);
-          ctx.lineTo(x + side * s * 0.21, y - s * 0.22);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.beginPath();
-        ctx.moveTo(x - s * 0.32, y + s * 0.08);
-        ctx.quadraticCurveTo(x, y + s * 0.34, x + s * 0.32, y + s * 0.08);
-        ctx.quadraticCurveTo(x, y + s * 0.2, x - s * 0.32, y + s * 0.08);
-        ctx.fill();
       }
       ctx.globalAlpha = 1;
     },
