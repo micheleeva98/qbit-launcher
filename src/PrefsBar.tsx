@@ -143,10 +143,12 @@ export default function PrefsBar({ prefs, onChange }: { prefs: Prefs; onChange: 
             onChange={(e) => set("minSeeds", Math.max(0, Number(e.target.value) || 0))}
           />
         </label>
-        {active > 0 && (
-          <button type="button" className="link" onClick={() => onChange({ ...prefs, ...DEFAULT_ADVANCED })}>{t("Reset")}</button>
-        )}
-        <span className="muted small adv-note">{t("Strict filters skip releases whose name doesn't say. “Prefer SDR” only ranks. CAM copies are always skipped.")}</span>
+        <div className="adv-foot small">
+          <span className="muted">{t("Strict filters skip releases whose name doesn't say. “Prefer SDR” only ranks. CAM copies are always skipped.")}</span>
+          {active > 0 && (
+            <button type="button" className="link" onClick={() => onChange({ ...prefs, ...DEFAULT_ADVANCED })}>{t("Reset")}</button>
+          )}
+        </div>
       </div>
     )}
     </div>

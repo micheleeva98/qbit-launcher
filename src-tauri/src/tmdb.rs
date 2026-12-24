@@ -94,6 +94,20 @@ pub struct TmdbItem {
     /// TV only: the latest episode that has aired, and the next one scheduled
     pub last_aired: Option<AiredEpisode>,
     pub next_air: Option<AiredEpisode>,
+    /// Movies only
+    pub releases: Option<ReleaseInfo>,
+}
+
+/// Earliest release dates in any country (YYYY-MM-DD).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseInfo {
+    /// TMDB's main release date
+    pub first: Option<String>,
+    pub cinema: Option<String>,
+    /// Digital, or shown on TV
+    pub digital: Option<String>,
+    pub physical: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -461,6 +475,19 @@ struct ReleaseDate {
     release_date: String,
     #[serde(default)]
     certification: String,
+}
+
+fn release_info(first: Option<&str>, r: Option<&ReleaseDates>) -> ReleaseInfo {
+    let day = |s: &str| s.get(0..10).map(String::from);
+    let earliest = |kinds: &[u8]| {
+        r.iter()
+            .flat_map(|r| &r.results)
+            .flat_map(|c| &c.release_dates)
+            .filter(|d| kinds.contains(&d.kind))
+            .filter_map(|d| day(&d.release_date))
+            .min()
+    };
+    ReleaseInfo { first: first.and_then(day), cinema: earliest(&[2, 3]), digital: earliest(&[4, 6]), physical: earliest(&[5]) }
 }
 
 fn certification(r: &ReleaseDates, country: &str) -> Option<String> {
@@ -1045,6 +1072,7 @@ impl Tmdb {
         let trailer_key = pick_trailer(&d.videos.results, &lang_short);
         let is_tv = kind == "tv";
         let date = if is_tv { d.first_air_date.as_deref() } else { d.release_date.as_deref() };
+        let releases = (!is_tv).then(|| release_info(date, d.release_dates.as_ref()));
         let year = date.and_then(|s| s.get(0..4)).and_then(|y| y.parse().ok());
         let title = if is_tv { d.name.clone() } else { d.title.clone() }.unwrap_or_default();
         let original_title =
@@ -1091,6 +1119,7 @@ impl Tmdb {
             runtime: if is_tv { d.episode_run_time.first().copied() } else { d.runtime },
             last_aired: d.last_episode_to_air,
             next_air: d.next_episode_to_air,
+            releases,
             trailer_key,
             imdb_id: d.imdb_id.or(d.external_ids.imdb_id),
             tmdb_url: format!("https://www.themoviedb.org/{kind}/{id}"),
@@ -1213,6 +1242,21 @@ mod tests {
         assert_eq!(c.recommendations(7).await.unwrap()[0].id, 8);
         assert!(c.released_at_home(8, "2026-12-08").await.unwrap());
         assert!(!c.released_at_home(8, "2026-11-30").await.unwrap()); // only cinema by then
+    }
+
+    #[test]
+    fn release_info_takes_the_earliest_of_each_kind() {
+        let r: ReleaseDates = serde_json::from_str(
+            r#"{"results":[{"iso_3166_1":"US","release_dates":[{"type":1,"release_date":"2026-09-01T00:00:00.000Z"},{"type":3,"release_date":"2026-11-01T00:00:00.000Z"},{"type":4,"release_date":"2027-01-10T00:00:00.000Z"}]},
+                           {"iso_3166_1":"IT","release_dates":[{"type":3,"release_date":"2026-10-20T00:00:00.000Z"},{"type":4,"release_date":"2027-02-01T00:00:00.000Z"},{"type":5,"release_date":""}]}]}"#,
+        )
+        .unwrap();
+        let i = release_info(Some("2026-09-01"), Some(&r));
+        assert_eq!(i.first.as_deref(), Some("2026-09-01"));
+        assert_eq!(i.cinema.as_deref(), Some("2026-10-20")); // the premiere (type 1) doesn't count
+        assert_eq!(i.digital.as_deref(), Some("2027-01-10"));
+        assert_eq!(i.physical, None);
+        assert_eq!(release_info(Some(""), None), ReleaseInfo::default());
     }
 
     fn titled(id: i64, title: &str, orig: &str, year: i32) -> MovieHit {

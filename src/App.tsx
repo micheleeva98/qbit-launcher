@@ -365,18 +365,17 @@ export default function App() {
           )}
           {tvMode && <div className="tv-hint">{t("TV mode · arrows move · Enter selects · Esc goes back · F11 exits")}</div>}
 
-          {detailPage && prefsOpen && (
-            <PrefsEditor
-              prefs={settings.prefs}
-              onApply={(p) => {
-                setApplied((n) => n + 1);
-                savePrefs(p);
-              }}
-            />
-          )}
-
           <main className="content">
             <div className={`home-pane ${target?.kind === "id" || target?.kind === "tv" ? "has-back-overlay" : ""}`} style={{ display: view === "home" ? "block" : "none" }}>
+              {detailPage && prefsOpen && (
+                <PrefsEditor
+                  prefs={settings.prefs}
+                  onApply={(p) => {
+                    setApplied((n) => n + 1);
+                    savePrefs(p);
+                  }}
+                />
+              )}
               <PrefsAppliedContext.Provider value={applied}>
               <PageKeyContext.Provider value={`home:${stack.length}`}>
               <Fragment key={`${stack.length}:${JSON.stringify(target)}`}>

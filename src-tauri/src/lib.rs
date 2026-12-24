@@ -984,6 +984,7 @@ pub fn run() {
             tmdb_tv_fresh,
             library::queue_order,
             library::enable_queueing,
+            library::set_download_limit,
             library::watch_now,
             health_check,
             toggle_mini,

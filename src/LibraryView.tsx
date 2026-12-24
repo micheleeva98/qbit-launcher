@@ -1,3 +1,4 @@
+import { DOWN, label } from "./SpeedMenu";
 import { Icon } from "./Icon";
 import { formatRuntime } from "./MovieView";
 import { MenuItem, useContextMenu, useMovieMenu } from "./ContextMenu";
@@ -324,6 +325,7 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
         <div className="muted small" title={t("{n} seeds", { n: d.numSeeds })}>
           {Math.round(fileProgress * 100)}%
           {!d.complete && !d.paused && d.speed > 0 && ` · ${formatSpeed(d.speed)}`}
+          {!d.complete && d.dlLimit > 0 && ` (${t("max {s}", { s: label(Math.round(d.dlLimit / 1000)) })})`}
           {pos && ` · ${t("Stopped at {t}", { t: formatClock(pos.sec) })}`}
         </div>
         {isStalled(d) && !replacing && <div className="small warn-text">{t("No seeds and no progress. If it stays like this, another release is picked automatically (Settings).")}</div>}
@@ -365,7 +367,7 @@ export function MoreMenu({
   canKeep: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<"main" | "bad" | "remove">("main");
+  const [page, setPage] = useState<"main" | "bad" | "remove" | "speed">("main");
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -417,6 +419,7 @@ export function MoreMenu({
     ["other", t("Other problem")],
   ];
   const size = formatSize(d.mainFile?.size ?? d.size);
+  const limit = Math.round((d.dlLimit ?? 0) / 1000);
   return (
     <div className="more" ref={ref}>
       <button ref={btn} className="ghost xs more-btn" title={t("More actions")} onClick={() => (open ? close() : setOpen(true))}>⋮</button>
@@ -434,6 +437,11 @@ export function MoreMenu({
                   ⚡ {t("Watch now: download this first")}
                 </button>
               )}
+              {!d.completeAll && (
+                <button onClick={() => setPage("speed")}>
+                  <Icon name="speed" size={15} /> {limit ? t("Speed limit: {s}", { s: label(limit) }) : t("Limit download speed…")}
+                </button>
+              )}
               {d.sub?.state === "ok" && (
                 <button title={d.sub.info} onClick={act(() => nextSubtitle(d.hash))}>↻ {t("Out of sync? Next subtitle")}</button>
               )}
@@ -447,6 +455,18 @@ export function MoreMenu({
               <div className="more-sep" />
               <button className="danger-text" onClick={() => setPage("bad")}>{t("Bad release: block and replace…")}</button>
               <button className="danger-text" onClick={() => setPage("remove")}>🗑 {t("Remove…")}</button>
+            </>
+          )}
+          {page === "speed" && (
+            <>
+              <div className="more-head small muted">{t("Max speed for this download. The global limit still applies.")}</div>
+              {(DOWN.includes(limit) ? DOWN : [...DOWN, limit]).map((kbs) => (
+                <button key={kbs} aria-pressed={kbs === limit} onClick={act(run(() => api.setDownloadLimit(d.hash, kbs * 1000)))}>
+                  <span className="menu-tick">{kbs === limit && <Icon name="check" size={14} />}</span>
+                  {label(kbs)}
+                </button>
+              ))}
+              <button className="muted" onClick={() => setPage("main")}>← {t("Back")}</button>
             </>
           )}
           {page === "bad" && (

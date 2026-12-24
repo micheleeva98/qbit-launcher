@@ -982,6 +982,12 @@ pub async fn queue_order(state: State<'_, AppState>, hashes: Vec<String>) -> Cmd
 }
 
 /// Turn on qBittorrent's queue, so the Downloading order counts (asked in the UI).
+/// Limit one download's speed (bytes/s, 0 = no limit).
+#[tauri::command]
+pub async fn set_download_limit(state: State<'_, AppState>, hash: String, limit: i64) -> CmdResult<()> {
+    client(&state).await?.set_download_limit(&hash, limit).await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn enable_queueing(state: State<'_, AppState>) -> CmdResult<()> {
     client(&state).await?.enable_queueing().await.map_err(err)

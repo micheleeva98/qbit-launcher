@@ -6,6 +6,7 @@ import type { MovieHit } from "./api";
 import { useNav } from "./nav";
 import { useFeedbackCtx } from "./useFeedback";
 import { useWatchlistCtx } from "./useWatchlist";
+import { useWatched } from "./useWatched";
 import { useMovieMenu } from "./ContextMenu";
 
 /** One clickable poster: title, year and an optional extra line. */
@@ -52,10 +53,14 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
   const nav = useNav();
   const menu = useMovieMenu();
   const onList = useWatchlistCtx().has(m.id) && m.media !== "tv";
+  const watched = useWatched()(m.id) && m.media !== "tv";
   return (
     <div className="poster-cell" onContextMenu={(e) => menu(e, m)}>
       <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
-        {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter"><span><Icon name="film" size={26} /></span></div>}
+        <span className={`poster-pic ${watched ? "watched" : ""}`}>
+          {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter"><span><Icon name="film" size={26} /></span></div>}
+          {watched && <WatchedMark />}
+        </span>
         <span className="pt" title={m.title}>{m.title}</span>
         <span className="pc-meta">
           {m.year ?? "—"}
@@ -66,6 +71,15 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
       {sub && <div className="pc-why" title={sub}>{sub}</div>}
       {children && <div className="pc-actions">{children}</div>}
     </div>
+  );
+}
+
+/** The tick on posters of movies you've already watched. */
+export function WatchedMark() {
+  return (
+    <span className="watched-mark" role="img" aria-label={t("Already watched")} title={t("Already watched")}>
+      <Icon name="check" size={14} />
+    </span>
   );
 }
 

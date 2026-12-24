@@ -6,6 +6,8 @@ import { formatRuntime } from "./MovieView";
 import { formatSize } from "./api";
 import { MIN_SEEDS, useWatchlistCtx } from "./useWatchlist";
 import { useMovieMenu } from "./ContextMenu";
+import { WatchedMark } from "./Posters";
+import { useWatched } from "./useWatched";
 
 type Filter = "all" | "available" | "waiting";
 type Sort = "added" | "title" | "year";
@@ -13,6 +15,7 @@ type Sort = "added" | "title" | "year";
 export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void }) {
   const w = useWatchlistCtx();
   const fb = useFeedbackCtx();
+  const watched = useWatched();
   const menu = useMovieMenu();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
@@ -69,12 +72,13 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
       <div className="grid">
         {list.map((it) => (
           <div key={it.tmdbId} className={`tile ${it.found ? "hl-ok" : ""}`} onContextMenu={(e) => menu(e, { id: it.tmdbId, title: it.title, year: it.year, posterUrl: it.posterUrl })}>
-            <button className="tile-poster" onClick={() => onOpen(it.tmdbId)} title={t("Open {x}", { x: it.title })}>
+            <button className={`tile-poster ${watched(it.tmdbId) ? "watched" : ""}`} onClick={() => onOpen(it.tmdbId)} title={t("Open {x}", { x: it.title })}>
               {it.posterUrl ? <img src={it.posterUrl} alt="" /> : <div className="noposter"><span><Icon name="film" size={26} /></span><small>{it.title}</small></div>}
               <span className={`tile-badge ${it.found ? "ok" : ""}`}>
                 {w.checking === it.tmdbId ? t("Checking…") : it.found ? t("Available") : t("Waiting")}
               </span>
               {it.certification && <span className="tile-cert">{it.certification}</span>}
+              {watched(it.tmdbId) && <WatchedMark />}
             </button>
             <div className="tile-title" title={it.title}>{it.title}</div>
             <div className="muted small">

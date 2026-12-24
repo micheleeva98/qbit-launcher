@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Settings } from "./api";
 import { t } from "./i18n";
 
-const DOWN: number[] = [0, 1000, 2000, 5000, 10000, 20000, 50000];
+export const DOWN: number[] = [0, 1000, 2000, 5000, 10000, 20000, 50000];
 const UP: number[] = [50, 100, 250, 500, 1000, 0];
-const label = (kbs: number) => (kbs === 0 ? t("Unlimited") : kbs >= 1000 ? `${kbs / 1000} MB/s` : `${kbs} KB/s`);
+export const label = (kbs: number) => (kbs === 0 ? t("Unlimited") : kbs >= 1000 ? `${Math.round(kbs / 100) / 10} MB/s` : `${kbs} KB/s`);
 
 /** Footer popover: qBittorrent's download and upload speed limits. */
 export default function SpeedMenu({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => void }) {
