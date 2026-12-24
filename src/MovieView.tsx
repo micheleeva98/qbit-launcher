@@ -1,7 +1,7 @@
 import { t, tn } from "./i18n";
-import { IconButton } from "./Icon";
+import { Icon, IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
 import { mergeHits, searchTitle } from "./findTitle";
 import { LANGUAGE_NAMES } from "./parse";
@@ -133,8 +133,10 @@ export default function MovieView({
         <div className="notice muted">{t("Loading…")}</div>
       ) : (
         <>
-          <Hero movie={movie} />
-          <BestRelease key={movie.id} movie={movie} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
+          <Hero
+            movie={movie}
+            cta={(actions) => <BestRelease key={movie.id} movie={movie} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} actions={actions} />}
+          />
           <Cast movie={movie} />
           {movie.similar.length > 0 && (
             <section className="movie-section">
@@ -142,13 +144,15 @@ export default function MovieView({
               <PosterRow items={movie.similar} />
             </section>
           )}
+          <Credits movie={movie} />
         </>
       )}
     </div>
   );
 }
 
-export function Hero({ movie: m }: { movie: TmdbItem }) {
+/** Title, plot and actions over the artwork. `cta` puts the page's main action (download, play) in the action row. */
+export function Hero({ movie: m, cta }: { movie: TmdbItem; cta?: (actions: ReactNode) => ReactNode }) {
   const tv = m.mediaType === "tv";
   const wl = useWatchlistCtx();
   const onList = wl.has(m.id);
@@ -157,72 +161,88 @@ export function Hero({ movie: m }: { movie: TmdbItem }) {
   const fb = useFeedbackCtx();
   const seen = fb.isSeen(m.id);
   const hit = { id: m.id, title: m.title, originalTitle: m.originalTitle, year: m.year, posterUrl: m.posterUrl, overview: "", popularity: 0, voteCount: m.voteCount };
+  const actions = (
+    <>
+      {m.trailerKey && (
+        <button className="secondary" onClick={() => setTrailer(true)}>Trailer</button>
+      )}
+      {!tv && (
+        <>
+          <button className="secondary" onClick={() => (onList ? wl.remove(m.id) : wl.add(m))}>
+            <Icon name={onList ? "check" : "plus"} size={16} /> {onList ? t("On watchlist") : t("Watchlist")}
+          </button>
+          <span className="hero-rate">
+            <IconButton size="md" name="check" on={seen} title={seen ? t("Undo Seen") : t("Already watched: stop suggesting it, and use it for recommendations")} onClick={() => (seen ? fb.unsee(m.id) : fb.markSeen(hit))} />
+            <IconButton size="md" name="up" on={fb.rating(m.id) === "liked"} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))} />
+            <IconButton size="md" name="down" on={fb.rating(m.id) === "disliked"} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))} />
+          </span>
+        </>
+      )}
+    </>
+  );
   return (
     <div className="hero">
-      {m.backdropUrl && (
-        <div className="hero-art" key={m.backdropUrl} aria-hidden="true">
-          <FadeImg src={m.backdropUrl} />
-        </div>
-      )}
-      {m.posterUrl && <img className="poster" src={m.posterUrl} alt="" />}
-      <div className="hero-info">
-        <h1>
-          {m.title} {m.year && <span className="muted">({m.year})</span>}
-        </h1>
-        {m.originalTitle && m.originalTitle !== m.title && <div className="muted">{m.originalTitle}</div>}
-        <div className="meta small">
-          {m.certification && <span className="rating">{m.certification}</span>}
-          {m.voteCount > 0 && <span>★ {m.voteAverage.toFixed(1)}</span>}
-          {m.runtime && <span>{formatRuntime(m.runtime)}</span>}
-          {m.genreRefs.map((g) => (
-            <button key={g.id} className="chip" disabled={tv} onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
-          ))}
-        </div>
-        {m.crew.length > 0 && (
-          <div className="crew small">
-            {groupCrew(m.crew).map(([job, people]) => (
-              <span key={job}>
-                <span className="muted">{t(job)}: </span>
+      <HeroArt movie={m} />
+      <h1>{m.title}</h1>
+      {m.originalTitle && m.originalTitle !== m.title && <div className="muted">{m.originalTitle}</div>}
+      <div className="meta">
+        {m.year && <span>{m.year}</span>}
+        {m.runtime && <span>{formatRuntime(m.runtime)}</span>}
+        {m.certification && <span className="rating">{m.certification}</span>}
+        {m.voteCount > 0 && <span>★ {m.voteAverage.toFixed(1)}</span>}
+        {m.genreRefs.map((g) => (
+          <button key={g.id} className="link" disabled={tv} onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
+        ))}
+      </div>
+      <p className="overview">{m.overview || <span className="muted">{t("No plot available.")}</span>}</p>
+      {cta ? cta(actions) : <div className="hero-actions">{actions}</div>}
+      {trailer && m.trailerKey && <TrailerModal videoKey={m.trailerKey} onClose={() => setTrailer(false)} />}
+    </div>
+  );
+}
+
+/** Artwork behind the top of a page; the poster stands in when there's no wide image. */
+export function HeroArt({ movie: m }: { movie: Pick<TmdbItem, "backdropUrl" | "posterUrl"> }) {
+  const src = m.backdropUrl ?? m.posterUrl;
+  if (!src) return null;
+  return (
+    <div className={`hero-art ${m.backdropUrl ? "" : "from-poster"}`} key={src} aria-hidden="true">
+      <FadeImg src={src} />
+    </div>
+  );
+}
+
+/** Who made it, tags and outside links: the reference part, at the end of the page. */
+export function Credits({ movie: m }: { movie: TmdbItem }) {
+  const nav = useNav();
+  const tv = m.mediaType === "tv";
+  return (
+    <section className="credits">
+      {m.crew.length > 0 && (
+        <dl className="crew">
+          {groupCrew(m.crew).map(([job, people]) => (
+            <div key={job}>
+              <dt>{t(job)}</dt>
+              <dd>
                 {people.map((c, i) => (
                   <span key={c.id}>
                     {i > 0 && ", "}
                     <button className="link" onClick={() => nav.go({ kind: "person", id: c.id, name: c.name })}>{c.name}</button>
                   </span>
                 ))}
-              </span>
-            ))}
-          </div>
-        )}
-        <p className="overview">{m.overview || <span className="muted">{t("No plot available.")}</span>}</p>
-        <div className="hero-actions">
-          <div className="hero-main">
-          {m.trailerKey && (
-            <button className="secondary" onClick={() => setTrailer(true)}>▶ Trailer</button>
-          )}
-          {!tv && (<>
-          <button className="secondary" onClick={() => (onList ? wl.remove(m.id) : wl.add(m))}>
-            {onList ? `✓ ${t("On watchlist")}` : `+ ${t("Watchlist")}`}
-          </button>
-          <button className="secondary" title={t("Watched outside the app: no longer suggested, used for recommendations")} onClick={() => (seen ? fb.unsee(m.id) : fb.markSeen(hit))}>
-            {seen ? `✓ ${t("Seen")}` : t("Already watched")}
-          </button>
-          <IconButton size="md" name="up" on={fb.rating(m.id) === "liked"} title={t("Liked it / more like this")} onClick={() => (fb.rating(m.id) === "liked" ? fb.clearRating(m.id) : fb.like(hit))} />
-          <IconButton size="md" name="down" on={fb.rating(m.id) === "disliked"} title={t("Didn't like it / not interested")} onClick={() => (fb.rating(m.id) === "disliked" ? fb.clearRating(m.id) : fb.dislike(hit))} />
-          </>)}
-          </div>
-          <div className="hero-links">
-            <button className="ext-link" onClick={() => open(m.tmdbUrl)}>TMDB ↗</button>
-            {m.imdbId && <button className="ext-link" onClick={() => open(`https://www.imdb.com/title/${m.imdbId}/`)}>IMDb ↗</button>}
-            {!tv && <button className="ext-link" onClick={() => open(`https://letterboxd.com/tmdb/${m.id}/`)}>Letterboxd ↗</button>}
-          </div>
-        </div>
-        {m.collectionName && m.collectionId && (
-          <div className="small muted">{t("Part of {c}", { c: m.collectionName })}</div>
-        )}
-        {m.keywords.length > 0 && <Keywords keywords={m.keywords} tv={tv} />}
-        {trailer && m.trailerKey && <TrailerModal videoKey={m.trailerKey} onClose={() => setTrailer(false)} />}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {m.collectionName && m.collectionId && <div className="small muted">{t("Part of {c}", { c: m.collectionName })}</div>}
+      {m.keywords.length > 0 && <Keywords keywords={m.keywords} tv={tv} />}
+      <div className="hero-links">
+        <button className="ext-link" onClick={() => open(m.tmdbUrl)}>TMDB ↗</button>
+        {m.imdbId && <button className="ext-link" onClick={() => open(`https://www.imdb.com/title/${m.imdbId}/`)}>IMDb ↗</button>}
+        {!tv && <button className="ext-link" onClick={() => open(`https://letterboxd.com/tmdb/${m.id}/`)}>Letterboxd ↗</button>}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -247,7 +267,10 @@ function BestRelease({
   prefs,
   onPrefs,
   onStarted,
+  actions,
 }: {
+  /** the page's other actions, shown next to the main one */
+  actions: ReactNode;
   movie: TmdbItem;
   prefs: Prefs;
   onPrefs: (p: Prefs) => void;
@@ -346,60 +369,61 @@ function BestRelease({
     : t("{n} results, {m} are this movie", { n: unique, m: out.matchedCount });
 
   const nowPlaying = (have.length || pending) && (
-    <section className="best now">
-      <div className="best-head">
-        <h2>{have.some((d) => !d.complete) || pending ? t("Downloading") : t("In your library")}</h2>
-        <span className="muted small">{t("Play starts VLC as soon as enough is downloaded.")}</span>
-      </div>
+    <div className="now">
       {pending && !have.length && <div className="muted">{t("Starting the download…")}</div>}
       {have.map((d) => (
         <DownloadCard key={d.hash} d={d} highlight={false} compact />
       ))}
-      {!another && (
-        <button className="ghost sm" onClick={() => setAnother(true)}>
-          {t("Download a different release…")}
-        </button>
-      )}
-    </section>
+      <div className="hero-actions">
+        {actions}
+        {!another && (
+          <button className="link small" onClick={() => setAnother(true)}>
+            {t("Download a different release…")}
+          </button>
+        )}
+      </div>
+    </div>
   );
   if (!searching) return <>{nowPlaying}</>;
 
   return (
     <>
     {nowPlaying}
-    <section className="best">
-      <div className="best-head">
-        <h2>{have.length ? t("Other releases") : t("Best release for you")}</h2>
-        <span className="muted small">{status}</span>
+    <div className="release">
+      <div className="hero-actions">
+        {best ? (
+          <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
+            <Icon name="play" size={18} />
+            {starting === best.fileUrl ? t("Starting…") : t("Download & play")}
+          </button>
+        ) : (
+          search.running && <span className="finding" aria-live="polite">{status}</span>
+        )}
+        {!nowPlaying && actions}
       </div>
 
       {search.error && <div className="error">{search.error}</div>}
       {startError && <div className="error">{t("Couldn't start the download: {e}", { e: startError })}</div>}
 
       {best ? (
-        <div key={pickNote?.n ?? 0} className={`best-card ${pickNote ? "just-changed" : ""}`}>
-          <div className="best-main">
-            {pickNote && <div className="pick-note small">{pickNote.text}</div>}
-            <div className="best-desc">{describe(best) || t("Unknown format")}</div>
-            <div className="best-sub muted small">
-              {formatSize(best.fileSize)}
-              {best.mbps ? ` · ~${best.mbps.toFixed(1)} Mbps (${t("est.")})` : ""} · {tn(best.nbSeeders, "{n} seed", "{n} seeds")}
+        <div key={pickNote?.n ?? 0} className={`release-line ${pickNote ? "just-changed" : ""}`}>
+          {pickNote && <div className="pick-note small">{pickNote.text}</div>}
+          <div title={best.fileName}>
+            <b>{describe(best) || t("Unknown format")}</b>
+            <span className="muted">
+              {" · "}{formatSize(best.fileSize)} · {tn(best.nbSeeders, "{n} seed", "{n} seeds")}
               {best.reasons.length ? ` · ${best.reasons.join(" · ")}` : ""}
-            </div>
-            <div className="release-name muted small" title={best.fileName}>
-              {best.fileName}
-            </div>
-            <div>
-              <SkipRelease onSkip={() => block(best)} />
-            </div>
-          </div>
-          <button className="play-cta" disabled={!!starting} onClick={() => start(best)}>
-            <span className="play-cta-icon">▶</span>
-            <span>
-              {starting === best.fileUrl ? t("Starting…") : t("Download & play")}
-              <small>{formatSize(best.fileSize)} · {t("starts early, plays while downloading")}</small>
             </span>
-          </button>
+          </div>
+          <div className="release-links">
+            {out.ranked.length > 1 && (
+              <button className="link small" onClick={() => setShowAll(!showAll)}>
+                {showAll ? t("Hide other releases") : t("Show other releases ({n})", { n: out.ranked.length - 1 })}
+              </button>
+            )}
+            <SkipRelease onSkip={() => block(best)} />
+            {search.running && <span className="muted small">{status}</span>}
+          </div>
         </div>
       ) : null}
       {best && freeSpace != null && best.fileSize > 0 && best.fileSize + 2e9 > freeSpace ? (
@@ -410,9 +434,7 @@ function BestRelease({
           })}
         </div>
       ) : null}
-      {best ? null : search.running ? (
-        <div className="muted">{t("Waiting for results…")}</div>
-      ) : out.matchedCount === 0 ? (
+      {best || search.running ? null : out.matchedCount === 0 ? (
         <div className="notice-inline">
           {t("No release of this movie was found by your plugins")}
           {unique ? ` (${t("{n} results were other titles, TV, CAM or had no seeds", { n: unique })})` : ""}.{" "}
@@ -437,11 +459,6 @@ function BestRelease({
         </div>
       )}
 
-      {out.ranked.length > 1 && (
-        <button className="link small" onClick={() => setShowAll(!showAll)}>
-          {showAll ? t("Hide other releases") : t("Show other releases ({n})", { n: out.ranked.length - 1 })}
-        </button>
-      )}
       {showAll && (
         <table className="alt-table">
           <tbody>
@@ -463,7 +480,7 @@ function BestRelease({
           </tbody>
         </table>
       )}
-    </section>
+    </div>
     </>
   );
 }

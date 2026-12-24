@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { FormEvent, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PageKeyContext, rowScroll } from "./scrollMemory";
 import { ContextMenuProvider } from "./ContextMenu";
@@ -35,6 +36,7 @@ import { useStored } from "./stored";
 import Backdrop from "./Backdrop";
 import { resolveTheme } from "./seasons";
 import "./App.css";
+import "./look.css";
 
 type View = "home" | "library" | "watchlist" | "watched" | "settings" | "health";
 
@@ -55,11 +57,14 @@ export default function App() {
   const scrollKey = view === "home" ? `home:${stack.length}` : view;
   const scrollPos = useRef(new Map<string, number>());
   const shownKey = useRef(scrollKey);
+  // the bar is see-through at the top of a page and solid once content slides under it
+  const [scrolled, setScrolled] = useState(false);
   useLayoutEffect(() => {
     const el = document.querySelector<HTMLElement>(".content");
     if (!el) return;
     const want = scrollPos.current.get(scrollKey) ?? 0;
     shownKey.current = scrollKey;
+    setScrolled(want > 40);
     // The page may still be loading or re-rendering: keep the position for
     // ~1.5 s (until you scroll yourself), so it lands once the page is tall enough.
     let frames = 0;
@@ -71,6 +76,7 @@ export default function App() {
     apply();
     const onScroll = () => {
       if (shownKey.current === scrollKey) scrollPos.current.set(scrollKey, el.scrollTop);
+      setScrolled(el.scrollTop > 40);
     };
     // stop fighting the user once they scroll themselves
     const stop = () => cancelAnimationFrame(raf);
@@ -294,9 +300,9 @@ export default function App() {
   const active = downloads.items.filter((d) => !d.complete).length;
   const readyCount = downloads.items.filter((d) => d.ready?.ready && !d.complete).length;
   const found = watchlist.items.filter((w) => w.found).length;
-  const tab = (v: View, label: React.ReactNode, title?: string) => (
+  const tab = (v: View, label: React.ReactNode, title?: string, cls = "") => (
     <button
-      className={`tab ${view === v ? "on" : ""}`}
+      className={`tab ${cls} ${view === v ? "on" : ""}`}
       title={title}
       onClick={() => {
         if (v === "home" && view === "home") setTarget(null);
@@ -320,19 +326,14 @@ export default function App() {
         <div className="app">
           <Backdrop theme={bgTheme} />
           <TonightPrecheck />
-          <header className="topbar">
+          <header className={`topbar ${scrolled ? "solid" : ""}`}>
             <div className="brand" onClick={() => { setTarget(null); setView("home"); }}><span>qBit Launcher</span></div>
-            <form className="searchbar" onSubmit={submit}>
-              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
-              <button type="submit">{t("Search")}</button>
-            </form>
-            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
             <nav>
-              {tab("home", <><span className="tab-icon">⌂</span><span className="tab-label">{t("Home")}</span></>, t("Home"))}
+              {tab("home", t("Home"))}
               {tab(
                 "library",
                 <>
-                  <span className="tab-icon">▤</span><span className="tab-label">{t("Library")}</span>
+                  {t("Library")}
                   {active > 0 && <span className={`count ${readyCount ? "ready" : ""}`}>{active}</span>}
                 </>,
                 t("Library"),
@@ -340,15 +341,23 @@ export default function App() {
               {tab(
                 "watchlist",
                 <>
-                  <span className="tab-icon">☆</span><span className="tab-label">{t("Watchlist")}</span>
+                  {t("Watchlist")}
                   {found > 0 && <span className="count ready">{found}</span>}
                 </>,
                 t("Watchlist"),
               )}
-              {tab("watched", <><span className="tab-icon">✓</span><span className="tab-label">{t("Watched")}</span></>, t("Watched"))}
-              <AlertsButton onOpenShow={() => setView("home")} />
-              {tab("settings", "⚙", t("Settings"))}
+              {tab("watched", t("Watched"))}
             </nav>
+            <form className="searchbar" onSubmit={submit}>
+              <Icon name="search" size={17} />
+              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
+              <button type="submit" className="sr-only" tabIndex={-1}>{t("Search")}</button>
+            </form>
+            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
+            <div className="top-tools">
+              <AlertsButton onOpenShow={() => setView("home")} />
+              {tab("settings", <Icon name="settings" size={18} />, t("Settings"), "tab-ic")}
+            </div>
           </header>
           <UpdateBanner />
           {downloads.connection === "disconnected" && (
@@ -372,7 +381,7 @@ export default function App() {
               <PageKeyContext.Provider value={`home:${stack.length}`}>
               <Fragment key={`${stack.length}:${JSON.stringify(target)}`}>
               {target && (
-                <button className="ghost sm back" onClick={nav.back}>← {t("Back")}</button>
+                <button className="ghost sm back" onClick={nav.back}><Icon name="back" size={16} /> {t("Back")}</button>
               )}
               {target?.kind === "tv" ? (
                 <ShowView

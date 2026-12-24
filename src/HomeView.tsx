@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
-import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation, today } from "./api";
+import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation, TmdbItem, today } from "./api";
 import { nextEpisode } from "./tv";
 import { Target, useNav } from "./nav";
 import { Poster, PosterRow, SkeletonRow, SuggestionActions } from "./Posters";
@@ -9,10 +9,11 @@ import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
+import { formatRuntime, HeroArt } from "./MovieView";
 import ContinueRow from "./ContinueRow";
 import { continueEntries } from "./continue";
 import { continueKey, dismissContinue, isDismissed, useDismissed } from "./dismissed";
-import { IconButton } from "./Icon";
+import { Icon, IconButton } from "./Icon";
 import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
@@ -33,6 +34,47 @@ function RowTitle({ title, to }: { title: string; to: Target }) {
       <button className="row-title" title={t("See all")} onClick={() => nav.go(to)}>{title}</button>
       <button className="ghost xs" onClick={() => nav.go(to)}>{t("See all")} →</button>
     </h2>
+  );
+}
+
+/** Today's movie on top of Home: one of the first few suggestions, a different one each day. */
+function Featured({ items, because }: { items: MovieHit[] | null; because: boolean }) {
+  const nav = useNav();
+  const fb = useFeedbackCtx();
+  const wl = useWatchlistCtx();
+  const pool = (items ?? []).filter((m) => !fb.hidden(m.id) && m.posterUrl).slice(0, 7);
+  const hit = pool.length ? pool[Math.floor(Date.now() / 86400_000) % pool.length] : null;
+  // what it showed last time, until the details arrive
+  const [movie, setMovie] = useStored<TmdbItem | null>("home.featured", null);
+  useEffect(() => {
+    if (!hit || movie?.id === hit.id) return;
+    let alive = true;
+    api.tmdbMovie(hit.id).then((m) => alive && setMovie(m)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [hit?.id]);
+  if (!movie || (hit && fb.hidden(movie.id))) return null;
+  const onList = wl.has(movie.id);
+  const reason = because ? (hit as Recommendation | null)?.because : null;
+  return (
+    <section className="hero featured">
+      <HeroArt movie={movie} />
+      <h1>{movie.title}</h1>
+      <div className="meta">
+        {movie.year && <span>{movie.year}</span>}
+        {movie.runtime && <span>{formatRuntime(movie.runtime)}</span>}
+        {movie.voteCount > 0 && <span>★ {movie.voteAverage.toFixed(1)}</span>}
+        {reason && hit?.id === movie.id && <span>{t("Similar to {x}", { x: reason })}</span>}
+      </div>
+      <p className="overview">{movie.overview}</p>
+      <div className="hero-actions">
+        <button className="play-cta" onClick={() => nav.go({ kind: "id", id: movie.id })}>{t("Open")}</button>
+        <button className="secondary" onClick={() => (onList ? wl.remove(movie.id) : wl.add(movie))}>
+          <Icon name={onList ? "check" : "plus"} size={16} /> {onList ? t("On watchlist") : t("Watchlist")}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -244,6 +286,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
   return (
     <div className="discover">
+      <Featured items={recs ?? rows[1]} because={!!recs?.length} />
       {genres.length > 0 && (
         <ScrollRow id="genres" className="chip-row">
           {genres.map((g) => (

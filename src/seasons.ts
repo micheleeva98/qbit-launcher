@@ -12,9 +12,9 @@ export interface Season {
 
 /** [month (1-12), day] from, to, inclusive; a range can wrap the new year. */
 const SEASONS: (Season & { from: [number, number]; to: [number, number] })[] = [
-  { key: "christmas", title: "🎄 Christmas movies", keyword: "christmas", from: [11, 25], to: [1, 6] },
-  { key: "halloween", title: "🎃 Halloween movies", keyword: "halloween", from: [10, 1], to: [11, 2] },
-  { key: "valentine", title: "💘 Valentine's Day movies", keyword: "valentine's day", from: [2, 1], to: [2, 14] },
+  { key: "christmas", title: "Christmas movies", keyword: "christmas", from: [11, 25], to: [1, 6] },
+  { key: "halloween", title: "Halloween movies", keyword: "halloween", from: [10, 1], to: [11, 2] },
+  { key: "valentine", title: "Valentine's Day movies", keyword: "valentine's day", from: [2, 1], to: [2, 14] },
 ];
 
 /** The season `now` falls in (local date), if any. */

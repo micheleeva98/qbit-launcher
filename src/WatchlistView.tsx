@@ -1,5 +1,5 @@
 import { locale, t, tn } from "./i18n";
-import { Icon } from "./Icon";
+import { Icon, IconButton } from "./Icon";
 import { useFeedbackCtx } from "./useFeedback";
 import { useState } from "react";
 import { formatRuntime } from "./MovieView";
@@ -70,7 +70,7 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
         {list.map((it) => (
           <div key={it.tmdbId} className={`tile ${it.found ? "hl-ok" : ""}`} onContextMenu={(e) => menu(e, { id: it.tmdbId, title: it.title, year: it.year, posterUrl: it.posterUrl })}>
             <button className="tile-poster" onClick={() => onOpen(it.tmdbId)} title={t("Open {x}", { x: it.title })}>
-              {it.posterUrl ? <img src={it.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{it.title}</small></div>}
+              {it.posterUrl ? <img src={it.posterUrl} alt="" /> : <div className="noposter"><span><Icon name="film" size={26} /></span><small>{it.title}</small></div>}
               <span className={`tile-badge ${it.found ? "ok" : ""}`}>
                 {w.checking === it.tmdbId ? t("Checking…") : it.found ? t("Available") : t("Waiting")}
               </span>
@@ -88,7 +88,6 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
                   : t("Not checked yet")}
             </div>
             <div className="tile-actions">
-              <button className="ghost xs" onClick={() => onOpen(it.tmdbId)}>{t("Open")}</button>
               <button
                 className="ghost xs seen-btn"
                 title={t("Already watched: moves it to Watched and off the watchlist")}
@@ -99,10 +98,7 @@ export default function WatchlistView({ onOpen }: { onOpen: (id: number) => void
               >
                 <Icon name="check" size={13} /> {t("Seen")}
               </button>
-              <button className="ghost danger xs" title={t("Remove from the watchlist")} onClick={() => w.remove(it.tmdbId)}>
-                <span className="ic">✕</span>
-                {t("Remove")}
-              </button>
+              <IconButton name="x" title={t("Remove from the watchlist")} onClick={() => w.remove(it.tmdbId)} />
             </div>
           </div>
         ))}
