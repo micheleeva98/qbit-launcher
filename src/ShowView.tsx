@@ -1,14 +1,15 @@
+import { Icon } from "./Icon";
 import { day, t, tn } from "./i18n";
 import { formatDuration } from "./ready";
 import { DownloadCard, LibCtx } from "./LibraryView";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { LANGUAGE_NAMES } from "./parse";
 import { getShowLangs, setShowLangs, ShowLangs, withShowLangs } from "./showPrefs";
 import { useFollowsCtx } from "./useFollows";
 import { useBlocklistCtx } from "./useBlocklist";
 import { api, Episode, epKey, formatSize, TmdbItem, today } from "./api";
 import LoadError from "./LoadError";
-import { BLOCKER_LABEL, Hero, RELAX } from "./MovieView";
+import { BLOCKER_LABEL, Credits, Hero, RELAX } from "./MovieView";
 import { describe, episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
 import { libraryEpisodes, packWith, queueNextEpisode, tvMeta } from "./tv";
 import { useDownloadsCtx } from "./useDownloads";
@@ -153,8 +154,10 @@ export default function ShowView({
 
   return (
     <>
-      <Hero movie={show} />
-      <ShowBar show={show} langs={langs} prefs={prefs} onLangs={saveLangs} />
+      <Hero
+        movie={show}
+        cta={(actions) => <ShowBar show={show} langs={langs} prefs={prefs} onLangs={saveLangs} actions={actions} />}
+      />
       {active.length > 0 && (
         <section className="best now">
           {active.map((d) => (
@@ -211,7 +214,7 @@ export default function ShowView({
               return (
                 <div key={k} className={`ep ${seen ? "ep-seen" : ""}`}>
                   <div className="ep-row">
-                    {e.stillUrl ? <img className="ep-still" src={e.stillUrl} alt="" loading="lazy" /> : <div className="ep-still noposter">📺</div>}
+                    {e.stillUrl ? <img className="ep-still" src={e.stillUrl} alt="" loading="lazy" /> : <div className="ep-still noposter"><Icon name="tv" size={22} /></div>}
                     <div className="ep-info">
                       <div className="ep-title">
                         <span className="muted">{e.episode}.</span> {e.name}
@@ -260,6 +263,7 @@ export default function ShowView({
           </div>
         )}
       </section>
+      <Credits movie={show} />
     </>
   );
 }
@@ -267,17 +271,18 @@ export default function ShowView({
 const LANGS = Object.entries(LANGUAGE_NAMES);
 
 /** Follow (new episode alerts, optional auto-download) and this show's languages. */
-function ShowBar({ show, langs, prefs, onLangs }: { show: TmdbItem; langs: ShowLangs; prefs: Prefs; onLangs: (l: ShowLangs) => void }) {
+function ShowBar({ show, langs, prefs, onLangs, actions }: { actions: ReactNode; show: TmdbItem; langs: ShowLangs; prefs: Prefs; onLangs: (l: ShowLangs) => void }) {
   const follows = useFollowsCtx();
   const f = follows.shows.find((x) => x.id === show.id);
   const name = (c: string) => t(LANGUAGE_NAMES[c] ?? c);
   return (
     <section className="show-bar">
       <div className="show-follow">
+        {actions}
         {f ? (
           <>
-            <button className="secondary sm on" title={t("Stop following: no more alerts for this show")} onClick={() => follows.unfollow(show.id)}>
-              🔔 {t("Following")}
+            <button className="secondary on" title={t("Stop following: no more alerts for this show")} onClick={() => follows.unfollow(show.id)}>
+              <Icon name="bell" size={15} /> {t("Following")}
             </button>
             <label className="check small">
               <input type="checkbox" checked={f.autoDownload} onChange={(e) => follows.setAuto(show.id, e.target.checked)} />
@@ -285,8 +290,8 @@ function ShowBar({ show, langs, prefs, onLangs }: { show: TmdbItem; langs: ShowL
             </label>
           </>
         ) : (
-          <button className="secondary sm" title={t("Get an alert in the app when a new episode airs")} onClick={() => follows.follow(show)}>
-            🔕 {t("Follow")}
+          <button className="secondary" title={t("Get an alert in the app when a new episode airs")} onClick={() => follows.follow(show)}>
+            <Icon name="bell" size={15} /> {t("Follow")}
           </button>
         )}
         {show.nextAir && (

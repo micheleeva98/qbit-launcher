@@ -1,20 +1,57 @@
 name: release
 
-# Push a tag like v0.5.0 to publish a GitHub Release with the installers.
+# Publishes a GitHub Release with the installers when a merge to main raises
+# the version in tauri.conf.json. A main push whose version is already released
+# does nothing. Pushing a tag like v0.5.0 (or creating the release on the
+# website) still works. Installed apps update themselves from the new release.
 # Auto-update: with the secret TAURI_SIGNING_PRIVATE_KEY set, the installer is
 # signed and a latest.json feed is attached to the release. Installed apps read
 # https://github.com/micheleeva98/qbit-launcher/releases/latest/download/latest.json
 # (works because the repo is public).
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+
+# one release at a time; a second run then sees the first one's release
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          publish=true
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases" --paginate -q '.[] | select(.draft | not) | .tag_name' > released
+            if grep -qxF "$tag" released; then publish=false; fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "$tag publish=$publish"
+
   release:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
     runs-on: windows-latest
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +63,7 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - run: npm test
 
       - name: Build (signed for auto-update when the key is set)
         shell: bash
@@ -35,6 +73,10 @@ jobs:
         run: |
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          elif [ "$GITHUB_REF_TYPE" = branch ]; then
+            # without latest.json the newest release would break everyone's auto-update
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY not set: not publishing"
+            exit 1
           else
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY not set: building without auto-update files"
             npx tauri build
@@ -45,7 +87,7 @@ jobs:
         run: |
           set -e
           mkdir out
-          ver="${GITHUB_REF_NAME#v}"
+          ver="${TAG#v}"
           # No spaces in asset names (GitHub would rename them and break the update URL).
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/qBit-Launcher_${ver}_x64-setup.exe"
           cp src-tauri/target/release/bundle/msi/*.msi "out/qBit-Launcher_${ver}_x64.msi"
@@ -56,7 +98,7 @@ jobs:
           (cd portable && 7z a -tzip "../out/qBit-Launcher_${ver}_x64-portable.zip" "qBit Launcher" >/dev/null)
           sig=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe.sig 2>/dev/null || true)
           if [ -n "$sig" ]; then
-            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/qBit-Launcher_${ver}_x64-setup.exe"
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/qBit-Launcher_${ver}_x64-setup.exe"
             node -e '
               const fs = require("fs");
               const [ver, sigFile, url] = process.argv.slice(1);
@@ -76,8 +118,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # The release may already exist if it was created on the GitHub website.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --generate-notes out/*
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes out/*
           fi

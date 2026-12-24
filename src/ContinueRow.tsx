@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import { useDownloadsCtx } from "./useDownloads";
 import { useFeedbackCtx } from "./useFeedback";
 import { continueKey, dismissContinue, isDismissed, useDismissed } from "./dismissed";
-import { IconButton } from "./Icon";
+import { Icon, IconButton } from "./Icon";
 
 export default function ContinueRow() {
   const { items, refresh } = useDownloadsCtx();
@@ -46,8 +46,8 @@ function ContinueCard({ e, onPlayed }: { e: Entry; onPlayed: () => void }) {
   return (
     <div className="cw-card">
       <button className="cw-art" onClick={play(false)} title={e.pos ? t("Resume at {t}", { t: formatClock(e.pos.sec) }) : t("Play")}>
-        {m.backdropUrl || m.posterUrl ? <img src={m.backdropUrl ?? m.posterUrl!} alt="" loading="lazy" /> : <div className="noposter">🎬</div>}
-        <span className="tile-play"><span className="tile-play-btn">▶</span></span>
+        {m.backdropUrl || m.posterUrl ? <img src={m.backdropUrl ?? m.posterUrl!} alt="" loading="lazy" /> : <div className="noposter"><Icon name="film" size={24} /></div>}
+        <span className="tile-play"><span className="tile-play-btn"><Icon name="play" size={20} /></span></span>
         {e.pos && <span className="cw-bar"><span style={{ width: `${pct}%` }} /></span>}
       </button>
       <span className="cw-dismiss">

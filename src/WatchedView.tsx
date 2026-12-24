@@ -1,6 +1,6 @@
 import { ReactNode, useMemo, useState } from "react";
 import { useMovieMenu } from "./ContextMenu";
-import { IconButton, RatingBadge } from "./Icon";
+import { Icon, IconButton, RatingBadge } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { FadeImg } from "./Posters";
 import { useNav } from "./nav";
@@ -30,8 +30,8 @@ export default function WatchedView() {
   const [mode, setMode] = useState<"list" | "stats">("list");
   const toggle = (
     <div className="seg">
-      <button className={mode === "list" ? "on" : ""} onClick={() => setMode("list")}>✓ {t("Watched")}</button>
-      <button className={mode === "stats" ? "on" : ""} onClick={() => setMode("stats")}>📊 {t("Stats")}</button>
+      <button className={mode === "list" ? "on" : ""} onClick={() => setMode("list")}>{t("Watched")}</button>
+      <button className={mode === "stats" ? "on" : ""} onClick={() => setMode("stats")}>{t("Stats")}</button>
     </div>
   );
   return mode === "list" ? (
@@ -121,7 +121,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
       <div key={`${tv ? "tv" : "m"}-${r.id}`} className="tile wtile" onContextMenu={(e) => menu(e, { ...hit(r), media: tv ? "tv" : undefined })}>
         <div className="wposter">
         <button className="tile-poster" onClick={() => nav.go(tv ? { kind: "tv", id: r.id } : { kind: "id", id: r.id })} title={t("Open {x}", { x: r.title })}>
-          {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter"><span>🎬</span><small>{r.title}</small></div>}
+          {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter"><span><Icon name="film" size={26} /></span><small>{r.title}</small></div>}
           {tv && <span className="tile-badge">{t("TV · {n} ep.", { n: r.episodes! })}</span>}
           {v && !tv && <RatingBadge v={v} />}
         </button>
@@ -170,7 +170,7 @@ function WatchedList({ toggle }: { toggle: ReactNode }) {
           <ScrollRow>
             {unrated.slice(0, 20).map((r) => (
               <div key={r.id} className="rate-card">
-                {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter">🎬</div>}
+                {r.posterUrl ? <FadeImg src={r.posterUrl} /> : <div className="noposter"><Icon name="film" size={24} /></div>}
                 <div className="rate-card-title" title={r.title}>{r.title}</div>
                 <div className="rate-group">
                   <IconButton name="up" title={t("Liked it")} onClick={() => fb.like(hit(r))} />

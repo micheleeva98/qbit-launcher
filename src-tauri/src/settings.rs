@@ -57,6 +57,8 @@ pub struct Settings {
     pub ui_language: String,
     /// Background theme: "auto" (by date), "off", or a theme key (see src/seasons.ts)
     pub background_theme: String,
+    /// Animate the background even when Windows animations are off
+    pub animate_backdrop: bool,
     /// Phone page: a small web server on the home network (see phone.rs)
     pub phone_page: bool,
     /// The secret in the phone page's address
@@ -132,6 +134,7 @@ impl Default for Settings {
             auto_next_episode: true,
             ui_language: String::new(),
             background_theme: "auto".into(),
+            animate_backdrop: true,
             phone_page: false,
             phone_key: String::new(),
             defaults_version: DEFAULTS_VERSION,

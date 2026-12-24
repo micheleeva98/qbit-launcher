@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { Settings } from "./api";
 import { t } from "./i18n";
@@ -22,7 +23,7 @@ export default function SpeedMenu({ settings, onSave }: { settings: Settings; on
   return (
     <div className="speed" ref={ref}>
       <button className={`ghost xs ${down ? "on" : ""}`} title={t("Speed limits")} onClick={() => setOpen(!open)}>
-        ⇅ {down ? `↓ ${label(down)}` : <span className="dock-label">{t("Speed")}</span>}
+        <Icon name="speed" size={16} />{down ? ` ${label(down)}` : null}
       </button>
       {open && (
         <div className="speed-pop">

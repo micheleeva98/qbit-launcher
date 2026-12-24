@@ -7,7 +7,8 @@ import { moveCamera, SCENES } from "./backdropScenes";
 // It sits at z-index -1 inside .app (an isolated stacking context): above the
 // app's background, below everything else, so it shows in the gaps between
 // panels. Stops while the window is hidden (requestAnimationFrame pauses);
-// with reduced motion (Windows "Animation effects" off) it draws one still frame.
+// with reduced motion (Windows "Show animations" off) it draws one still frame,
+// unless the "Animate the background" setting (animate) overrides that.
 //
 // A scene doesn't pop in: it comes into focus (fades in while the blur and a
 // slight zoom settle), and switching themes cross-fades the two scenes.
@@ -19,7 +20,7 @@ const LEAVE_MS = 1800;
 
 type Layer = { theme: ThemeKey; leaving: boolean };
 
-export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
+export default memo(function Backdrop({ theme, animate }: { theme: ThemeKey | null; animate: boolean }) {
   const [layers, setLayers] = useState<Layer[]>(() => (theme ? [{ theme, leaving: false }] : []));
 
   useEffect(() => {
@@ -34,13 +35,13 @@ export default memo(function Backdrop({ theme }: { theme: ThemeKey | null }) {
   return (
     <>
       {layers.map((l) => (
-        <SceneCanvas key={l.theme} theme={l.theme} leaving={l.leaving} />
+        <SceneCanvas key={l.theme} theme={l.theme} leaving={l.leaving} animate={animate} />
       ))}
     </>
   );
 });
 
-function SceneCanvas({ theme, leaving }: { theme: ThemeKey; leaving: boolean }) {
+function SceneCanvas({ theme, leaving, animate }: { theme: ThemeKey; leaving: boolean; animate: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -53,7 +54,8 @@ function SceneCanvas({ theme, leaving }: { theme: ThemeKey; leaving: boolean }) 
     // Windows display scale: the canvas itself is low resolution on purpose.
     cv.style.setProperty("--bd-opacity", String(scene.opacity));
     cv.style.setProperty("--bd-blur", `${scene.blur ?? BLUR}px`);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const still = { get matches() { return !animate && media.matches; } };
 
     let w = 0;
     let h = 0;
@@ -108,16 +110,16 @@ function SceneCanvas({ theme, leaving }: { theme: ThemeKey; leaving: boolean }) 
     }
     restart();
     window.addEventListener("resize", onResize);
-    still.addEventListener("change", restart);
+    media.addEventListener("change", restart);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
-      still.removeEventListener("change", restart);
+      media.removeEventListener("change", restart);
     };
-  }, [theme]);
+  }, [theme, animate]);
 
   return (
-    <div className={leaving ? "backdrop-layer leaving" : "backdrop-layer"} aria-hidden="true">
+    <div className={`backdrop-layer${leaving ? " leaving" : ""}${animate ? " animate" : ""}`} aria-hidden="true">
       <canvas ref={ref} className="backdrop" />
     </div>
   );

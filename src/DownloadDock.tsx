@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useState } from "react";
 import { Settings } from "./api";
 import SpeedMenu from "./SpeedMenu";
@@ -46,16 +47,16 @@ export default function DownloadDock({
       <div className="dock-side">
         {shown.length > 0 && (
           <>
-            <button className="ghost xs" title={t("Open library")} onClick={onOpenLibrary}>▤ <span className="dock-label">{t("Open library")}</span></button>
-            {!hidden && <button className="ghost xs" title={t("Hide the downloads from this bar")} onClick={() => setHidden(true)}>{t("Hide")}</button>}
+            <button className="ghost xs" title={t("Open library")} onClick={onOpenLibrary}><Icon name="library" size={16} /></button>
+            {!hidden && <button className="ghost xs" title={t("Hide the downloads from this bar")} onClick={() => setHidden(true)}><Icon name="chevronDown" size={16} /></button>}
           </>
         )}
         <SpeedMenu settings={settings} onSave={onSaveSettings} />
         <button className={`ghost xs ${mini ? "on" : ""}`} title={t("Mini window: download progress, always on top")} onClick={onToggleMini}>
-          ⧉ <span className="dock-label">{t("Mini window")}</span>
+          <Icon name="mini" size={16} />
         </button>
         <button className={`ghost xs ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={onToggleTv}>
-          📺 <span className="dock-label">{t("TV mode")}</span>
+          <Icon name="tv" size={16} />
         </button>
       </div>
     </footer>
@@ -81,7 +82,7 @@ function DockItem({ d }: { d: DownloadView }) {
   };
   return (
     <div className={`dock-item ${ready ? "is-ready" : ""}`}>
-      {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter">🎬</div>}
+      {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter"><Icon name="film" size={24} /></div>}
       <div className="dock-info">
         <button className="link dock-title" title={displayTitle(d)} onClick={open}>{displayTitle(d)}</button>
         <div className="dock-bar"><div style={{ width: `${pct}%` }} /></div>
@@ -90,7 +91,7 @@ function DockItem({ d }: { d: DownloadView }) {
         </div>
       </div>
       <button className={ready ? "play-cta small-cta" : "secondary"} disabled={!m} onClick={play} title={ready ? "" : t("Play anyway")}>
-        ▶
+        <Icon name="play" size={14} />
       </button>
     </div>
   );

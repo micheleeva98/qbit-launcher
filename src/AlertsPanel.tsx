@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { day, locale, t } from "./i18n";
 import { useNav } from "./nav";
@@ -27,8 +28,8 @@ export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void })
   };
   return (
     <div className="alerts" ref={ref}>
-      <button className={`tab ${open ? "on" : ""}`} title={t("New episodes of shows you follow")} onClick={toggle}>
-        🔔{f.unread > 0 && <span className="count ready">{f.unread}</span>}
+      <button className={`tab tab-ic ${open ? "on" : ""}`} title={t("New episodes of shows you follow")} onClick={toggle}>
+        <Icon name="bell" size={18} />{f.unread > 0 && <span className="count ready">{f.unread}</span>}
       </button>
       {open && (
         <div className="alerts-panel">
@@ -38,12 +39,12 @@ export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void })
           </div>
           {f.alerts.length === 0 ? (
             <div className="muted small">
-              {f.shows.length ? t("Nothing new yet. Shows are checked every 6 hours while the app is open.") : t("Follow a TV show (🔕 Follow on its page) to get alerts here when new episodes air.")}
+              {f.shows.length ? t("Nothing new yet. Shows are checked every 6 hours while the app is open.") : t("Follow a TV show (Follow on its page) to get alerts here when new episodes air.")}
             </div>
           ) : (
             f.alerts.map((a) => (
               <div key={a.id} className={`alert-row ${a.read ? "" : "unread"}`}>
-                {a.posterUrl ? <img src={a.posterUrl} alt="" /> : <div className="noposter">📺</div>}
+                {a.posterUrl ? <img src={a.posterUrl} alt="" /> : <div className="noposter"><Icon name="tv" size={22} /></div>}
                 <button className="link alert-main" onClick={() => go(a.showId)}>
                   <b>{a.title}</b> · {a.episode}
                   {a.name ? ` “${a.name}”` : ""}

@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { t } from "./i18n";
 import { LANGUAGE_NAMES } from "./parse";
 import { createContext, useEffect, useState } from "react";
@@ -54,7 +55,7 @@ export function prefsSummary(p: Prefs): string {
 export function PrefsPill({ prefs, open, onToggle }: { prefs: Prefs; open: boolean; onToggle: () => void }) {
   return (
     <button type="button" className={`prefs-pill ${open ? "on" : ""}`} title={t("Release preferences: language, quality, priority")} onClick={onToggle}>
-      <span className="prefs-pill-ic">⚙</span>
+      <Icon name="sliders" size={15} />
       <span className="prefs-pill-text">{prefsSummary(prefs)}</span>
       <span className="prefs-pill-caret">{open ? "▴" : "▾"}</span>
     </button>

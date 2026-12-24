@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useContext, useEffect, useRef, useState } from "react";
 import { api, formatSize, MovieHit, SearchResult, TmdbItem, today, WatchItem } from "./api";
 import { t, tn } from "./i18n";
@@ -34,17 +35,17 @@ import { useStored } from "./stored";
 
 const MOODS: Mood[] = [
   { key: "any", label: "Surprise me", genres: [] },
-  { key: "laugh", label: "😂 Laugh", genres: [35], without: [16] },
-  { key: "thrill", label: "😬 Thrill", genres: [53, 80, 9648], without: [16] },
-  { key: "action", label: "💥 Action", genres: [28, 12], without: [16] },
-  { key: "feel", label: "🥰 Feel-good", genres: [10749, 10751, 10402] },
-  { key: "scary", label: "👻 Scary", genres: [27], without: [16] },
-  { key: "think", label: "🧠 Mind-bending", genres: [878, 9648], without: [16] },
-  { key: "cry", label: "😢 Drama", genres: [18], without: [16] },
-  { key: "anim", label: "🎨 Animation", genres: [16] },
-  { key: "short", label: "🍃 Short & light", genres: [35, 10751, 16], maxRuntime: 100 },
-  { key: "gem", label: "💎 Hidden gem", genres: [], gem: true },
-  { key: "new", label: "🆕 Something new", genres: [], sinceDays: 730 },
+  { key: "laugh", label: "Laugh", genres: [35], without: [16] },
+  { key: "thrill", label: "Thrill", genres: [53, 80, 9648], without: [16] },
+  { key: "action", label: "Action", genres: [28, 12], without: [16] },
+  { key: "feel", label: "Feel-good", genres: [10749, 10751, 10402] },
+  { key: "scary", label: "Scary", genres: [27], without: [16] },
+  { key: "think", label: "Mind-bending", genres: [878, 9648], without: [16] },
+  { key: "cry", label: "Drama", genres: [18], without: [16] },
+  { key: "anim", label: "Animation", genres: [16] },
+  { key: "short", label: "Short & light", genres: [35, 10751, 16], maxRuntime: 100 },
+  { key: "gem", label: "Hidden gem", genres: [], gem: true },
+  { key: "new", label: "Something new", genres: [], sinceDays: 730 },
 ];
 const RUNTIMES = [90, 105, 120, 150, 0];
 const LIKE_MODS: [LikeMod, string][] = [
@@ -522,7 +523,7 @@ export default function Tonight() {
   if (!open)
     return (
       <button className="tonight-open" onClick={() => setOpen(true)}>
-        <span className="tonight-icon">🍿</span>
+        <span className="tonight-icon"><Icon name="popcorn" size={22} /></span>
         <span>
           <b>{t("What should I watch tonight?")}</b>
           <small>{t("Pick a mood and how much time you have: 3 movies that can start right away.")}</small>
@@ -535,7 +536,7 @@ export default function Tonight() {
   return (
     <section className="tonight">
       <div className="tonight-head">
-        <h2>🍿 {t("Tonight")}</h2>
+        <h2>{t("Tonight")}</h2>
         <button
           className="ghost sm"
           onClick={() => {
@@ -599,11 +600,11 @@ export default function Tonight() {
           {shown.map((p) => (
             <div key={p.movie.id} className={`tonight-pick kind-${p.kind}`} onContextMenu={(e) => menu(e, toHit(p.movie))}>
               <button className="poster-btn" onClick={() => nav.go({ kind: "id", id: p.movie.id })}>
-                {p.movie.posterUrl ? <img src={p.movie.posterUrl} alt="" /> : <div className="noposter">🎬</div>}
+                {p.movie.posterUrl ? <img src={p.movie.posterUrl} alt="" /> : <div className="noposter"><Icon name="film" size={24} /></div>}
               </button>
               <div className="tonight-info">
                 <div className={`pick-kind ${p.kind}`}>
-                  {p.kind === "wild" ? `🎲 ${t("Wildcard")}` : p.kind === "watchlist" ? `☆ ${t("Watchlist")}` : `✓ ${t("Safe bet")}`}
+                  {p.kind === "wild" ? t("Wildcard") : p.kind === "watchlist" ? t("Watchlist") : t("Safe bet")}
                   <span className="pick-why">{p.why}</span>
                 </div>
                 <div className="tonight-title">
@@ -622,7 +623,7 @@ export default function Tonight() {
                 {started[p.movie.id] ? (
                   <button className="ghost sm" onClick={() => nav.go({ kind: "id", id: p.movie.id })}>{t("Downloading: open")} →</button>
                 ) : (
-                  <button className="play-cta small-cta" onClick={() => start(p)}>▶ {t("Download & play")}</button>
+                  <button className="play-cta small-cta" onClick={() => start(p)}><Icon name="play" size={13} /> {t("Download & play")}</button>
                 )}
                 {!started[p.movie.id] && <SuggestionActions m={toHit(p.movie)} />}
               </div>

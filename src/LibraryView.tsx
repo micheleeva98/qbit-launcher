@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { formatRuntime } from "./MovieView";
 import { MenuItem, useContextMenu, useMovieMenu } from "./ContextMenu";
 import ContinueRow from "./ContinueRow";
@@ -231,11 +232,11 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
   return (
     <div className={`tile ${highlight ? "hl" : ""}`}>
       <button className="tile-poster" onClick={play} title={t("Play {x}", { x: title })}>
-        {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter"><span>🎬</span><small>{title}</small></div>}
+        {d.meta?.posterUrl ? <img src={d.meta.posterUrl} alt="" /> : <div className="noposter"><span><Icon name="film" size={26} /></span><small>{title}</small></div>}
         <span className={`tile-badge ${w ? "" : "ok"}`}>{badge}</span>
         {d.meta?.certification && <span className="tile-cert">{d.meta.certification}</span>}
         <span className="tile-play">
-          <span className="tile-play-btn">▶</span>
+          <span className="tile-play-btn"><Icon name="play" size={20} /></span>
           {d.meta?.runtime ? <span className="small">{t("ends ~{t}", { t: endsAt(d.meta.runtime) })}</span> : null}
         </span>
         {!d.complete && <div className="tile-bar" style={{ width: `${pct}%` }} />}
@@ -309,7 +310,7 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
   };
   return (
     <div className={`dl ${highlight ? "hl" : ""} ${ready && !d.paused ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`} onContextMenu={onMenu}>
-      {d.meta?.posterUrl ? <img className="dl-poster" src={d.meta.posterUrl} alt="" /> : <div className="dl-poster noposter">🎬</div>}
+      {d.meta?.posterUrl ? <img className="dl-poster" src={d.meta.posterUrl} alt="" /> : <div className="dl-poster noposter"><Icon name="film" size={24} /></div>}
       <div className="dl-body">
         <div className="dl-title">
           {title} {d.meta?.year && <span className="muted">({d.meta.year})</span>}
@@ -331,7 +332,7 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
         {info && <div className="muted small">{info}</div>}
         <div className="dl-actions">
           {ready || d.complete ? (
-            <button className="play-cta small-cta" disabled={!m} onClick={play}>▶ {t("Play")}</button>
+            <button className="play-cta small-cta" disabled={!m} onClick={play}><Icon name="play" size={13} /> {t("Play")}</button>
           ) : (
             <button className="secondary sm" disabled={!m} onClick={play}>{t("Play anyway")}</button>
           )}
