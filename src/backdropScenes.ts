@@ -124,56 +124,6 @@ function auroraStrip(color: string) {
   });
 }
 
-/** Cherry blossom petal (notched tip), lighter at the base. */
-function petal(color: string) {
-  return cached("petal" + color, () => {
-    const c = canvas(64, 64);
-    const g = c.getContext("2d")!;
-    g.translate(32, 32);
-    const s = 26;
-    g.beginPath();
-    g.moveTo(0, s);
-    g.bezierCurveTo(0.95 * s, 0.45 * s, 0.75 * s, -0.75 * s, 0.16 * s, -s);
-    g.lineTo(0, -0.78 * s);
-    g.lineTo(-0.16 * s, -s);
-    g.bezierCurveTo(-0.75 * s, -0.75 * s, -0.95 * s, 0.45 * s, 0, s);
-    g.closePath();
-    const gr = g.createLinearGradient(0, s, 0, -s);
-    gr.addColorStop(0, rgba("#ffd9e4", 1));
-    gr.addColorStop(0.6, rgba(color, 1));
-    gr.addColorStop(1, rgba(color, 0.9));
-    g.fillStyle = gr;
-    g.fill();
-    return c;
-  });
-}
-
-/** A petal already out of focus, for the ones passing right in front of the lens. */
-function blurredPetal(color: string) {
-  return cached("bpetal" + color, () => {
-    const c = canvas(64, 64);
-    const g = c.getContext("2d")!;
-    g.filter = "blur(3px)";
-    g.drawImage(petal(color), 8, 8, 48, 48);
-    return c;
-  });
-}
-
-/** A raindrop streak: thin, clear at both ends. Stretched to length. */
-function rainStreak() {
-  return cached("rain", () => {
-    const c = canvas(4, 64);
-    const g = c.getContext("2d")!;
-    const gr = g.createLinearGradient(0, 0, 0, 64);
-    gr.addColorStop(0, "rgba(201,214,226,0)");
-    gr.addColorStop(0.6, "rgba(201,214,226,0.6)");
-    gr.addColorStop(1, "rgba(201,214,226,0)");
-    g.fillStyle = gr;
-    g.fillRect(1, 0, 2, 64);
-    return c;
-  });
-}
-
 function stamp(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x: number, y: number, r: number, a: number) {
   if (a <= 0.003 || r <= 0) return;
   ctx.globalAlpha = Math.min(1, a);
@@ -269,21 +219,7 @@ const wind = (t: number) => 0.9 * Math.sin(t * 0.045) + 0.5 * Math.sin(t * 0.11 
 // ---------- reusable systems ----------
 
 /** Snow in three depths, drifting with the wind. */
-function snowfall(
-  r: Rand,
-  n: [number, number, number],
-  tint = "#ffffff",
-  maxA = 1,
-  /** another flake (a petal), a size factor, more wind, and a flutter (it turns as it falls) */
-  o: {
-    sprite?: (r: Rand) => HTMLCanvasElement;
-    /** the near layer: its own (pre-blurred) sprite and alpha */
-    near?: { sprite: (r: Rand) => HTMLCanvasElement; a: number };
-    size?: number;
-    wind?: number;
-    flutter?: boolean;
-  } = {},
-) {
+function snowfall(r: Rand, n: [number, number, number], tint = "#ffffff", maxA = 1) {
   const layers = [
     { z: 0.2, size: 0.22, speed: 1.6, a: 0.5 },
     { z: 0.55, size: 0.42, speed: 3.2, a: 0.55 },
@@ -300,20 +236,15 @@ function snowfall(
       phase: r() * TAU,
       swayF: range(r, 0.15, 0.4),
       swayA: range(r, 0.4, 1.4) * (0.5 + L.z) * (i === 0 ? 0.5 : 1),
-      flutF: range(r, 0.3, 0.5),
-      rot: r() * TAU,
-      img: i === 2 && o.near ? o.near.sprite(r) : o.sprite ? o.sprite(r) : softGlow(tint),
     })),
   );
-  if (o.near) for (const f of flakes) if (f.z === 1) f.a = o.near.a * range(r, 0.8, 1.1);
-  const sizeK = o.size ?? 1;
-  const windK = o.wind ?? 1;
+  const img = softGlow(tint);
   return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number) => {
     const u = h / 100;
     const wnd = wind(t);
     for (const f of flakes) {
       f.y += (f.speed * dt) / 100;
-      f.x += ((wnd * windK * (0.4 + f.z) * dt) / 100) * (h / w);
+      f.x += ((wnd * (0.4 + f.z) * dt) / 100) * (h / w);
       if (f.y > 1.04) {
         f.y = -0.04;
         f.x = Math.random();
@@ -322,17 +253,7 @@ function snowfall(
       if (f.x < -0.04) f.x += 1.08;
       const sway = Math.sin(t * f.swayF * TAU + f.phase) + 0.3 * Math.sin(t * f.swayF * 2.3 * TAU + f.phase * 1.7);
       const x = f.x * w + sway * f.swayA * u + parX(f.z, u);
-      const y = f.y * h + parY(f.z, u);
-      const rad = f.size * u * 2.2 * sizeK;
-      if (o.flutter) {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(f.rot + sway * 0.6);
-        ctx.scale(0.6 + 0.4 * (0.5 + 0.5 * Math.cos(t * f.flutF * TAU + f.phase)), 1);
-        ctx.globalAlpha = f.a;
-        ctx.drawImage(f.img, -rad, -rad, rad * 2, rad * 2);
-        ctx.restore();
-      } else stamp(ctx, f.img, x, y, rad, f.a);
+      stamp(ctx, img, x, f.y * h + parY(f.z, u), f.size * u * 2.2, f.a);
     }
   };
 }
@@ -342,8 +263,7 @@ function bokehField(
   r: Rand,
   n: number,
   colors: string[],
-  /** flicker: a candle-like ±8% flicker at this many Hz (min, max) */
-  o: { y?: [number, number]; size?: [number, number]; a?: [number, number]; rise?: number; flicker?: [number, number] } = {},
+  o: { y?: [number, number]; size?: [number, number]; a?: [number, number]; rise?: number } = {},
 ) {
   const items = Array.from({ length: n }, () => {
     const z = r();
@@ -364,7 +284,6 @@ function bokehField(
       z,
       life: range(r, 18, 30),
       age: r() * 30,
-      flF: o.flicker ? range(r, ...o.flicker) : 0,
     };
   });
   return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dt: number) => {
@@ -392,8 +311,7 @@ function bokehField(
       }
       const x = b.x * w + Math.sin(t * b.fx * TAU + b.px) * b.amp * u + parX(b.z, u);
       const y = b.y * h + Math.sin(t * b.fy * TAU + b.py) * b.amp * u + parY(b.z, u);
-      let breath = 0.65 + 0.35 * Math.sin(t * b.breathF * TAU + b.breathP);
-      if (b.flF) breath *= 1 + 0.08 * Math.sin(t * b.flF * TAU + b.px) * Math.sin(t * b.flF * 0.37 * TAU + b.py);
+      const breath = 0.65 + 0.35 * Math.sin(t * b.breathF * TAU + b.breathP);
       stamp(ctx, bokehDisc(b.c), x, y, b.r * u, b.a * breath * life);
     }
     ctx.globalCompositeOperation = "source-over";
@@ -539,223 +457,132 @@ function winter(): Scene {
   };
 }
 
-/** Candlelight: a row of warm candle flames out of focus just under the top bar, a few softer lights below. */
-function valentine(): Scene {
-  const r = rng(303);
-  const flames = ["#ffb07a", "#ffb07a", "#ffb07a", "#ff8fa3"];
-  // spaced like the garland's bulbs (evenly, with a little jitter), never clumped
-  const candles = Array.from({ length: 16 }, (_, i) => ({
-    f: (i + 0.5 + range(r, -0.3, 0.3)) / 16,
-    y: range(r, 0.085, 0.105),
-    rad: range(r, 1.8, 3),
-    a: range(r, 0.18, 0.28),
-    c: pick(r, flames),
-    fl: range(r, 0.8, 1.6),
-    p: r() * TAU,
-  }));
-  const lights = bokehField(r, 6, ["#ffc9a0"], { y: [0.2, 0.95], size: [2.5, 5], a: [0.05, 0.09], rise: 0.15 });
-  return {
-    opacity: 1,
-    draw(ctx, w, h, t, dt) {
-      const u = h / 100;
-      ctx.globalCompositeOperation = "lighter";
-      for (const c of candles) {
-        // candle flicker: small, irregular, never strobing
-        const fl = 1 + 0.08 * Math.sin(t * c.fl * TAU + c.p) * Math.sin(t * c.fl * 0.37 * TAU + c.p * 2);
-        const x = lerp(-0.02, 1.02, c.f) * w + parX(0.4, u);
-        const y = c.y * h + Math.sin(t * 0.25 + c.p) * 0.2 * u + parY(0.4, u);
-        stamp(ctx, bokehDisc(c.c), x, y, c.rad * u, c.a * fl);
-        stamp(ctx, glow(c.c), x, y, c.rad * u * 2.6, 0.05 * fl);
-      }
-      ctx.globalCompositeOperation = "source-over";
-      lights(ctx, w, h, t, dt);
-    },
-  };
-}
+type QuietLight = { x: number; y: number; z: number; r: number; a: number; c: string; age: number; life: number; ph: number; px: number; py: number; band: 0 | 1 };
 
-/** Blossom fall: a defocused canopy of blossom across the top, petals fluttering down out of it in three depths. */
-function spring(): Scene {
-  const r = rng(404);
-  const tones = ["#f2a7bb", "#f7c6d3"];
-  // no far layer: petals that small read as white specks, not petals
-  const petals = snowfall(r, [0, 10, 8], "#f7c6d3", 0.7, {
-    sprite: (r) => petal(pick(r, tones)),
-    near: { sprite: (r) => blurredPetal(pick(r, tones)), a: 0.1 },
-    size: 2.4,
-    wind: 1.5,
-    flutter: true,
-  });
-  // overlapping soft discs: one pink haze of blossom rather than separate lights
-  const canopy = Array.from({ length: 18 }, (_, i) => ({
-    f: (i + range(r, 0.1, 0.9)) / 18,
-    y: range(r, 0.04, 0.1),
-    rad: range(r, 5, 9),
-    a: range(r, 0.07, 0.1),
-    c: "#ff8fb3",
-    p: r() * TAU,
-  }));
-  return {
-    opacity: 1,
-    draw(ctx, w, h, t, dt) {
-      const u = h / 100;
-      ctx.globalCompositeOperation = "lighter";
-      for (const b of canopy) {
-        // the branches sway gently together, like the garland
-        const sway = Math.sin(t * 0.45 + b.f * 1.2) * 0.8 * u + wind(t) * 0.5 * u;
-        const x = lerp(-0.03, 1.03, b.f) * w + sway + parX(0.3, u);
-        const y = b.y * h + Math.sin(t * 0.3 + b.p) * 0.4 * u + parY(0.3, u);
-        stamp(ctx, bokehDisc(b.c), x, y, b.rad * u, b.a * (0.85 + 0.15 * Math.sin(t * 0.2 + b.p)));
-      }
-      ctx.globalCompositeOperation = "source-over";
-      petals(ctx, w, h, t, dt);
-    },
+/**
+ * The quiet seasons: no objects, only a few out-of-focus lights in the
+ * season's colours, over one wash whose hue sets the season at a glance.
+ * Each season has its own abstract motion (a breeze, a shimmer, a sway...)
+ * but never a symbol. A little denser in the strip under the top bar, which
+ * is always visible.
+ */
+function quiet(
+  seed: number,
+  o: {
+    colors: string[];
+    wash: { x: number; y: number; color: string; a?: number };
+    /** travel in u per second, may change with time */
+    drift: (t: number) => [number, number];
+    /** extra offset in u: the season's signature motion */
+    motion?: (t: number, b: QuietLight) => [number, number];
+    /** lights come in close pairs that travel together */
+    pairs?: boolean;
+    life?: [number, number];
+    /** share of a life spent fading in, and again fading out */
+    ramp?: number;
+  },
+): Scene {
+  const r = rng(seed);
+  const bg = washes([{ x: o.wash.x, y: o.wash.y, color: o.wash.color, r: 0.7, a: o.wash.a ?? 0.08 }]);
+  const life = o.life ?? [18, 30];
+  const ramp = o.ramp ?? 0.15;
+  const place = (b: QuietLight) => {
+    b.x = Math.random();
+    b.y = b.band === 0 ? lerp(0.06, 0.12, Math.random()) : lerp(0.15, 0.95, Math.random());
   };
-}
-
-/** Fireflies at dusk: soft points that wander and blink, out of step; the nearest ones only a warm blur. */
-function summer(): Scene {
-  const r = rng(505);
-  const bg = washes([{ x: 1, y: 0, r: 0.5, color: "#ffb066", a: 0.05 }]);
-  // the gaps that are always there: under the top bar and down both side edges
-  const flies = Array.from({ length: 50 }, () => {
-    const q = r();
-    const edge = q < 0.4;
-    const y = edge ? range(r, 0.08, 0.95) : q < 0.65 ? range(r, 0.05, 0.11) : range(r, 0.2, 0.95);
+  const make = (band: 0 | 1, i: number): QuietLight => {
+    const z = r();
     return {
-      x: edge ? (r() < 0.5 ? range(r, 0, 0.02) : range(r, 0.98, 1)) : r(),
-      y,
-      c: r() < 0.8 ? "#ffe48a" : "#d9ff8c",
-      core: range(r, 0.35, 0.6),
-      ax: edge ? range(r, 1, 2.5) : range(r, 4, 9),
-      ay: range(r, 3, 6),
-      fx: range(r, 0.07, 0.12),
-      fy: range(r, 0.07, 0.12),
+      x: r(),
+      y: band === 0 ? range(r, 0.06, 0.12) : range(r, 0.15, 0.95),
+      z,
+      r: band === 0 ? range(r, 3, 6) : range(r, 4, 9),
+      a: band === 0 ? range(r, 0.12, 0.2) : range(r, 0.06, 0.12),
+      c: pick(r, o.colors),
+      age: (i / 7) * life[1],
+      life: range(r, ...life),
+      ph: r() * TAU,
       px: r() * TAU,
       py: r() * TAU,
-      dark: range(r, 2, 4.5),
-      phase: r() * 10,
-      z: r(),
-      disc: range(r, 3, 5),
+      band,
     };
-  });
-  // blink: 0.8 s in, 0.5 s hold, 1.5 s out, then dark for a few seconds
-  const blink = (s: number) => (s < 0.8 ? smooth(s / 0.8) : s < 1.3 ? 1 : s < 2.8 ? 1 - smooth((s - 1.3) / 1.5) : 0);
+  };
+  const lights = [...Array.from({ length: 6 }, (_, i) => make(0, i)), ...Array.from({ length: 7 }, (_, i) => make(1, i))];
+  // a twin follows each light a few u away, sharing its life
+  const twins = o.pairs ? lights.map(() => ({ dx: range(r, -3, 3), dy: range(r, -2, 2), k: range(r, 0.5, 0.8), c: pick(r, o.colors) })) : null;
   return {
     opacity: 1,
-    draw(ctx, w, h, t) {
+    draw(ctx, w, h, t, dt) {
       const u = h / 100;
       bg(ctx, w, h, t);
+      const [vx, vy] = o.drift(t);
       ctx.globalCompositeOperation = "lighter";
-      for (const f of flies) {
-        const k = blink((t + f.phase) % (2.8 + f.dark));
-        if (k <= 0.01) continue;
-        const x = f.x * w + (Math.sin(t * f.fx * TAU + f.px) + 0.3 * Math.sin(t * f.fx * 2.7 * TAU + f.py)) * f.ax * u + parX(f.z, u);
-        const y = f.y * h + Math.sin(t * f.fy * TAU + f.py) * f.ay * u + parY(f.z, u);
-        if (f.z > 0.7) {
-          // the nearest ones: only a faint warm blur
-          stamp(ctx, bokehDisc("#ffd27a"), x, y, f.disc * u, 0.05 * k);
-          continue;
+      lights.forEach((b, i) => {
+        b.age += dt;
+        if (b.age > b.life) {
+          b.age = 0;
+          place(b);
         }
-        // a blink reads as light blooming
-        stamp(ctx, glow(f.c), x, y, 6 * u, 0.14 * k);
-        stamp(ctx, softGlow(f.c), x, y, f.core * u * 2, 0.9 * k);
-      }
+        const k = b.age / b.life;
+        const fade = smooth(clamp01(k / ramp)) * smooth(clamp01((1 - k) / ramp));
+        const sp = 0.6 + 0.8 * b.z;
+        b.x += ((vx * sp * dt) / 100) * (h / w);
+        b.y += (vy * sp * dt) / 100;
+        if (b.x > 1.1) b.x -= 1.2;
+        if (b.x < -0.1) b.x += 1.2;
+        const [mx, my] = o.motion ? o.motion(t, b) : [0, 0];
+        const x = b.x * w + (Math.sin(t * 0.02 * TAU + b.px) * 1.5 + mx) * u + parX(b.z, u);
+        const y = b.y * h + (Math.sin(t * 0.017 * TAU + b.py) * 1.5 + my) * u + parY(b.z, u);
+        const breath = 0.65 + 0.35 * Math.sin(t * 0.12 * TAU + b.ph);
+        stamp(ctx, bokehDisc(b.c), x, y, b.r * u, b.a * breath * fade);
+        if (twins) {
+          const tw = twins[i];
+          stamp(ctx, bokehDisc(tw.c), x + tw.dx * u, y + tw.dy * u, b.r * u * tw.k, b.a * breath * fade * 0.8);
+        }
+      });
       ctx.globalCompositeOperation = "source-over";
     },
   };
 }
 
-/** A rainy autumn evening: warm city lights out of focus, rain slanting across them. */
-function autumn(): Scene {
-  const r = rng(606);
-  const warm = ["#ffb45c", "#ffd08a"];
-  const street = bokehField(r, 14, warm, { y: [0.2, 0.95], size: [3.5, 7], a: [0.09, 0.16] });
-  const high = bokehField(r, 9, warm, { y: [0.05, 0.1], size: [2, 4], a: [0.08, 0.14] });
-  const drops = Array.from({ length: 24 }, () => ({ x: r(), y: r(), len: range(r, 12, 16), a: range(r, 0.18, 0.25), sp: range(r, 60, 70) }));
-  return {
-    opacity: 1,
-    draw(ctx, w, h, t, dt) {
-      const u = h / 100;
-      street(ctx, w, h, t, dt);
-      high(ctx, w, h, t, dt);
-      // rain, slanted ~10 degrees by the wind: tapered streaks, clear at both ends
-      const slant = 0.17 + wind(t) * 0.03;
-      const img = rainStreak();
-      const ang = Math.atan(slant);
-      for (const d of drops) {
-        d.y += (d.sp * dt) / 100;
-        d.x += ((d.sp * slant * dt) / 100) * (h / w);
-        if (d.y > 1.1) {
-          d.y = -0.1;
-          d.x = Math.random() * 1.1 - 0.1;
-        }
-        if (d.x > 1.05) d.x -= 1.1;
-        const L = d.len * u;
-        ctx.save();
-        ctx.translate(d.x * w + parX(0.8, u), d.y * h + parY(0.8, u));
-        ctx.rotate(-ang);
-        ctx.globalAlpha = d.a;
-        ctx.drawImage(img, -1.5, -L, 3, L);
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-    },
-  };
-}
+/** Rose and wine, rising; the lights drift in quiet pairs. */
+const valentine = () =>
+  quiet(303, { colors: ["#e7869a", "#c96f8a", "#f0b3b8"], wash: { x: 0, y: 1, color: "#b8506a" }, drift: () => [0, -0.4], pairs: true });
 
-/** Embers rising from a fire below, curling in the air and flickering out. */
-function halloween(): Scene {
-  const rand = Math.random;
-  type Ember = { x: number; y: number; age: number; life: number; sp: number; core: number; a: number; c: string; ph: number; fl: number; z: number };
-  // they rise from a source along the bottom, so they read as a fire below, not dust
-  const spawn = (e: Partial<Ember>, initial: boolean): Ember => {
-    const sp = range(rand, 4, 7);
-    const age = initial ? rand() * 8 : 0;
-    return Object.assign(e, {
-      x: rand(),
-      y: range(rand, 0.85, 1) - (sp * age) / 100,
-      age,
-      life: range(rand, 6, 10),
-      sp,
-      core: range(rand, 0.3, 0.6),
-      a: range(rand, 0.5, 0.8),
-      c: rand() < 0.75 ? "#ff8a2a" : "#ffc070",
-      ph: rand() * TAU,
-      fl: range(rand, 6, 10),
-      z: rand(),
-    }) as Ember;
-  };
-  const embers = Array.from({ length: 20 }, () => spawn({}, true));
-  return {
-    opacity: 1,
-    blur: 4.5,
-    draw(ctx, w, h, t, dt) {
-      const u = h / 100;
-      ctx.globalCompositeOperation = "lighter";
-      const wnd = wind(t);
-      for (const e of embers) {
-        e.age += dt;
-        if (e.age > e.life || e.x < -0.05 || e.x > 1.05 || e.y < -0.05) {
-          spawn(e, false);
-          continue;
-        }
-        e.y -= (e.sp * dt) / 100;
-        e.x += ((wnd * 0.6 * dt) / 100) * (h / w);
-        const life = smooth(clamp01(e.age / 1.5)) * (1 - smooth(clamp01((e.age - e.life + 2.5) / 2.5)));
-        const flick = 1 + 0.25 * Math.sin(t * e.fl * TAU * 0.5 + e.ph) * Math.sin(t * 2.3 + e.ph);
-        const x = e.x * w + Math.sin(t * 0.2 * TAU + e.ph) * 4 * u * smooth(clamp01(e.age / e.life)) + parX(e.z, u);
-        const y = e.y * h + parY(e.z, u);
-        if (e.z > 0.8) {
-          // close to the lens: a large soft disc, for depth
-          stamp(ctx, bokehDisc(e.c), x, y, (2.5 + e.core * 2.5) * u, 0.06 * life * flick);
-          continue;
-        }
-        stamp(ctx, glow(e.c), x, y, 2.4 * u, 0.06 * life * flick);
-        stamp(ctx, softGlow(e.c), x, y, e.core * u * 2, e.a * life * flick);
-      }
-      ctx.globalCompositeOperation = "source-over";
-    },
-  };
-}
+/** Fresh green with the odd blush, carried on a breeze that comes in gusts. */
+const spring = () =>
+  quiet(404, {
+    colors: ["#bfe3cf", "#d8ecc0", "#bfe3cf", "#f2cdd6"],
+    wash: { x: 0, y: 0, color: "#9fd4b8" },
+    drift: (t) => [0.3 + 0.5 * wind(t), 0.15],
+  });
+
+/** Pale gold with one cool accent, hardly travelling, shimmering like air over warm ground. */
+const summer = () =>
+  quiet(505, {
+    colors: ["#ffe3a3", "#fff0cc", "#ffe3a3", "#fff0cc", "#ffe3a3", "#8fd0d8"],
+    wash: { x: 1, y: 0, color: "#ffcf70", a: 0.09 },
+    drift: () => [0.1, 0],
+    motion: (t, b) => [Math.sin(t * 0.6 + b.y * 8) * 0.6, 0],
+  });
+
+/** Copper and oxblood, falling slowly with a pendulum sway. */
+const autumn = () =>
+  quiet(606, {
+    colors: ["#e0904a", "#c0623a", "#f2b866"],
+    wash: { x: 1, y: 1, color: "#c8602e" },
+    drift: () => [0.35, 0.45],
+    motion: (t, b) => [Math.sin(t * 1.0 + b.ph) * 2, 0],
+  });
+
+/** Moon-silver and violet with a rare ember, rising; lights loom up slowly and recede. */
+const halloween = () =>
+  quiet(707, {
+    colors: ["#c8d0e8", "#9a8ad0", "#c8d0e8", "#9a8ad0", "#c8d0e8", "#9a8ad0", "#c8d0e8", "#e08a4a"],
+    wash: { x: 0, y: 0, color: "#6a58b0" },
+    drift: () => [0, -0.3],
+    life: [30, 45],
+    ramp: 0.3,
+  });
 
 export const SCENES: Record<ThemeKey, () => Scene> = { christmas, winter, valentine, spring, summer, autumn, halloween };
