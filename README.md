@@ -114,7 +114,8 @@ The Library tab is only needed to manage files.
 
 **Home** (every row lists only movies with a digital or Blu-ray release date on TMDB, so a proper
 release, not a cinema cam, should exist):
-- **🍿 What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, short &
+- **Movie of the day** at the top: one of your first recommendations, a different one each day.
+- **What should I watch tonight?**: pick a mood (laugh, thrill, action, feel-good, scary, short &
   light, hidden gem, something new, …) and how much time you have (*up to 2 h*, or *Finish by 23:30*);
   or type a movie for **Like X but…** (shorter, lighter, darker, newer, older). You get **2 safe
   picks** that match your taste (better-rated first) and **1 wildcard** (★ 7+, in none of the genres
@@ -127,7 +128,7 @@ release, not a cinema cam, should exist):
   - Picks shown in the last 7 days come back only when nothing else fits.
   - While the app is idle it checks releases for your likely picks every 3 hours and remembers them
     for a day, so Tonight often shows picks instantly.
-- **Genre chips** at the top open *Browse* (most popular first, *Load more*).
+- **Genre chips** under it open *Browse* (most popular first, *Load more*).
 - **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
 - **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
   you don't have yet.
@@ -161,14 +162,15 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    **TV**. Audio = English also accepts releases with no language in the name (the usual convention
    for English scene releases).
 3. The launcher searches your plugins with the title (localized and original, plus year) and shows
-   **Best release for you**, with why it was picked. **Download & play** starts it.
+   the best release for you on one line under **Download & play**, with why it was picked (hover it for
+   the file name).
    "Show other releases" lists the rest if you disagree.
 4. The movie page also shows the age rating for your country (else the US one), runtime, director /
-   writers / composer and cast (click a name for their filmography), genre and keyword chips (click to
-   browse), *Similar movies*, *Part of … collection*, and **Already watched**. It has **▶ Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
+   writers / composer (at the end of the page) and cast (click a name for their filmography), genres and
+   keywords (click to browse), *Similar movies*, *Part of … collection*, and a ✓ for already watched. It has **Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
    stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
 5. **TV show page**: season chips with how many episodes you've watched, **⬇ Download entire season**
-   at the top, and next to each episode **⬇ Download & play** (the next one to get is green), then
+   at the top, and next to each episode **⬇ Download & play** (the next one to get is white), then
    progress, *ready in ~X (estimate)*, *Play anyway* → **▶ Play**, and **Mark watched**.
    - For one episode, single-episode torrents and season packs are ranked together: a well-seeded
      pack often starts faster. From a pack (or an E01-E10 range) **only that episode's file is
@@ -195,11 +197,11 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
      movie page warns before a download that wouldn't fit.
 7. **Watchlist** tab (filters: All / Available / Waiting, title filter, sort): movies you added. While the app is open it checks them every 6 hours (first
    check 1 minute after start; *Check now* for an immediate one) with your current preferences. When a
-   matching release with at least 5 seeds appears, the movie gets a green outline and you get a
+   matching release with at least 5 seeds appears, the movie is marked *Available* and you get a
    Windows notification. It does not download by itself. Nothing is checked while the app is closed.
 8. **Watched** tab: everything you played here or marked ✓ Seen, plus your TV shows with episode
    counts. Filter by where you watched it and by rating, change 👍/👎, or **Remove** a title.
-   **📊 Stats**: hours watched (an estimate from TMDB runtimes, as if each title was watched to the
+   **Stats**: hours watched (an estimate from TMDB runtimes, as if each title was watched to the
    end), movies and episodes, top genres and directors, and per year a recap with your 👍 favourites.
    **Import from Letterboxd** (Settings → Letterboxd): on letterboxd.com go to Settings → Data →
    *Export your data*, then pick the downloaded .zip (or `watched.csv` + `ratings.csv`). Films are
