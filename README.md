@@ -122,8 +122,7 @@ release, not a cinema cam, should exist):
   you clearly like; if none starts quickly, a third safe pick takes the slot); a
   watchlist movie that fits takes a safe slot. Each has a quick-to-start release (*Fastest to start*,
   an estimate from seeders) and **Download & play**.
-  - *Your taste*: genres, keywords, directors, main cast and decade of what you liked, watched, saved
-    or downloaded (👎 counts against). It also learns: starting a pick pulls toward movies like it,
+  - *Your taste*: see *How your taste is scored* below. It also learns: starting a pick pulls toward movies like it,
     👎 on a pick or *Find others* without starting one pushes away.
   - Picks shown in the last 7 days come back only when nothing else fits.
   - While the app is idle it checks releases for your likely picks every 3 hours and remembers them
@@ -132,13 +131,21 @@ release, not a cinema cam, should exist):
 - **Continue your shows**: for TV shows you're watching, the next episode you haven't seen.
 - **Continue the series**: when you watched a movie that's part of a TMDB collection, the next part
   you don't have yet.
-- **Recommended for you**: TMDB's recommendations for the movies you watched (weight 1), downloaded
-  (0.7), put on the watchlist (0.5) or liked (1), each counting half as much every 90 days; movies
-  you rejected push their recommendations down. "like X" says which movie it came from.
+- **Recommended for you**: TMDB's recommendations for up to 40 of your favourites (picked across the
+  genres you like, others every day) and up to 8 films from your watchlist, ordered by the rating
+  you'd probably give them. "Similar to X" says which movie it came from. A film shown at the front on
+  4 different days without a reaction moves to the back for 3 weeks.
+- **From directors you rate highly**: unseen films by 5 of your best-rated directors (at least 2 films
+  rated), others every day.
 - *New on digital & Blu-ray* (last 90 days).
-- **Because you like <genre>**: one row for each of your 4 favourite genres (from what you watched,
-  downloaded and liked; most-liked first).
+- **Because you like <genre>**: one row for each of your 4 favourite genres (from your
+  ratings; most-liked first).
 - *Popular on digital & Blu-ray* (last 3 years), for your TMDB language's country.
+
+**How your taste is scored:** every rating (Letterboxd stars, 👍 = 4.5★, 👎 = 1.5★) is compared with your
+own average, and the app works out how many stars each genre, theme, director, actor and decade adds or
+takes away. One film counts little, several count more. The TMDB rating is added on top (an estimated
+0.4★ per point). Films with no rating are only hidden, they don't shape your taste.
 
 Every suggestion has **✓ Seen** (watched elsewhere: never suggested again, counts as watched for
 recommendations), **✕ / 👎** (not interested: hidden, and its similar movies are pushed down) and,

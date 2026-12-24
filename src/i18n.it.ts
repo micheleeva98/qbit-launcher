@@ -23,6 +23,7 @@ export const IT: Record<string, string> = {
   "Back": "Indietro",
   "Balanced": "Bilanciato",
   "Because you like {g}": "Perché ti piace: {g}",
+  "From directors you rate highly": "Dai registi a cui dai voti alti",
   "Best quality": "Massima qualità",
   "Best release for you": "La release migliore per te",
   "Browse": "Esplora",

@@ -18,7 +18,8 @@ import { useStored } from "./stored";
 import { buildTaste } from "./taste";
 import { currentSeason } from "./seasons";
 import { fillPages } from "./fill";
-import { FullTaste, personalize, tasteProfileAll } from "./profile";
+import { directorPicks, FullTaste, personalize, tasteProfileAll } from "./profile";
+import { countShown, resting } from "./ignored";
 
 import { CATEGORIES } from "./BrowseView";
 
@@ -142,7 +143,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
   // Only refetch when the seed set actually changes (downloads poll every few seconds).
   const seedKey = useMemo(
-    () => seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(","),
+    () => seeds.map((s) => `${s.id}:${s.weight.toFixed(2)}`).sort().join(",") + "|" + [...exclude].sort().join(",") + "|" + today(),
     [seeds, exclude],
   );
   // Your whole-history taste (first time: a minute or two to read it).
@@ -172,11 +173,16 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     let cancelled = false;
     setRecsError(null);
     api
-      .tmdbRecommend(use, exclude, 30)
+      // More than the row shows, so your taste also decides which ones make it.
+      .tmdbRecommend(use, exclude, 60)
       .then(async (r) => {
         if (cancelled) return;
         const ordered = full ? await personalize(r, full).catch(() => r) : r;
-        if (!cancelled) setRecs(ordered);
+        if (cancelled) return;
+        const rest = resting();
+        const row = [...ordered.filter((m) => !rest.has(m.id)), ...ordered.filter((m) => rest.has(m.id))].slice(0, 30);
+        if (full) countShown(row.slice(0, 8).map((m) => m.id));
+        setRecs(row);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -193,11 +199,7 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   // popular digital/Blu-ray movies you haven't seen, ordered by fit.
   useEffect(() => {
     if (!hasTmdbKey || !full) return;
-    const top = [...full.profile.w.entries()]
-      .filter(([k, v]) => k.startsWith("g") && v > 0)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
-      .map(([k]) => ({ id: Number(k.slice(1)), name: full.profile.names.get(k)?.name ?? "" }));
+    const top = full.profile.topGenres.map((id) => ({ id, name: full.profile.names.get(`g${id}`)?.name ?? "" }));
     if (!top.length) return setGenreRows([]);
     let cancelled = false;
     const skip = new Set(exclude);
@@ -213,6 +215,20 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
       cancelled = true;
     };
   }, [hasTmdbKey, full]);
+
+  // "From directors you rate highly": a few of them each day.
+  const [byDirector, setByDirector] = useStored<Recommendation[]>("home.directors", []);
+  useEffect(() => {
+    if (!hasTmdbKey || !full) return;
+    let cancelled = false;
+    directorPicks(full, new Set(exclude), today())
+      .then((r) => !cancelled && setByDirector(r))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTmdbKey, full]);
+  const directorRow = byDirector.filter((m) => !fb.hidden(m.id));
 
   // Popularity rows (new, popular, seasonal) re-ordered by fit too.
   const [fitted, setFitted] = useState<Record<string, MovieHit[]>>({});
@@ -333,6 +349,19 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
           </ScrollRow>
         )}
       </section>
+
+      {directorRow.length >= 3 && (
+        <section>
+          <h2>{t("From directors you rate highly")}</h2>
+          <ScrollRow>
+            {directorRow.map((m) => (
+              <Poster key={m.id} m={m} sub={t("Directed by {x}", { x: m.because })}>
+                <SuggestionActions m={m} like />
+              </Poster>
+            ))}
+          </ScrollRow>
+        </section>
+      )}
 
       <section>
         <RowTitle title={t(ROWS[1].title)} to={{ kind: "category", cat: "popular" }} />

@@ -412,11 +412,12 @@ async fn tmdb_browse(
     state: State<'_, AppState>,
     genre: Option<i64>,
     keyword: Option<i64>,
+    crew: Option<String>,
     today: String,
     page: u32,
 ) -> CmdResult<tmdb::BrowsePage> {
     let (t, _) = tmdb_client(&app, &state).await?;
-    t.browse(genre, keyword, &today, page).await.map_err(err)
+    t.browse(genre, keyword, crew.as_deref(), &today, page).await.map_err(err)
 }
 
 #[tauri::command]
@@ -608,6 +609,9 @@ async fn tmdb_discover(
     t.discover_released_page(&region, from.as_deref(), &to, min_votes, page.unwrap_or(1)).await.map_err(err)
 }
 
+const MAX_LIKED_SEEDS: usize = 48;
+const MAX_DISLIKED_SEEDS: usize = 8;
+
 /// Personal "Recommended for you" row: TMDB recommendations of the seeds,
 /// merged by weight, limited to movies already out on digital or disc.
 #[tauri::command]
@@ -622,16 +626,13 @@ async fn tmdb_recommend(
     use futures_util::future::join_all;
     let (t, lang) = tmdb_client(&app, &state).await?;
 
-    // Strongest seeds first. With a long watched list most recommendations of
-    // the top seeds are films you've seen, so more seeds are added (12 at a
-    // time, up to 48) until there are plenty of unseen candidates. A single
-    // seed ("Like X") reads three pages of its recommendations instead.
-    let mut seeds = seeds;
-    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
-    seeds.truncate(48);
+    // Films you like first, then a few dislikes to steer away from: a 0.5★
+    // weighs more than a 5★, so sorting them together put dislikes in front.
+    // Every seed is read (one call each, kept in memory), so the row reflects
+    // all of them. A single seed ("Like X") reads three pages instead.
+    let seeds = tmdb::order_seeds(seeds, MAX_LIKED_SEEDS, MAX_DISLIKED_SEEDS);
     let exclude: std::collections::HashSet<i64> = exclude.into_iter().collect();
     let pages: &[u32] = if seeds.len() == 1 { &[1, 2, 3] } else { &[1] };
-    let want = limit * 3;
     let mut lists: Vec<(tmdb::Seed, Vec<MovieHit>)> = Vec::new();
     let mut any_failed = false;
     let mut used = 0;
@@ -668,9 +669,6 @@ async fn tmdb_recommend(
             if !hits.is_empty() || pages.iter().any(|&p| recs.contains_key(&(s.id, p))) {
                 lists.push((s, hits));
             }
-        }
-        if tmdb::aggregate(&lists, &exclude).len() >= want {
-            break;
         }
     }
     if lists.is_empty() && any_failed {
