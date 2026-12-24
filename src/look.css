@@ -85,7 +85,8 @@ nav { margin: 0 auto 0 0; gap: 0; align-self: center; }
 .discover h2, .library h2, .movie-section h2, .month-head { font-size: 21px !important; font-weight: 600; letter-spacing: -0.005em; margin: 0 !important; color: #f2f2ef; justify-content: flex-start; }
 .discover h2 > .ghost { border: none; color: var(--muted); font-stretch: 100%; font-weight: 500; margin-left: -2px; opacity: 0; transition: opacity 0.15s; }
 section:hover > h2 > .ghost, h2 > .ghost:focus-visible { opacity: 1; }
-.srow > .row { gap: 18px; padding: 0 0 2px; }
+/* rows clip what sticks out: the padding leaves room for hover borders, the margin takes it back */
+.srow > .row { gap: 18px; padding: 10px; margin: -10px; }
 button.srow-btn { background: #17191ef2; border-color: transparent; }
 
 .chip-row .chip { background: #0b0c0f99; }
@@ -95,18 +96,18 @@ button.srow-btn { background: #17191ef2; border-color: transparent; }
 .poster-cell { flex-basis: 172px; width: 172px; }
 .poster-cell, .poster-cell:hover { padding: 0; background: none; border: none; box-shadow: none; transform: none; gap: 3px; }
 .poster-cell .poster-btn { gap: 2px; }
-.poster-cell .poster-btn img, .poster-cell .poster-btn .noposter { border-radius: 8px; margin-bottom: 8px; box-shadow: 0 0 0 1px #ffffff0f; transition: opacity 0.3s, box-shadow 0.15s; }
-.poster-cell:hover .poster-btn img, .tile-poster:hover, .cw-art:hover { box-shadow: 0 0 0 2px #ffffffb8; }
+.poster-cell .poster-btn img, .poster-cell .poster-btn .noposter { border-radius: 8px; margin-bottom: 0; }
+.poster-cell:hover .poster-pic, .tile-poster:hover, .cw-art:hover { box-shadow: 0 0 0 2px #ffffffb8; }
 .poster-cell .pt { font-size: 14.5px; font-weight: 550; -webkit-line-clamp: 1; }
 .pc-meta, .pc-why { font-size: 13px; color: var(--muted); }
 .pc-badge, .pc-badge.pc-wl { background: none; color: var(--muted); padding: 0; font-size: 12.5px; font-weight: 500; }
 .poster-cell .pc-actions .rate { left: 0; right: 0; top: 0; border-radius: 8px 8px 0 0; background: linear-gradient(180deg, #000d, #0000); }
 .poster-cell .rate .seen-btn { color: #fff; border: none; }
 /* already watched: a tick, and the poster steps back */
-.poster-pic { position: relative; display: block; }
+.poster-pic { position: relative; display: block; margin-bottom: 8px; border-radius: 8px; box-shadow: 0 0 0 1px #ffffff0f; transition: box-shadow 0.15s; }
+.poster-pic > img { display: block; }
 .watched-mark { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--white); color: var(--ink); box-shadow: 0 1px 6px #0009; }
 .watched-mark .icon { stroke-width: 3; }
-.poster-pic .watched-mark { bottom: 16px; }
 .poster-pic.watched img, .tile-poster.watched img { filter: brightness(0.5) saturate(0.7); }
 .cand { position: relative; }
 .cand .watched-mark { right: auto; left: 17px; bottom: 2px; width: 16px; height: 16px; }
@@ -167,7 +168,8 @@ button.icon-btn.md { width: 42px; height: 42px; min-height: 42px !important; }
 /* ---- sections under the hero ---- */
 .movie-section, .best { margin: 0; padding: 18px var(--gutter); background: none; border: none; box-shadow: none; border-radius: 0; gap: 14px; }
 .movie-section > .srow { min-width: 0; }
-.cast-btn { flex-basis: 128px; justify-content: flex-start; align-items: flex-start; }
+.cast-btn { flex: 0 0 128px; width: 128px; min-width: 0; justify-content: flex-start; align-items: flex-start; }
+.cast-btn > span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .cast-btn img, .cast-btn .noposter { width: 128px; height: 160px; margin-bottom: 6px; }
 .cast-btn .pt { font-weight: 550; }
 .credits { display: flex; flex-direction: column; gap: 20px; margin: 22px var(--gutter) 40px; padding-top: 26px; border-top: 1px solid var(--line); }
@@ -222,6 +224,8 @@ button.ext-link:hover { background: none; }
 .dot.free { background: #ffffff33; border: none; }
 .disk-legend { color: var(--muted); }
 .grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 30px 18px; }
+.wposter > .tile-poster { display: block; }
+.wposter::after { border-radius: 0 0 8px 8px; }
 .watched-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 22px 16px; }
 .tile-poster, .tile-poster:hover { border-radius: 8px; transform: none; }
 .tile-poster { box-shadow: 0 0 0 1px #ffffff0f; }
