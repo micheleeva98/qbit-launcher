@@ -318,7 +318,7 @@ export default function App() {
       <LibCtx.Provider value={{ autoNext: settings.autoNextEpisode, prefs: settings.prefs }}>
       <ContextMenuProvider>
         <div className="app">
-          <Backdrop theme={bgTheme} />
+          <Backdrop theme={bgTheme} animate={settings.animateBackdrop !== false} />
           <TonightPrecheck />
           <header className="topbar">
             <div className="brand" onClick={() => { setTarget(null); setView("home"); }}><span>qBit Launcher</span></div>

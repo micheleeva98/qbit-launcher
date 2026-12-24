@@ -165,6 +165,12 @@ export default function SettingsScreen({
               </select>
             </label>
           )}
+          {bgMode !== "off" && (
+            <label className="check">
+              <input type="checkbox" checked={s.animateBackdrop !== false} onChange={(e) => set("animateBackdrop", e.target.checked)} />
+              {t("Animate the background (even when Windows animations are off)")}
+            </label>
+          )}
         </section>
 
         <section>
