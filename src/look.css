@@ -96,7 +96,7 @@ button.srow-btn { background: #17191ef2; border-color: transparent; }
 .poster-cell { flex-basis: 172px; width: 172px; }
 .poster-cell, .poster-cell:hover { padding: 0; background: none; border: none; box-shadow: none; transform: none; gap: 3px; }
 .poster-cell .poster-btn { gap: 2px; }
-.poster-cell .poster-btn img, .poster-cell .poster-btn .noposter { border-radius: 8px; margin-bottom: 0; }
+.poster-cell .poster-btn img, .poster-cell .poster-btn .noposter { border-radius: 8px; margin-bottom: 0; transition: opacity 0.3s; }
 .poster-cell:hover .poster-pic, .tile-poster:hover, .cw-art:hover { box-shadow: 0 0 0 2px #ffffffb8; }
 .poster-cell .pt { font-size: 14.5px; font-weight: 550; -webkit-line-clamp: 1; }
 .pc-meta, .pc-why { font-size: 13px; color: var(--muted); }
