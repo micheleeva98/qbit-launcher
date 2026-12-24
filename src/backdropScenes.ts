@@ -318,49 +318,24 @@ function bokehField(
   };
 }
 
-/** Now and then a soft point of light blooms (1.2 s, eased) and fades away (2.5 s). */
-function sparkles(r: Rand, n: number, color: string, area: { y: [number, number] }) {
-  const RISE = 1.2;
-  const FALL = 2.5;
-  const items = Array.from({ length: n }, () => ({ x: r(), y: range(r, ...area.y), period: range(r, 10, 20), phase: r(), size: range(r, 1.4, 2.6) }));
-  const img = glow(color);
-  return (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
-    const u = h / 100;
-    ctx.globalCompositeOperation = "lighter";
-    for (const s of items) {
-      const sec = ((t / s.period + s.phase) % 1) * s.period;
-      if (sec > RISE + FALL) {
-        // off: pick the next spot while nothing shows
-        s.x = Math.random();
-        s.y = lerp(area.y[0], area.y[1], Math.random());
-        continue;
-      }
-      const k = sec < RISE ? 1 - (1 - sec / RISE) ** 3 : (1 - (sec - RISE) / FALL) ** 2;
-      stamp(ctx, img, s.x * w + parX(0.5, u), s.y * h + parY(0.5, u), s.size * u * (0.8 + 0.4 * k), 0.18 * k);
-    }
-    ctx.globalCompositeOperation = "source-over";
-  };
-}
-
 // ---------- scenes ----------
 
 function christmas(): Scene {
   const r = rng(101);
   const bg = washes([
-    { x: 0, y: 1, r: 0.6, color: "#ffaa55", a: 0.07 },
-    { x: 1, y: 0, r: 0.5, color: "#ff5f5f", a: 0.05 },
-    { x: 0.55, y: 1.1, r: 0.5, color: "#55cc88", a: 0.04 },
+    { x: 0, y: 1, r: 0.6, color: "#ffaa55", a: 0.06 },
+    { x: 1, y: 0, r: 0.5, color: "#ffc98a", a: 0.05 },
   ]);
   // Two garlands of fairy lights across the top, out of focus by different amounts.
   // Mostly warm white and gold, the odd red or green: hand-hung, not a pattern.
   const warm = () => {
     const x = r();
-    return x < 0.08 ? "#ff6b6b" : x < 0.15 ? "#7fe0a0" : pick(r, ["#ffcf7a", "#ffcf7a", "#ffb45c", "#ffe2a8"]);
+    return x < 0.04 ? "#ff8a7a" : x < 0.07 ? "#9fe0b4" : pick(r, ["#ffcf7a", "#ffcf7a", "#ffb45c", "#ffe2a8"]);
   };
   // Just under the top bar (which is translucent, so they glow through it too).
   const strings = [
-    { y: 0.045, sag: 0.04, n: 22, depth: 0.25, swayA: 0.006 },
-    { y: 0.07, sag: 0.03, n: 13, depth: 0.85, swayA: 0.01 },
+    { y: 0.045, sag: 0.04, n: 15, depth: 0.25, swayA: 0.006 },
+    { y: 0.07, sag: 0.03, n: 9, depth: 0.85, swayA: 0.01 },
   ];
   const bulbs = strings.flatMap((s, k) =>
     Array.from({ length: s.n }, (_, i) => ({
@@ -372,9 +347,8 @@ function christmas(): Scene {
       jitter: range(r, 0.8, 1.2),
     })),
   );
-  const field = bokehField(r, 12, ["#ffcf7a", "#ffb45c", "#ff7a7a", "#7fe0a0"], { y: [0.2, 1], size: [3, 7], a: [0.05, 0.11], rise: 0.25 });
-  const snow = snowfall(r, [40, 20, 5], "#ffffff", 0.75);
-  const glints = sparkles(r, 4, "#fff2d0", { y: [0.15, 0.9] });
+  const field = bokehField(r, 7, ["#ffcf7a", "#ffb45c", "#ffe2a8"], { y: [0.2, 1], size: [3, 7], a: [0.04, 0.08], rise: 0.25 });
+  const snow = snowfall(r, [22, 10, 2], "#ffffff", 0.6);
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
@@ -394,12 +368,11 @@ function christmas(): Scene {
         const wave = 0.5 + 0.5 * Math.sin(b.f * TAU * 1.3 - t * 0.31 + b.k * 2.1);
         const tw = 0.4 + 0.45 * wave * wave + 0.15 * Math.sin(t * b.tw * TAU + b.tp);
         const rad = lerp(0.9, 3.2, s.depth) * u * b.jitter;
-        stamp(ctx, bokehDisc(b.c), x, y, rad, lerp(0.28, 0.12, s.depth) * tw);
-        stamp(ctx, glow(b.c), x, y, rad * 2.6, 0.05 * tw);
+        stamp(ctx, bokehDisc(b.c), x, y, rad, lerp(0.2, 0.09, s.depth) * tw);
+        stamp(ctx, glow(b.c), x, y, rad * 2.6, 0.035 * tw);
       }
       ctx.globalCompositeOperation = "source-over";
       snow(ctx, w, h, t, dt);
-      glints(ctx, w, h, t);
     },
   };
 }
@@ -416,9 +389,8 @@ function winter(): Scene {
     { base: 0.25, amp: 0.04, k: 2.1, speed: -0.009, hgt: 0.16, color: "#8f7cff", a: 0.028, p: 2 },
     { base: 0.34, amp: 0.035, k: 2.9, speed: 0.016, hgt: 0.12, color: "#6fd6ff", a: 0.02, p: 4 },
   ];
-  const snow = snowfall(r, [80, 34, 8], "#f2f8ff");
+  const snow = snowfall(r, [40, 16, 3], "#f2f8ff", 0.8);
   const aurora = canvas(160, 100);
-  const glints = sparkles(r, 3, "#e8f2ff", { y: [0.3, 0.95] });
   return {
     opacity: 1,
     draw(ctx, w, h, t, dt) {
@@ -448,11 +420,10 @@ function winter(): Scene {
         }
       }
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.2;
+      ctx.globalAlpha = 0.15;
       ctx.drawImage(aurora, parX(0.1, h / 100), parY(0.1, h / 100), w, h);
       ctx.globalCompositeOperation = "source-over";
       snow(ctx, w, h, t, dt);
-      glints(ctx, w, h, t);
     },
   };
 }
