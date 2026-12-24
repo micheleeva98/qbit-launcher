@@ -235,3 +235,21 @@ describe("release priority", () => {
     expect(rankReleases(dead as never, movie, { ...prefs, sizeMode: "small" }).ranked[0].fileName).not.toMatch(/TINY$/);
   });
 });
+
+describe("titles that look like something else", () => {
+  const m = (title: string, year: number, runtime = 120) => ({ title, originalTitle: title, altTitles: [], year, runtime });
+  const any: Prefs = { ...prefs, resolution: "any" as Prefs["resolution"] };
+  it.each([
+    ["Blade Runner 2049", 2017, "Blade.Runner.2049.2017.1080p.BluRay.x264-GRP"],
+    ["Wonder Woman 1984", 2020, "Wonder.Woman.1984.2020.1080p.WEB-DL.x264-GRP"],
+    ["The Italian Job", 2003, "The.Italian.Job.2003.1080p.BluRay.x264-GRP"],
+    ["Madame Web", 2024, "Madame.Web.2024.1080p.WEB-DL.x264-GRP"],
+    ["A Complete Unknown", 2024, "A.Complete.Unknown.2024.1080p.WEB-DL.x264-GRP"],
+    ["Cam", 2018, "Cam.2018.1080p.WEB-DL.x264-GRP"],
+  ])("%s", (title, year, name) => {
+    expect(rankReleases([r(name, 6, 100)], m(title, year), any).ranked.map((x) => x.fileName)).toEqual([name]);
+  });
+  it("still tells the 1982 and 2017 Blade Runner apart", () => {
+    expect(rankReleases([r("Blade.Runner.1982.1080p.BluRay.x264-GRP", 6, 100)], m("Blade Runner 2049", 2017), any).ranked).toEqual([]);
+  });
+});

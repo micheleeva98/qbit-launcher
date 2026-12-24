@@ -258,6 +258,8 @@ pub struct DownloadStatus {
     pub fully_watched: bool,
     /// a subtitle in the download's subtitle language is inside the torrent
     pub has_bundled_subtitle: bool,
+    /// a subtitle in that language is on disk next to the main file
+    pub has_subtitle_file: bool,
     /// subtitle files to raise to top priority
     #[serde(skip)]
     pub subtitle_file_ids: Vec<i64>,
@@ -318,6 +320,7 @@ pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str, d
         return None;
     }
     let names = lang_names(lang);
+    let words = |s: &str| -> Vec<String> { s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect() };
     let base = |n: &str| n.rsplit(['/', '\\']).next().unwrap_or(n).to_string();
     let video_ep = parse_episode(&base(video));
     let video_stem = Path::new(&base(video)).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -333,8 +336,15 @@ pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str, d
             None => true,
         })
         .filter(|f| {
-            let lower = f.name.to_lowercase();
-            lower.split(|c: char| !c.is_alphanumeric()).any(|tok| tok == lang || names.contains(&tok))
+            // Only words that aren't the title: not the torrent's own folder,
+            // nor what the file name shares with the video ("It.2017.srt" and
+            // "The.Italian.Job/Subs/English.srt" aren't Italian).
+            let file = base(&f.name);
+            let dirs = f.name[..f.name.len() - file.len()].split(['/', '\\']).filter(|d| !d.is_empty()).skip(1);
+            let stem = Path::new(&file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let (own, title) = (words(&stem), words(&video_stem));
+            let shared = own.iter().zip(&title).take_while(|(a, b)| a == b).count();
+            own.into_iter().skip(shared).chain(dirs.flat_map(words)).any(|w| w == lang || names.contains(&w.as_str()))
         })
         // prefer the one named after the video, then non-"forced"/"SDH" ones, then the biggest
         .max_by_key(|f| {
@@ -343,9 +353,23 @@ pub fn bundled_subtitle<'a>(files: &'a [TorrentFile], video: &str, lang: &str, d
         })
 }
 
+/// Subtitle files the launcher downloaded next to this download's videos.
+/// qBittorrent doesn't know them, so it would leave them (and their folder)
+/// behind when it deletes the download.
+pub fn own_subtitles(meta: &DownloadMeta) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = meta.subtitle_path.iter().map(PathBuf::from).collect();
+    if let Some(lang) = meta.subtitle_language.as_deref().filter(|l| *l != "none") {
+        out.extend(meta.subtitle_tried.keys().map(|video| crate::opensubs::subtitle_path(Path::new(video), lang)));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn is_sample(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    n.contains("sample") || n.contains("trailer")
+    // an episode is never a trailer ("Trailer Park Boys S01E01")
+    n.contains("sample") || (n.contains("trailer") && parse_episode(name.rsplit(['/', '\\']).next().unwrap_or(name)).is_none())
 }
 
 /// The movie file: largest video that isn't a sample, else largest file.
@@ -530,6 +554,12 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         (Some(f), Some(lang)) => bundled_subtitle(files, &f.name, lang, false).is_some(),
         _ => false,
     };
+    // One we downloaded earlier is already next to the video (maybe in a
+    // previous run): don't spend the OpenSubtitles daily quota on it again.
+    let has_subtitle_file = match (main.as_ref().and_then(|f| f.path.as_deref()), meta.as_ref().and_then(|m| m.subtitle_language.as_deref())) {
+        (Some(path), Some(lang)) if lang != "none" => crate::opensubs::subtitle_path(Path::new(path), lang).is_file(),
+        _ => false,
+    };
     // Subtitle files we keep: highest priority, so they arrive first even
     // though sequential download would leave them for the end.
     let subtitle_file_ids: Vec<i64> = files
@@ -551,7 +581,11 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         paused: s.starts_with("paused") || s.starts_with("stopped"),
         complete: main.as_ref().map(|m| m.progress >= 1.0).unwrap_or(t.progress >= 1.0),
         meta,
-        complete_all: t.progress >= 1.0,
+        // qBittorrent's own progress ignores skipped files, so right after an
+        // episode is added to a finished pack it still says 100%.
+        complete_all: t.progress >= 1.0
+            && want_file_ids.is_empty()
+            && files.iter().all(|f| f.priority == 0 || f.size == 0 || f.progress >= 1.0),
         main_file: main,
         other_file_ids,
         want_file_ids,
@@ -559,6 +593,7 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         pack_episodes,
         fully_watched,
         has_bundled_subtitle,
+        has_subtitle_file,
         subtitle_file_ids,
     }
 }
@@ -619,6 +654,48 @@ mod tests {
         // TV: same episode only
         let tv = vec![file(0, "S/Show.S01E01.mkv", 9, [0, 0], 1.0), file(1, "S/Show.S01E02.ita.srt", 1, [0, 0], 1.0), file(2, "S/Show.S01E01.ita.srt", 1, [0, 0], 1.0)];
         assert_eq!(bundled_subtitle(&tv, "S/Show.S01E01.mkv", "it", true).map(|f| f.index), Some(Some(2)));
+    }
+
+    #[test]
+    fn title_words_are_not_subtitle_languages() {
+        let movie = "The.Italian.Job.2003.1080p/The.Italian.Job.2003.1080p.mkv";
+        let files = vec![file(0, movie, 900, [0, 8], 1.0), file(1, "The.Italian.Job.2003.1080p/Subs/English.srt", 1, [9, 9], 1.0)];
+        assert!(bundled_subtitle(&files, movie, "it", true).is_none());
+        assert!(bundled_subtitle(&files, movie, "en", true).is_some());
+        let files = vec![file(0, "It.2017/It.2017.mkv", 900, [0, 8], 1.0), file(1, "It.2017/It.2017.srt", 1, [9, 9], 1.0)];
+        assert!(bundled_subtitle(&files, "It.2017/It.2017.mkv", "it", true).is_none());
+        let files = vec![file(0, "It.2017/It.2017.mkv", 900, [0, 8], 1.0), file(1, "It.2017/It.2017.it.srt", 1, [9, 9], 1.0)];
+        assert!(bundled_subtitle(&files, "It.2017/It.2017.mkv", "it", true).is_some());
+    }
+
+    #[test]
+    fn pack_is_not_done_while_a_new_episode_is_wanted() {
+        let mut files = vec![file(0, "S/Show.S01E01.mkv", 9, [0, 0], 1.0), file(1, "S/Show.S01E02.mkv", 9, [0, 0], 0.0)];
+        files[1].priority = 0;
+        let meta = |w: &[&str]| DownloadMeta { media: Some("tv".into()), wanted_episodes: w.iter().map(|x| x.to_string()).collect(), ..Default::default() };
+        assert!(status(&info(1.0), &files, &[], Some(meta(&["S01E01"]))).complete_all);
+        // just added: qBittorrent still says 100%, before and after the file is switched on
+        assert!(!status(&info(1.0), &files, &[], Some(meta(&["S01E01", "S01E02"]))).complete_all);
+        files[1].priority = 1;
+        assert!(!status(&info(1.0), &files, &[], Some(meta(&["S01E01", "S01E02"]))).complete_all);
+    }
+
+    #[test]
+    fn trailer_in_a_show_title_is_not_a_sample() {
+        assert!(!is_sample("Trailer.Park.Boys.S01/Trailer.Park.Boys.S01E02.mkv"));
+        assert!(is_sample("Movie/movie-trailer.mkv"));
+        assert!(is_sample("Show/Sample/show.s01e01.sample.mkv"));
+    }
+
+    #[test]
+    fn own_subtitles_to_delete_with_the_download() {
+        let meta = DownloadMeta {
+            subtitle_language: Some("it".into()),
+            subtitle_path: Some("/d/M/m.it.srt".into()),
+            subtitle_tried: HashMap::from([("/d/M/m.mkv".to_string(), vec![1]), ("/d/S/s01e01.mkv.!qB".to_string(), vec![2])]),
+            ..Default::default()
+        };
+        assert_eq!(own_subtitles(&meta), vec![PathBuf::from("/d/M/m.it.srt"), PathBuf::from("/d/S/s01e01.it.srt")]);
     }
 
     #[test]

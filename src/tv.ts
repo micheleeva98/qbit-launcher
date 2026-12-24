@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 // TV helpers: what's in the library for a show, starting an episode/season
 // download, and queuing the next episode automatically.
-import { api, DownloadMeta, epKey, SearchResult, TmdbItem } from "./api";
+import { api, DownloadMeta, epKey, SearchResult, TmdbItem, today } from "./api";
 import { episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
 import { searchReleases } from "./useReleaseSearch";
 import { getShowLangs, withShowLangs } from "./showPrefs";
@@ -74,8 +74,8 @@ export function tvMeta(show: TmdbItem, r: Ranked, season: number, episode: numbe
 
 /** The episode after (season, episode), if TMDB says it has aired. */
 export async function nextEpisode(show: TmdbItem, season: number, episode: number): Promise<{ season: number; episode: number; count: number } | null> {
-  const today = new Date().toISOString().slice(0, 10);
-  const aired = (d: string | null) => !!d && d <= today;
+  const now = today();
+  const aired = (d: string | null) => !!d && d <= now;
   const eps = await api.tmdbSeason(show.id, season);
   const next = eps.find((e) => e.episode === episode + 1);
   if (next) return aired(next.airDate) ? { season, episode: episode + 1, count: eps.length } : null;

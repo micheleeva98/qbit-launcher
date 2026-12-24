@@ -1,4 +1,4 @@
-import { t, tn } from "./i18n";
+import { day, t, tn } from "./i18n";
 import { formatDuration } from "./ready";
 import { DownloadCard, LibCtx } from "./LibraryView";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -6,7 +6,8 @@ import { LANGUAGE_NAMES } from "./parse";
 import { getShowLangs, setShowLangs, ShowLangs, withShowLangs } from "./showPrefs";
 import { useFollowsCtx } from "./useFollows";
 import { useBlocklistCtx } from "./useBlocklist";
-import { api, Episode, epKey, formatSize, TmdbItem } from "./api";
+import { api, Episode, epKey, formatSize, TmdbItem, today } from "./api";
+import LoadError from "./LoadError";
 import { BLOCKER_LABEL, Hero, RELAX } from "./MovieView";
 import { describe, episodeQueries, Prefs, rankEpisodeReleases, Ranked } from "./rank";
 import { libraryEpisodes, packWith, queueNextEpisode, tvMeta } from "./tv";
@@ -29,6 +30,11 @@ export default function ShowView({
 }) {
   const [show, setShow] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setError(null);
+    setAttempt((n) => n + 1);
+  };
   const [season, setSeason] = useState<number | null>(null);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   // which download panel is open: an episode number, "season", or none
@@ -75,7 +81,7 @@ export default function ShowView({
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   useEffect(() => {
     if (season === null) return;
@@ -89,14 +95,14 @@ export default function ShowView({
     return () => {
       alive = false;
     };
-  }, [id, season]);
+  }, [id, season, attempt]);
 
   const lib = useMemo(() => libraryEpisodes(items, id), [items, id]);
   const watched = new Set(fb.watchedEpisodes(id));
-  if (error) return <div className="notice error">{error}</div>;
+  if (error) return <LoadError error={error} onRetry={retry} />;
   if (!show) return <div className="notice muted">{t("Loading…")}</div>;
   const ref = { id: show.id, title: show.title, posterUrl: show.posterUrl, year: show.year };
-  const today = new Date().toISOString().slice(0, 10);
+  const now = today();
 
   async function play(k: string) {
     const e = lib.get(k)!;
@@ -195,13 +201,13 @@ export default function ShowView({
               // the next episode to get is highlighted, the others are quieter
               const nextUp = episodes.find((x) => {
                 const xk = epKey(x.season, x.episode);
-                return !watched.has(xk) && !lib.has(xk) && !!x.airDate && x.airDate <= today;
+                return !watched.has(xk) && !lib.has(xk) && !!x.airDate && x.airDate <= now;
               });
               const cta = nextUp === e ? "play-cta small-cta" : "secondary";
               const k = epKey(e.season, e.episode);
               const have = lib.get(k);
               const seen = watched.has(k);
-              const aired = !!e.airDate && e.airDate <= today;
+              const aired = !!e.airDate && e.airDate <= now;
               return (
                 <div key={k} className={`ep ${seen ? "ep-seen" : ""}`}>
                   <div className="ep-row">
@@ -212,7 +218,7 @@ export default function ShowView({
                         {seen && <span className="ok small"> ✓ {t("watched")}</span>}
                       </div>
                       <div className="muted small">
-                        {[e.airDate, e.runtime ? `${e.runtime} min` : null].filter(Boolean).join(" · ")}
+                        {[e.airDate && day(e.airDate), e.runtime ? `${e.runtime} min` : null].filter(Boolean).join(" · ")}
                         {!aired && ` · ${t("not aired yet")}`}
                       </div>
                       {e.overview && <div className="ep-overview small">{e.overview}</div>}
@@ -286,7 +292,7 @@ function ShowBar({ show, langs, prefs, onLangs }: { show: TmdbItem; langs: ShowL
         {show.nextAir && (
           <span className="muted small">
             {t("Next: {e}", { e: epKey(show.nextAir.season, show.nextAir.episode) })}
-            {show.nextAir.airDate ? ` · ${show.nextAir.airDate}` : ""}
+            {show.nextAir.airDate ? ` · ${day(show.nextAir.airDate)}` : ""}
           </span>
         )}
       </div>

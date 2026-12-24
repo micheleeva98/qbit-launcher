@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, SearchResult, TmdbItem } from "./api";
+import { api, delay, SearchResult, TmdbItem } from "./api";
+import { isSearchLimit } from "./errors";
 import { normTitle } from "./rank";
 
 const POLL_MS = 1000;
 const MAX_MS = 90_000;
 const PAGE = 500;
+/** polls failing in a row before a search is given up */
+const MAX_POLL_FAILURES = 3;
 
 export interface ReleaseSearch {
   results: SearchResult[];
@@ -67,8 +70,8 @@ async function startJob(q: string, cancelled: () => boolean, onQueued: (waiting:
     try {
       return await api.searchStart(q, "enabled", "all");
     } catch (e) {
-      if (attempt < 5 && String(e).includes("at most 5")) {
-        await new Promise((r) => setTimeout(r, 3000));
+      if (attempt < 5 && isSearchLimit(e)) {
+        await delay(3000);
         continue;
       }
       releaseSlot();
@@ -90,77 +93,57 @@ export function searchReleases(
   onQueued: (waiting: boolean) => void = () => {},
 ): SearchHandle {
   let cancelled = false;
-  let timer: number | undefined;
-  const ids: number[] = [];
+  let stop = () => {};
+  const stopped = new Promise<void>((r) => (stop = r));
+  /** waits, or returns at once when cancelled */
+  const pause = (ms: number) => Promise.race([stopped, delay(ms)]);
   const all: SearchResult[] = [];
-  const freed = new Set<number>();
-  /** stop and delete a job (once), giving its slot back */
-  const freeJob = (id: number) => {
-    if (freed.has(id)) return;
-    freed.add(id);
-    api
-      .searchStop(id)
-      .then(() => api.searchDelete(id))
-      .catch(() => {})
-      .finally(releaseSlot);
-  };
-  const cleanup = () => ids.forEach(freeJob);
-  const done = new Promise<SearchResult[]>((resolve, reject) => {
-    const offsets = new Map<number, number>();
-    const finished = new Set<number>();
+
+  /** One query, from its own slot; the clock starts once it runs, not while it waits. */
+  const run = async (q: string) => {
+    const id = await startJob(q, () => cancelled, onQueued);
+    if (id === null) return;
     const started = Date.now();
-    const tick = async () => {
-      for (const id of ids) {
-        if (finished.has(id) || cancelled) continue;
+    let offset = 0;
+    let failures = 0;
+    try {
+      while (!cancelled) {
         try {
-          const r = await api.searchResults(id, offsets.get(id) ?? 0, PAGE);
+          const r = await api.searchResults(id, offset, PAGE);
           if (cancelled) break;
+          failures = 0;
+          offset += r.results.length;
           if (r.results.length) {
             all.push(...r.results);
             onResults(r.results);
           }
-          const next = (offsets.get(id) ?? 0) + r.results.length;
-          offsets.set(id, next);
-          if (r.status === "Stopped" && next >= r.total) {
-            finished.add(id);
-            freeJob(id);
-          }
+          if (r.status === "Stopped" && offset >= r.total) break;
         } catch {
-          finished.add(id);
-          freeJob(id);
+          // one failed poll isn't the end of the search
+          if (++failures >= MAX_POLL_FAILURES) break;
         }
+        if (Date.now() - started > maxMs) break;
+        await pause(POLL_MS);
       }
-      if (cancelled || finished.size === ids.length || Date.now() - started > maxMs) {
-        cleanup();
-        resolve(all);
-        return;
-      }
-      timer = window.setTimeout(tick, POLL_MS);
-    };
-    (async () => {
-      const errors: string[] = [];
-      // all queries at once, each in its own slot
-      await Promise.all(
-        queries.map(async (q) => {
-          try {
-            const id = await startJob(q, () => cancelled, onQueued);
-            if (id !== null) ids.push(id);
-          } catch (e) {
-            errors.push(String(e));
-          }
-        }),
-      );
-      if (cancelled) return cleanup();
-      if (!ids.length) return reject(new Error(errors[0] ?? "Search failed"));
-      tick();
-    })();
+    } finally {
+      api
+        .searchStop(id)
+        .then(() => api.searchDelete(id))
+        .catch(() => {})
+        .finally(releaseSlot);
+    }
+  };
+
+  const done = Promise.allSettled(queries.map(run)).then((rs) => {
+    const failed = rs.filter((r) => r.status === "rejected");
+    if (!cancelled && failed.length && failed.length === rs.length) throw new Error(String(failed[0].reason));
+    return all;
   });
   return {
     done,
     cancel: () => {
       cancelled = true;
-      if (timer) window.clearTimeout(timer);
-      cleanup();
+      stop();
     },
   };
 }

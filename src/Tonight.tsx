@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { api, formatSize, MovieHit, SearchResult, TmdbItem, WatchItem } from "./api";
+import { api, formatSize, MovieHit, SearchResult, TmdbItem, today, WatchItem } from "./api";
 import { t, tn } from "./i18n";
 import { endsAt, LibCtx } from "./LibraryView";
 import { formatRuntime } from "./MovieView";
@@ -335,7 +335,7 @@ export default function Tonight() {
       const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
       const skip = (mid: number) => owned.has(mid) || fb.hidden(mid) || fb.isSeen(mid);
       const limit = like ? minutes : Math.min(minutes || Infinity, md.maxRuntime ?? Infinity);
-      const since = md.sinceDays ? new Date(Date.now() - md.sinceDays * 86400_000).toISOString().slice(0, 10) : undefined;
+      const since = md.sinceDays ? today(new Date(Date.now() - md.sinceDays * 86400_000)) : undefined;
       const lim = Number.isFinite(limit) && limit > 0 ? limit : null;
       const page = (p: number, gem?: boolean) => api.tmdbTonight(md.genres, lim, p, { since, gem: gem ?? md.gem, without: md.without }).then((x) => x.results).catch(() => [] as MovieHit[]);
 

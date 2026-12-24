@@ -54,7 +54,9 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
   const [q, setQ] = useState("");
-  if (error) return <div className="notice error">{t("Can't read downloads from qBittorrent: {e}", { e: error })}</div>;
+  const problem = error && t("Can't read downloads from qBittorrent: {e}", { e: error });
+  // one failed update doesn't take the list away
+  if (problem && !items.length) return <div className="notice error">{problem}</div>;
   if (!items.length)
     return (
       <div className="library">
@@ -68,6 +70,7 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
   const group = (d: DownloadView): Exclude<Filter, "all"> =>
     !d.complete ? "downloading" : d.meta?.watchedAt ? "watched" : "ready";
   const title = displayTitle;
+  const recent = (d: DownloadView) => d.meta?.lastPlayedAt ?? d.meta?.watchedAt ?? d.meta?.addedAt ?? 0;
   const needle = q.trim().toLowerCase();
   const sorted = items
     .filter((d) => !needle || title(d).toLowerCase().includes(needle) || (d.meta?.releaseName ?? "").toLowerCase().includes(needle))
@@ -80,8 +83,8 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
         case "size":
           return (b.mainFile?.size ?? b.size) - (a.mainFile?.size ?? a.size);
         default:
-          // most recent activity first: watched time, else added time
-          return (b.meta?.watchedAt ?? b.meta?.addedAt ?? 0) - (a.meta?.watchedAt ?? a.meta?.addedAt ?? 0);
+          // most recent activity first: last played, else added
+          return recent(b) - recent(a);
       }
     });
   const by = (g: Exclude<Filter, "all">) => sorted.filter((d) => group(d) === g);
@@ -112,6 +115,7 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
           <option value="size">{t("Largest first")}</option>
         </select>
       </div>
+      {problem && <div className="notice-inline small error">{problem}</div>}
       <DiskMeter items={items} freeSpace={freeSpace} />
       <RescueNotes />
       {filter === "all" && !q && <ContinueRow />}
@@ -223,7 +227,7 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
   const nav = useNav();
   const pct = Math.round((d.mainFile?.progress ?? d.progress) * 100);
   const nextEp = d.meta?.media === "tv" ? d.episodes?.find((e) => e.index === d.mainFile?.index) : undefined;
-  const badge = nextEp && !d.completeAll && !w ? `${epKey(nextEp.season, nextEp.episode)} · ${pct}%` : nextEp ? t("Next: {e}", { e: epKey(nextEp.season, nextEp.episode) }) : w ? (d.meta?.keep ? t("Kept") : daysLeft != null ? t("Deleted in {n} d", { n: daysLeft }) : t("Watched")) : d.complete ? t("Ready") : `${t("Ready")} · ${pct}%`;
+  const badge = nextEp && !d.completeAll && !w ? `${epKey(nextEp.season, nextEp.episode)} · ${pct}%` : nextEp ? t("Next: {e}", { e: epKey(nextEp.season, nextEp.episode) }) : w ? (d.meta?.keep ? t("Kept") : daysLeft != null ? (daysLeft > 0 ? t("Deleted in {n} d", { n: daysLeft }) : t("Deleted today")) : t("Watched")) : d.complete ? t("Ready") : `${t("Ready")} · ${pct}%`;
   return (
     <div className={`tile ${highlight ? "hl" : ""}`}>
       <button className="tile-poster" onClick={play} title={t("Play {x}", { x: title })}>
@@ -241,7 +245,8 @@ function Tile({ d, deleteAfterDays, highlight }: { d: DownloadView; deleteAfterD
       <div className="muted small">
         {[d.meta?.year, d.meta?.runtime ? formatRuntime(d.meta.runtime) : null].filter(Boolean).join(" · ")}
       </div>
-      <SubLine d={d} />
+      {/* fine subtitles need no line here: "out of sync" is in the ⋮ menu */}
+      {d.sub?.state !== "ok" && <SubLine d={d} />}
       {err && <div className="error small">{err}</div>}
       {info && <div className="muted small">{info}</div>}
       <div className="tile-actions">
@@ -303,13 +308,13 @@ export function DownloadCard({ d, highlight, compact }: { d: DownloadView; highl
     else show(e, extra, title);
   };
   return (
-    <div className={`dl ${highlight ? "hl" : ""} ${ready ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`} onContextMenu={onMenu}>
+    <div className={`dl ${highlight ? "hl" : ""} ${ready && !d.paused ? "is-ready" : ""} ${compact ? "dl-compact" : ""}`} onContextMenu={onMenu}>
       {d.meta?.posterUrl ? <img className="dl-poster" src={d.meta.posterUrl} alt="" /> : <div className="dl-poster noposter">🎬</div>}
       <div className="dl-body">
         <div className="dl-title">
           {title} {d.meta?.year && <span className="muted">({d.meta.year})</span>}
         </div>
-        <div className={`dl-status ${ready ? "ok" : failed ? "error" : ""}`}>{status}</div>
+        <div className={`dl-status ${ready && !d.paused ? "ok" : failed ? "error" : ""}`}>{status}</div>
         <div className="bar" title={t("{a}% downloaded, {b}% playable from the start", { a: (fileProgress * 100).toFixed(1), b: bufferPct.toFixed(1) })}>
           <div className="bar-total" style={{ width: `${fileProgress * 100}%` }} />
           <div className="bar-buffer" style={{ width: `${bufferPct}%` }} />
@@ -365,6 +370,7 @@ export function MoreMenu({
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const rescue = useRescueCtx();
+  const { nextSubtitle } = useDownloadsCtx();
   const close = () => {
     setOpen(false);
     setPage("main");
@@ -426,6 +432,9 @@ export function MoreMenu({
                 <button onClick={act(run(() => api.watchNow(d.hash)))} title={t("Pause the other downloads until this one is done")}>
                   ⚡ {t("Watch now: download this first")}
                 </button>
+              )}
+              {d.sub?.state === "ok" && (
+                <button title={d.sub.info} onClick={act(() => nextSubtitle(d.hash))}>↻ {t("Out of sync? Next subtitle")}</button>
               )}
               <button disabled={!d.mainFile?.path} onClick={act(run(() => api.showInFolder(d.hash)))}>📂 {t("Show in folder")}</button>
               {canKeep && (

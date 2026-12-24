@@ -2,14 +2,14 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, Connected } from "./api";
 import { t } from "./i18n";
 
-export default function ConnectScreen({ onConnected }: { onConnected: (c: Connected) => void }) {
+export default function ConnectScreen({ onConnected, reason = null }: { onConnected: (c: Connected) => void; /** why connecting by itself failed */ reason?: string | null }) {
   const [url, setUrl] = useState("http://localhost:8080");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [hasSaved, setHasSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(reason);
 
   useEffect(() => {
     api.loadSettings().then((s) => {

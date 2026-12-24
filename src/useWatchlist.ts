@@ -1,11 +1,12 @@
 import { t } from "./i18n";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { sendNotification } from "@tauri-apps/plugin-notification";
 import { api, Settings, TmdbItem, WatchItem } from "./api";
+import { notify } from "./useDownloads";
 import { rankReleases } from "./rank";
 import { queriesFor, searchReleases } from "./useReleaseSearch";
 
 const CHECK_EVERY_MS = 6 * 3600_000;
+const RECHECK_MS = 24 * 3600_000;
 const FIRST_CHECK_DELAY_MS = 60_000;
 /** a release needs at least this many seeds to count as "available" */
 export const MIN_SEEDS = 5;
@@ -58,7 +59,10 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
     if (running.current || !s?.tmdbKey) return;
     running.current = true;
     try {
-      for (const it of itemsRef.current.filter((x) => !x.found)) {
+      // Waiting ones first. Available ones once a day: seeds dry up, and your
+      // preferences may have changed since.
+      const due = [...itemsRef.current.filter((x) => !x.found), ...itemsRef.current.filter((x) => x.found && Date.now() - (x.lastChecked ?? 0) > RECHECK_MS)];
+      for (const it of due) {
         setChecking(it.tmdbId);
         try {
           const movie = await api.tmdbMovie(it.tmdbId);
@@ -68,6 +72,8 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
             { title: movie.title, originalTitle: movie.originalTitle, altTitles: movie.altTitles, year: movie.year, runtime: movie.runtime },
             s.prefs,
           );
+          // nothing at all came back: the plugins failed, which says nothing about the release
+          if (it.found && !results.length) continue;
           const best = out.ranked.find((r) => r.nbSeeders >= MIN_SEEDS);
           const now = Date.now();
           const next = itemsRef.current.map((x) =>
@@ -76,16 +82,7 @@ export function useWatchlist(enabled: boolean, settings: Settings | null): Watch
               : x,
           );
           persist(next);
-          if (best) {
-            try {
-              sendNotification({
-                title: t("{x} is available", { x: movie.title }),
-                body: t("A release matching your preferences: {n} seeds.", { n: best.nbSeeders }),
-              });
-            } catch {
-              // in-app badge still shows it
-            }
-          }
+          if (best && !it.found) notify(t("{x} is available", { x: movie.title }), t("A release matching your preferences: {n} seeds.", { n: best.nbSeeders }));
         } catch {
           // try again next round
         }

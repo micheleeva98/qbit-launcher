@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, open, Player, Settings } from "./api";
 import { systemLang, t } from "./i18n";
 import { useBlocklistCtx } from "./useBlocklist";
+import PhoneSettings from "./PhoneSettings";
 import LetterboxdImport from "./LetterboxdImport";
 import { THEMES, themeForDate } from "./seasons";
 
@@ -83,7 +84,13 @@ export default function SettingsScreen({
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.saveSettings(s);
+      const saved = await api.saveSettings({
+        ...s,
+        // changed elsewhere (footer, movie pages) while this screen was open
+        prefs: settings.prefs,
+        maxDownloadKbs: settings.maxDownloadKbs,
+        maxUploadKbs: settings.maxUploadKbs,
+      });
       onPreviewLang(null);
       onPreviewTheme(null);
       onSaved(saved);
@@ -279,6 +286,8 @@ export default function SettingsScreen({
           {portable && <p className="small muted">{t("Portable mode: settings and data are kept in the “data” folder next to the app.")}</p>}
         </section>
 
+        <PhoneSettings closeToTray={s.closeToTray} />
+
         <LetterboxdImport />
 
         <section>
@@ -308,8 +317,8 @@ export default function SettingsScreen({
           </label>
         </section>
 
-        {error && <div className="error">{error}</div>}
-        <div className="settings-actions">
+        <div className="settings-actions sticky">
+          {error && <div className="error small">{error}</div>}
           <button onClick={save} disabled={saving}>{saving ? t("Saving…") : t("Save")}</button>
           <button
             className="secondary"

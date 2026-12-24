@@ -244,6 +244,15 @@ async fn playing_hash(state: &AppState) -> Option<String> {
     l.alive().then(|| h.clone())
 }
 
+/// Delete a download, its files and the subtitles we put next to them.
+async fn delete_with_files(c: &QbitClient, hash: &str, meta: Option<&DownloadMeta>) -> Result<(), QbitError> {
+    // first: qBittorrent only removes the folder when nothing else is in it
+    for p in meta.map(downloads::own_subtitles).unwrap_or_default() {
+        let _ = std::fs::remove_file(p);
+    }
+    c.delete(hash, true).await
+}
+
 async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: Snapshot) {
     let settings = current_settings(app, state).await;
     let playing = playing_hash(state).await;
@@ -256,7 +265,7 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
         // to watch (a half-watched movie or a season in progress stays).
         if settings.delete_after_days > 0 && !m.keep && st.fully_watched && !in_use {
             if let Some(w) = m.last_played() {
-                if now() - w > settings.delete_after_days as i64 * 86400 && c.delete(&st.hash, true).await.is_ok() {
+                if now() - w > settings.delete_after_days as i64 * 86400 && delete_with_files(c, &st.hash, Some(m)).await.is_ok() {
                     deleted.push(st.hash.clone());
                     continue;
                 }
@@ -304,7 +313,8 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
                 })
                 .collect();
             for h in downloads::low_space_plan(&items, free, settings.cleanup_min_free_gb as i64 * 1_000_000_000) {
-                if c.delete(&h, true).await.is_ok() {
+                let meta = snap.statuses.iter().find(|st| st.hash == h).and_then(|st| st.meta.as_ref());
+                if delete_with_files(c, &h, meta).await.is_ok() {
                     deleted.push(h);
                 }
             }
@@ -364,7 +374,7 @@ async fn restart_qbittorrent(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn is_local(url: &str) -> bool {
+pub(crate) fn is_local(url: &str) -> bool {
     let u = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
     url::Url::parse(&u)
         .ok()
@@ -547,6 +557,7 @@ pub async fn play_download(
     hash: String,
     file: Option<i64>,
     from_start: Option<bool>,
+    fullscreen: Option<bool>,
 ) -> CmdResult<PlayResult> {
     let chosen = file_path(&state, &hash, file).await?;
     let (path, name) = (chosen.path.clone(), chosen.name.clone());
@@ -591,7 +602,7 @@ pub async fn play_download(
         old.close();
     }
     if let Some(p) = player::detect() {
-        let l = player::launch(&p, &path, &audio, &subs, sub_file.as_deref(), resume).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        let l = player::launch(&p, &path, &name, &audio, &subs, sub_file.as_deref(), resume, fullscreen == Some(true)).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
         if let Some(ctl) = l.control.clone() {
             // from now on "watched" for this file means "played to the end"
             with_store(&app, &state, |s| {
@@ -664,6 +675,46 @@ fn track_playback(app: AppHandle, play_id: u64, hash: String, file: String, ctl:
             }
         }
     });
+}
+
+// ---- remote control (phone page) ---------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NowPlaying {
+    hash: String,
+    /// file name inside the torrent
+    name: String,
+    /// null: just started, or the player isn't answering
+    status: Option<player::RemoteStatus>,
+}
+
+/// What our player has open; None when it's closed.
+pub async fn now_playing(state: &AppState) -> Option<NowPlaying> {
+    let (hash, name, control) = {
+        let mut p = state.playing.lock().await;
+        let (h, _, l) = p.as_mut()?;
+        if !l.alive() {
+            return None;
+        }
+        (h.clone(), l.name.clone(), l.control.clone()?)
+    };
+    Some(NowPlaying { hash, name, status: player::remote_status(&control).await })
+}
+
+pub async fn player_command(state: &AppState, cmd: crate::phone::Remote) -> CmdResult<()> {
+    let mut p = state.playing.lock().await;
+    let Some((_, _, l)) = p.as_mut() else { return Err("Nothing is playing".into()) };
+    if !l.alive() {
+        return Err("Nothing is playing".into());
+    }
+    let Some(cmd) = cmd.to_player() else {
+        l.close();
+        return Ok(());
+    };
+    let control = l.control.clone().ok_or("The player doesn't answer")?;
+    drop(p);
+    if player::command(&control, cmd).await { Ok(()) } else { Err("The player doesn't answer".into()) }
 }
 
 /// Audio/subtitle languages remembered for a TV show: (audio, subtitles).
@@ -747,7 +798,12 @@ pub async fn remove_download(app: AppHandle, state: State<'_, AppState>, hash: S
             }
         }
     }
-    c.delete(&hash, delete_files).await.map_err(err)?;
+    if delete_files {
+        let meta = read_store(&app, &state, |s| s.get(&hash).cloned()).await;
+        delete_with_files(&c, &hash, meta.as_ref()).await.map_err(err)?;
+    } else {
+        c.delete(&hash, false).await.map_err(err)?;
+    }
     with_store(&app, &state, |s| s.remove(&hash)).await;
     state.files_cache.lock().await.remove(&hash);
     Ok(())
@@ -903,7 +959,7 @@ pub async fn next_subtitle(app: AppHandle, state: State<'_, AppState>, hash: Str
             if let (Some(pos), Some(p)) = (pos, player::detect()) {
                 l.close();
                 let start = (pos - 3.0).max(0.0);
-                let nl = player::launch(&p, &path, &audio, &lang, Some(&f.path), Some(start)).map_err(err)?;
+                let nl = player::launch(&p, &path, &name, &audio, &lang, Some(&f.path), Some(start), false).map_err(err)?;
                 let play_id = state.play_gen.fetch_add(1, Ordering::SeqCst) + 1;
                 if let Some(ctl) = nl.control.clone() {
                     track_playback(app.clone(), play_id, hash.clone(), name.clone(), ctl);

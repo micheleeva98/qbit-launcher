@@ -132,6 +132,8 @@ pub enum Control {
 pub struct Launched {
     pub child: std::process::Child,
     pub control: Option<Control>,
+    /// file name inside the torrent
+    pub name: String,
 }
 
 impl Launched {
@@ -166,7 +168,8 @@ fn token() -> String {
 }
 
 /// Start the player. `start_sec`: resume position.
-pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Option<&str>, start_sec: Option<f64>) -> std::io::Result<Launched> {
+/// `name`: the file's name inside the torrent.
+pub fn launch(player: &Player, file: &str, name: &str, audio: &str, subs: &str, sub_file: Option<&str>, start_sec: Option<f64>, fullscreen: bool) -> std::io::Result<Launched> {
     let mut cmd = std::process::Command::new(&player.path);
     cmd.args(args(player.kind, audio, subs, sub_file));
     let mut control = None;
@@ -190,8 +193,11 @@ pub fn launch(player: &Player, file: &str, audio: &str, subs: &str, sub_file: Op
             }
         }
     }
+    if fullscreen {
+        cmd.arg("--fullscreen"); // same name in both
+    }
     let child = cmd.arg(file).spawn()?;
-    Ok(Launched { child, control })
+    Ok(Launched { child, control, name: name.into() })
 }
 
 /// Current position in seconds.
@@ -214,23 +220,175 @@ pub struct PlayerStatus {
     pub stopped: bool,
 }
 
-async fn vlc_status(port: u16, password: &str) -> Option<PlayerStatus> {
+/// VLC's status, after running a command if given.
+async fn vlc_request(port: u16, password: &str, cmd: Option<(&str, String)>) -> Option<serde_json::Value> {
     let http = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build().ok()?;
-    let v: serde_json::Value = http
-        .get(format!("http://127.0.0.1:{port}/requests/status.json"))
-        .basic_auth("", Some(password))
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .await
-        .ok()?;
+    let mut rb = http.get(format!("http://127.0.0.1:{port}/requests/status.json")).basic_auth("", Some(password));
+    if let Some((c, v)) = cmd {
+        rb = rb.query(&[("command", c.to_string()), ("val", v)]);
+    }
+    rb.send().await.ok()?.error_for_status().ok()?.json().await.ok()
+}
+
+async fn vlc_status(port: u16, password: &str) -> Option<PlayerStatus> {
+    vlc_parse(&vlc_request(port, password, None).await?)
+}
+
+fn vlc_parse(v: &serde_json::Value) -> Option<PlayerStatus> {
     Some(PlayerStatus {
         time: v.get("time").and_then(|t| t.as_f64())?,
         length: v.get("length").and_then(|t| t.as_f64()).unwrap_or(0.0),
         stopped: v.get("state").and_then(|t| t.as_str()) == Some("stopped"),
+    })
+}
+
+// ---- remote control (phone page) -----------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Cmd {
+    Pause(bool),
+    Skip(f64),
+    Seek(f64),
+    /// percent
+    Volume(f64),
+    Fullscreen,
+    /// None = off
+    Subtitle(Option<i64>),
+    Audio(i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Track {
+    pub id: i64,
+    /// language and/or description as the player gives them; can be empty
+    pub label: String,
+    /// None: the player doesn't say (VLC)
+    pub selected: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RemoteStatus {
+    pub time: f64,
+    pub length: f64,
+    pub paused: bool,
+    /// percent
+    pub volume: f64,
+    pub audio: Vec<Track>,
+    pub subtitles: Vec<Track>,
+}
+
+/// VLC's volume scale: 256 = 100%.
+const VLC_FULL: f64 = 256.0;
+
+pub async fn command(c: &Control, cmd: Cmd) -> bool {
+    match c {
+        Control::Vlc { port, password } => {
+            let (name, val) = match cmd {
+                Cmd::Pause(true) => ("pl_forcepause", String::new()),
+                Cmd::Pause(false) => ("pl_forceresume", String::new()),
+                Cmd::Skip(s) => ("seek", format!("{s:+.0}")),
+                Cmd::Seek(s) => ("seek", format!("{s:.0}")),
+                Cmd::Volume(v) => ("volume", format!("{:.0}", v / 100.0 * VLC_FULL)),
+                Cmd::Fullscreen => ("fullscreen", String::new()),
+                Cmd::Subtitle(t) => ("subtitle_track", t.unwrap_or(-1).to_string()),
+                Cmd::Audio(t) => ("audio_track", t.to_string()),
+            };
+            vlc_request(*port, password, Some((name, val))).await.is_some()
+        }
+        Control::Mpv { pipe } => {
+            use serde_json::json;
+            let line = json!({ "request_id": 9, "command": match cmd {
+                Cmd::Pause(p) => json!(["set_property", "pause", p]),
+                Cmd::Skip(s) => json!(["seek", s, "relative+exact"]),
+                Cmd::Seek(s) => json!(["seek", s, "absolute+exact"]),
+                Cmd::Volume(v) => json!(["set_property", "volume", v]),
+                Cmd::Fullscreen => json!(["cycle", "fullscreen"]),
+                Cmd::Subtitle(Some(t)) => json!(["set_property", "sid", t]),
+                Cmd::Subtitle(None) => json!(["set_property", "sid", "no"]),
+                Cmd::Audio(t) => json!(["set_property", "aid", t]),
+            }});
+            mpv_request(pipe, &format!("{line}\n"), 9).await.is_some_and(|v| v.get("error").and_then(|e| e.as_str()) == Some("success"))
+        }
+    }
+}
+
+/// None: no answer, or nothing is open in it.
+pub async fn remote_status(c: &Control) -> Option<RemoteStatus> {
+    match c {
+        Control::Vlc { port, password } => vlc_remote(&vlc_request(*port, password, None).await?),
+        Control::Mpv { pipe } => mpv_remote(&mpv_get(pipe, &["time-pos", "duration", "idle-active", "pause", "volume", "track-list"]).await?),
+    }
+}
+
+fn vlc_remote(v: &serde_json::Value) -> Option<RemoteStatus> {
+    let st = vlc_parse(v).filter(|s| !s.stopped)?;
+    let (audio, subtitles) = vlc_tracks(v);
+    Some(RemoteStatus {
+        time: st.time,
+        length: st.length,
+        paused: v.get("state").and_then(|s| s.as_str()) == Some("paused"),
+        // negative while VLC has no sound output open
+        volume: (v.get("volume").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) / VLC_FULL * 100.0).round(),
+        audio,
+        subtitles,
+    })
+}
+
+/// Audio and subtitle tracks. VLC translates the names in this list ("Stream
+/// 1" / "Flusso 1", "Type" / "Tipo"), so tracks are told apart by their
+/// values: audio has a sample rate, video has a frame size.
+fn vlc_tracks(v: &serde_json::Value) -> (Vec<Track>, Vec<Track>) {
+    let (mut audio, mut subs) = (Vec::new(), Vec::new());
+    let streams = v.pointer("/information/category").and_then(|c| c.as_object());
+    for (name, info) in streams.into_iter().flatten().filter(|(k, _)| *k != "meta") {
+        let Some(id) = name.rsplit(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()) else { continue };
+        let Some(info) = info.as_object() else { continue };
+        let values = || info.values().filter_map(|x| x.as_str());
+        let field = |keys: &[&str]| keys.iter().find_map(|k| info.get(*k)?.as_str()).map(|s| s.trim().to_string());
+        let label = [field(&["Language", "Lingua"]), field(&["Description", "Descrizione"])].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let track = Track { id, label, selected: None };
+        if values().any(|x| x.trim_end().ends_with(" Hz")) {
+            audio.push(track);
+        } else if !values().any(is_frame_size) {
+            subs.push(track);
+        }
+    }
+    audio.sort_by_key(|t| t.id);
+    subs.sort_by_key(|t| t.id);
+    (audio, subs)
+}
+
+/// "1920x1080"
+fn is_frame_size(s: &str) -> bool {
+    s.split_once('x').is_some_and(|(w, h)| [w, h].iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+}
+
+fn mpv_remote(v: &[serde_json::Value]) -> Option<RemoteStatus> {
+    if v[2].as_bool() == Some(true) {
+        return None;
+    }
+    let tracks = |kind: &str| -> Vec<Track> {
+        let s = |t: &serde_json::Value, k: &str| t.get(k).and_then(|x| x.as_str()).map(String::from);
+        v[5].as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| t.get("type").and_then(|x| x.as_str()) == Some(kind))
+            .filter_map(|t| {
+                Some(Track {
+                    id: t.get("id")?.as_i64()?,
+                    label: [s(t, "lang"), s(t, "title")].into_iter().flatten().collect::<Vec<_>>().join(" · "),
+                    selected: t.get("selected").and_then(|x| x.as_bool()),
+                })
+            })
+            .collect()
+    };
+    Some(RemoteStatus {
+        time: v[0].as_f64().unwrap_or(0.0),
+        length: v[1].as_f64().unwrap_or(0.0),
+        paused: v[3].as_bool().unwrap_or(false),
+        volume: v[4].as_f64().unwrap_or(100.0).round(),
+        audio: tracks("audio"),
+        subtitles: tracks("sub"),
     })
 }
 
@@ -242,14 +400,7 @@ pub async fn add_subtitle(c: &Control, path: &str) -> bool {
             // VLC answers 200 whether or not the subtitle loaded, so count its
             // streams before and after. Versions differ on whether `val` is a
             // path or a file:// URI: try both.
-            let Ok(http) = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(3)).build() else { return false };
-            let status = |cmd: Option<(&'static str, String)>| {
-                let mut rb = http.get(format!("http://127.0.0.1:{port}/requests/status.json")).basic_auth("", Some(password));
-                if let Some((c, v)) = cmd {
-                    rb = rb.query(&[("command", c.to_string()), ("val", v)]);
-                }
-                async move { rb.send().await.ok()?.error_for_status().ok()?.json::<serde_json::Value>().await.ok() }
-            };
+            let status = |cmd: Option<(&'static str, String)>| vlc_request(*port, password, cmd);
             let streams = |v: &serde_json::Value| {
                 v.pointer("/information/category").and_then(|c| c.as_object()).map(|c| c.keys().filter(|k| *k != "meta").count()).unwrap_or(0)
             };
@@ -302,42 +453,37 @@ async fn mpv_request(pipe: &str, line: &str, id: i64) -> Option<serde_json::Valu
     tokio::time::timeout(std::time::Duration::from_secs(2), read).await.ok()?
 }
 
-/// mpv's position via its JSON IPC: ask for time-pos, duration and
-/// idle-active, read answers (skipping event lines) for up to 2 s.
-async fn mpv_status(pipe: &str) -> Option<PlayerStatus> {
+/// mpv properties via its JSON IPC, in the order asked (null: not available,
+/// e.g. no file loaded). Skips event lines; waits up to 2 s.
+async fn mpv_get(pipe: &str, props: &[&str]) -> Option<Vec<serde_json::Value>> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     #[cfg(windows)]
     let stream = tokio::net::windows::named_pipe::ClientOptions::new().open(pipe).ok()?;
     #[cfg(unix)]
     let stream = tokio::net::UnixStream::connect(pipe).await.ok()?;
     let (r, mut w) = tokio::io::split(stream);
-    let q = concat!(
-        r#"{"command":["get_property","time-pos"],"request_id":1}"#, "\n",
-        r#"{"command":["get_property","duration"],"request_id":2}"#, "\n",
-        r#"{"command":["get_property","idle-active"],"request_id":3}"#, "\n",
-    );
-    w.write_all(q.as_bytes()).await.ok()?;
+    let ask: String =
+        props.iter().enumerate().map(|(i, p)| format!("{}\n", serde_json::json!({ "command": ["get_property", p], "request_id": i + 1 }))).collect();
+    w.write_all(ask.as_bytes()).await.ok()?;
     let mut lines = BufReader::new(r).lines();
-    let (mut time, mut length, mut idle) = (None, None, None);
+    let mut got = vec![None; props.len()];
     let read = async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-            let data = v.get("data");
-            match v.get("request_id").and_then(|x| x.as_i64()) {
-                // error "property unavailable" (no file loaded) -> null
-                Some(1) => time = Some(data.and_then(|d| d.as_f64())),
-                Some(2) => length = Some(data.and_then(|d| d.as_f64())),
-                Some(3) => idle = Some(data.and_then(|d| d.as_bool()).unwrap_or(false)),
-                _ => {}
-            }
-            if time.is_some() && length.is_some() && idle.is_some() {
-                break;
+        while got.iter().any(|g| g.is_none()) {
+            let Ok(Some(line)) = lines.next_line().await else { break };
+            let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            let id = v.get("request_id").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+            if let Some(slot) = id.checked_sub(1).and_then(|i| got.get_mut(i)) {
+                *slot = Some(v.get_mut("data").map(|d| d.take()).unwrap_or_default());
             }
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(2), read).await.ok()?;
-    let idle = idle.unwrap_or(false);
-    Some(PlayerStatus { time: time.flatten().unwrap_or(0.0), length: length.flatten().unwrap_or(0.0), stopped: idle })
+    Some(got.into_iter().map(|g| g.unwrap_or_default()).collect())
+}
+
+async fn mpv_status(pipe: &str) -> Option<PlayerStatus> {
+    let v = mpv_get(pipe, &["time-pos", "duration", "idle-active"]).await?;
+    Some(PlayerStatus { time: v[0].as_f64().unwrap_or(0.0), length: v[1].as_f64().unwrap_or(0.0), stopped: v[2].as_bool().unwrap_or(false) })
 }
 
 #[cfg(test)]
@@ -382,6 +528,29 @@ mod tests {
         assert_eq!(st.length, 5400.0);
         assert!(!st.stopped);
         let _ = std::fs::remove_file(&pipe);
+    }
+
+    #[test]
+    fn vlc_remote_status_in_any_language() {
+        let status = |stream: &str, kind: &str, lang: &str| {
+            serde_json::json!({
+                "time": 61, "length": 5400, "state": "paused", "volume": 128,
+                "information": { "category": {
+                    "meta": { "filename": "Heat.mkv" },
+                    format!("{stream} 0"): { kind: "Video", "a": "1920x1080", "b": "24" },
+                    format!("{stream} 2"): { kind: "x", lang: "English" },
+                    format!("{stream} 1"): { kind: "Audio", lang: "Italian", "c": "48000 Hz" },
+                }}
+            })
+        };
+        for v in [status("Stream", "Type", "Language"), status("Flusso", "Tipo", "Lingua")] {
+            let r = vlc_remote(&v).unwrap();
+            assert!(r.paused);
+            assert_eq!(r.volume, 50.0);
+            assert_eq!(r.audio, vec![Track { id: 1, label: "Italian".into(), selected: None }]);
+            assert_eq!(r.subtitles, vec![Track { id: 2, label: "English".into(), selected: None }]);
+        }
+        assert!(vlc_remote(&serde_json::json!({ "time": 0, "state": "stopped" })).is_none());
     }
 
     #[test]

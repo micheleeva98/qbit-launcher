@@ -55,7 +55,7 @@ export function Poster({ m, sub, children }: { m: MovieHit; sub?: string; childr
   return (
     <div className="poster-cell" onContextMenu={(e) => menu(e, m)}>
       <button className="poster-btn" onClick={() => nav.go(m.media === "tv" ? { kind: "tv", id: m.id } : { kind: "id", id: m.id })} title={m.overview}>
-        {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter">?</div>}
+        {m.posterUrl ? <FadeImg src={m.posterUrl} /> : <div className="noposter"><span>🎬</span></div>}
         <span className="pt" title={m.title}>{m.title}</span>
         <span className="pc-meta">
           {m.year ?? "—"}

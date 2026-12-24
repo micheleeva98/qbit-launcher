@@ -1,12 +1,11 @@
 import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
-import { api, MovieHit, NamedRef } from "./api";
+import { api, MovieHit, NamedRef, today } from "./api";
 import { Category, useNav } from "./nav";
 import { Poster, SuggestionActions } from "./Posters";
 import { useFeedbackCtx } from "./useFeedback";
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
+const daysAgo = (n: number) => today(new Date(Date.now() - n * 86400_000));
 
 /** Home's popularity rows; each opens as an endless page. */
 export const CATEGORIES: Record<Category, { title: string; from: number; minVotes: number }> = {
@@ -154,8 +153,7 @@ export default function BrowseView({ genre, keyword }: { genre?: NamedRef; keywo
 export function CategoryView({ cat }: { cat: Category }) {
   const c = CATEGORIES[cat];
   const list = useEndless(`cat:${cat}`, (p) => {
-    const today = iso(new Date());
-    return api.tmdbDiscover(daysAgo(c.from), today, c.minVotes, p).then((results) => ({ results }));
+    return api.tmdbDiscover(daysAgo(c.from), today(), c.minVotes, p).then((results) => ({ results }));
   });
   return (
     <div className="discover">

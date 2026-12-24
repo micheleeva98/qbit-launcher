@@ -2,6 +2,7 @@ mod downloads;
 mod library;
 mod maindata;
 mod opensubs;
+mod phone;
 mod player;
 mod system;
 mod qbit;
@@ -25,11 +26,11 @@ struct AppState {
     client: RwLock<Option<QbitClient>>,
     settings: RwLock<Option<Settings>>,
     /// key: "lang|id" -> movie details
-    tmdb_cache: Mutex<HashMap<String, TmdbItem>>,
+    tmdb_cache: Mutex<HashMap<String, (std::time::Instant, TmdbItem)>>,
     /// "lang|id" -> TMDB recommendations for that movie
     recs_cache: Mutex<HashMap<String, Vec<MovieHit>>>,
-    /// id -> has a digital/physical release (checked this session)
-    released_cache: Mutex<HashMap<i64, bool>>,
+    /// id -> has a digital/physical release, and the day it was checked
+    released_cache: Mutex<HashMap<i64, (bool, String)>>,
     /// hash (or "tag:<unique tag>" while qBittorrent is still adding) -> movie info
     downloads: Mutex<Option<MetaStore>>,
     /// the player we last started: (hash, file, process)
@@ -48,6 +49,8 @@ struct AppState {
     housekeeping_at: Mutex<i64>,
     /// titles auto-deleted and not yet shown to the user (kept until the window takes them)
     auto_deleted: Mutex<Vec<String>>,
+    /// the phone page's server and requests
+    phone: Mutex<phone::Phone>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -108,6 +111,9 @@ async fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         url: cur.url,
         username: cur.username,
         remember_password: cur.remember_password,
+        // changed by phone_set only
+        phone_page: cur.phone_page,
+        phone_key: cur.phone_key,
         tmdb_key: settings.tmdb_key.trim().to_string(),
         tmdb_language: settings.tmdb_language.trim().to_string(),
         ..settings
@@ -150,12 +156,18 @@ async fn connect(
     };
     let mut c = QbitClient::new(&s.url).map_err(err)?;
     let version = match c.login(&s.username, &pw).await {
-        Err(qbit::QbitError::Unreachable(_)) if s.auto_start_qbt && system::find_qbittorrent().is_some() => {
-            system::start_qbittorrent()?;
+        // only on this PC: starting it here doesn't help a remote address
+        Err(e @ qbit::QbitError::Unreachable(_)) if s.auto_start_qbt && library::is_local(&s.url) && system::find_qbittorrent().is_some() => {
+            // Already running (just opened, or its Web UI is off): give it a
+            // moment, but don't start a second one.
+            let running = system::qbittorrent_running() == Some(true);
+            if !running {
+                system::start_qbittorrent()?;
+            }
             // qBittorrent takes a few seconds to open its Web UI.
             let mut last = String::new();
             let mut ok = None;
-            for _ in 0..25 {
+            for _ in 0..if running { 8 } else { 25 } {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 match c.login(&s.username, &pw).await {
                     Ok(v) => {
@@ -166,11 +178,18 @@ async fn connect(
                     Err(e) => return Err(e.to_string()),
                 }
             }
-            ok.ok_or_else(|| format!("Started qBittorrent, but its Web UI didn't answer: {last}"))?
+            match ok {
+                Some(v) => v,
+                None if running => return Err(e.to_string()),
+                None => return Err(format!("Started qBittorrent, but its Web UI didn't answer: {last}")),
+            }
         }
         r => r.map_err(err)?,
     };
 
+    // Read again: logging in can take a while, and other settings may have
+    // been saved meanwhile.
+    let s = Settings { url: s.url, username: s.username, remember_password, ..current_settings(&app, &state).await };
     settings::save(&app, &s)?;
     if remember_password && !s.username.is_empty() {
         settings::store_password(&s, &pw);
@@ -264,13 +283,25 @@ async fn tmdb_movie(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdR
     cached_movie(&t, &lang, &state, id).await.map_err(err)
 }
 
+/// TMDB details from the cache. They expire: the app can run for days in the
+/// tray, and seasons, ratings and air dates change.
+async fn cached_item(state: &AppState, key: &str) -> Option<TmdbItem> {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
+    state.tmdb_cache.lock().await.get(key).filter(|(at, _)| at.elapsed() < TTL).map(|(_, item)| item.clone())
+}
+
+/// Released is final; "not yet" only holds for the day it was checked.
+fn known_release(cache: &HashMap<i64, (bool, String)>, id: i64, today: &str) -> Option<bool> {
+    cache.get(&id).filter(|(released, day)| *released || day == today).map(|(released, _)| *released)
+}
+
 async fn cached_movie(t: &Tmdb, lang: &str, state: &AppState, id: i64) -> Result<TmdbItem, tmdb::TmdbError> {
     let key = format!("{lang}|{id}");
-    if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
-        return Ok(hit.clone());
+    if let Some(hit) = cached_item(state, &key).await {
+        return Ok(hit);
     }
     let item = t.movie(id).await?;
-    state.tmdb_cache.lock().await.insert(key, item.clone());
+    state.tmdb_cache.lock().await.insert(key, (std::time::Instant::now(), item.clone()));
     Ok(item)
 }
 
@@ -345,12 +376,12 @@ async fn cached_collection(t: &Tmdb, lang: &str, id: i64) -> Option<tmdb::Collec
 }
 
 async fn cached_released(t: &Tmdb, state: &AppState, id: i64, today: &str) -> bool {
-    if let Some(&b) = state.released_cache.lock().await.get(&id) {
+    if let Some(b) = known_release(&*state.released_cache.lock().await, id, today) {
         return b;
     }
     match t.released_at_home(id, today).await {
         Ok(b) => {
-            state.released_cache.lock().await.insert(id, b);
+            state.released_cache.lock().await.insert(id, (b, today.to_string()));
             b
         }
         Err(_) => false,
@@ -511,11 +542,11 @@ async fn tmdb_search_tv(app: AppHandle, state: State<'_, AppState>, query: Strin
 async fn tmdb_tv(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
     let (t, lang) = tmdb_client(&app, &state).await?;
     let key = format!("{lang}|tv|{id}");
-    if let Some(hit) = state.tmdb_cache.lock().await.get(&key) {
-        return Ok(hit.clone());
+    if let Some(hit) = cached_item(&state, &key).await {
+        return Ok(hit);
     }
     let item = t.tv(id).await.map_err(err)?;
-    state.tmdb_cache.lock().await.insert(key, item.clone());
+    state.tmdb_cache.lock().await.insert(key, (std::time::Instant::now(), item.clone()));
     Ok(item)
 }
 
@@ -656,7 +687,7 @@ async fn tmdb_recommend(
     for chunk in candidates.chunks(limit.max(8) + 10) {
         let known: HashMap<i64, bool> = {
             let c = state.released_cache.lock().await;
-            chunk.iter().filter_map(|r| c.get(&r.hit.id).map(|&b| (r.hit.id, b))).collect()
+            chunk.iter().filter_map(|r| known_release(&c, r.hit.id, &today).map(|b| (r.hit.id, b))).collect()
         };
         let checked = join_all(chunk.iter().filter(|r| !known.contains_key(&r.hit.id)).map(|r| {
             let t = t.clone();
@@ -671,7 +702,7 @@ async fn tmdb_recommend(
             for (id, res) in checked {
                 // Don't cache API errors.
                 if let Ok(b) = res {
-                    c.insert(id, b);
+                    c.insert(id, (b, today.clone()));
                     ok.insert(id, b);
                 }
             }
@@ -731,7 +762,7 @@ fn save_store(app: AppHandle, name: String, data: serde_json::Value) -> CmdResul
 async fn tmdb_tv_fresh(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<TmdbItem> {
     let (t, lang) = tmdb_client(&app, &state).await?;
     let item = t.tv(id).await.map_err(err)?;
-    state.tmdb_cache.lock().await.insert(format!("{lang}|tv|{id}"), item.clone());
+    state.tmdb_cache.lock().await.insert(format!("{lang}|tv|{id}"), (std::time::Instant::now(), item.clone()));
     Ok(item)
 }
 
@@ -886,6 +917,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             library::spawn_housekeeping(app.handle().clone());
+            phone::start_if_enabled(app.handle().clone());
             tray::setup(app)?;
             // started with Windows: stay in the tray
             if std::env::args().any(|a| a == "--minimized") {
@@ -955,6 +987,10 @@ pub fn run() {
             library::watch_now,
             health_check,
             toggle_mini,
+            phone::phone_status,
+            phone::phone_set,
+            phone::phone_reply,
+            phone::wait,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

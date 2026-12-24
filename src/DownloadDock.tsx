@@ -46,16 +46,16 @@ export default function DownloadDock({
       <div className="dock-side">
         {shown.length > 0 && (
           <>
-            <button className="ghost xs" onClick={onOpenLibrary}>▤ {t("Open library")}</button>
+            <button className="ghost xs" title={t("Open library")} onClick={onOpenLibrary}>▤ <span className="dock-label">{t("Open library")}</span></button>
             {!hidden && <button className="ghost xs" title={t("Hide the downloads from this bar")} onClick={() => setHidden(true)}>{t("Hide")}</button>}
           </>
         )}
         <SpeedMenu settings={settings} onSave={onSaveSettings} />
         <button className={`ghost xs ${mini ? "on" : ""}`} title={t("Mini window: download progress, always on top")} onClick={onToggleMini}>
-          ⧉ {t("Mini window")}
+          ⧉ <span className="dock-label">{t("Mini window")}</span>
         </button>
         <button className={`ghost xs ${tvMode ? "on" : ""}`} title={t("TV mode: big screen, arrow keys or remote (F11)")} onClick={onToggleTv}>
-          📺 {t("TV mode")}
+          📺 <span className="dock-label">{t("TV mode")}</span>
         </button>
       </div>
     </footer>
@@ -85,7 +85,7 @@ function DockItem({ d }: { d: DownloadView }) {
       <div className="dock-info">
         <button className="link dock-title" title={displayTitle(d)} onClick={open}>{displayTitle(d)}</button>
         <div className="dock-bar"><div style={{ width: `${pct}%` }} /></div>
-        <div className={`small ${ready ? "ok" : "muted"}`} title={err ?? undefined}>
+        <div className={`small dock-status ${ready ? "ok" : "muted"}`} title={err ?? status}>
           {err ? t("Play failed") : `${status} · ${pct.toFixed(0)}%`}
         </div>
       </div>
