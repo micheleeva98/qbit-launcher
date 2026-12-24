@@ -3,6 +3,7 @@ import { IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
+import { searchTitle } from "./findTitle";
 import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
 import { advancedLabel, PrefsAppliedContext } from "./PrefsBar";
@@ -11,11 +12,12 @@ import { useBlocklistCtx } from "./useBlocklist";
 import { useDownloadsCtx } from "./useDownloads";
 import { DownloadCard } from "./LibraryView";
 import { useWatchlistCtx } from "./useWatchlist";
+import LoadError from "./LoadError";
 import TrailerModal from "./TrailerModal";
 import ShowView from "./ShowView";
 
 import { useNav } from "./nav";
-import { PosterRow } from "./Posters";
+import { FadeImg, PosterRow } from "./Posters";
 import { useFeedbackCtx } from "./useFeedback";
 
 type MovieTarget = { kind: "query"; q: string } | { kind: "id"; id: number };
@@ -41,6 +43,7 @@ export default function MovieView({
   const setSelectedId = (id: number | null, tv = false) => setSelected(id === null ? null : { id, tv });
   const [movie, setMovie] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const query = target.kind === "query" ? target.q : "";
   useEffect(() => {
@@ -54,12 +57,10 @@ export default function MovieView({
       setSelectedId(target.id);
       return;
     }
-    const m = /^(.*?)\s+\(?((?:19|20)\d\d)\)?$/.exec(query.trim());
-    const [q, year] = m ? [m[1], Number(m[2])] : [query.trim(), undefined];
     // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
     // a newer search (typed again before this one answered) wins
     let alive = true;
-    Promise.all([api.tmdbSearchMovies(q, year), api.tmdbSearchTv(q, year).catch(() => [] as MovieHit[])])
+    Promise.all([searchTitle(query, api.tmdbSearchMovies), searchTitle(query, api.tmdbSearchTv).catch(() => [] as MovieHit[])])
       .then(([movies, shows]) => {
         if (!alive) return;
         const tv = shows.map((s) => ({ ...s, media: "tv" }));
@@ -77,7 +78,7 @@ export default function MovieView({
     return () => {
       alive = false;
     };
-  }, [target, hasTmdbKey]);
+  }, [target, hasTmdbKey, attempt]);
 
   useEffect(() => {
     if (selectedId === null) return;
@@ -90,7 +91,7 @@ export default function MovieView({
     return () => {
       alive = false;
     };
-  }, [selectedId]);
+  }, [selectedId, attempt]);
 
   if (!hasTmdbKey)
     return (
@@ -99,7 +100,16 @@ export default function MovieView({
         <button className="ghost sm" onClick={onOpenSettings}>{t("Add it in Settings")}</button>
       </div>
     );
-  if (error) return <div className="notice error">{error}</div>;
+  if (error)
+    return (
+      <LoadError
+        error={error}
+        onRetry={() => {
+          setError(null);
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
   if (hits === null) return <div className="notice muted">{t("Looking up “{q}” on TMDB…", { q: query })}</div>;
   if (!hits.length && target.kind === "query") return <div className="notice">{t("TMDB has no movie or show called “{q}”. Check the spelling, or try the original title.", { q: query })}</div>;
 
@@ -155,7 +165,12 @@ export function Hero({ movie: m }: { movie: TmdbItem }) {
   const seen = fb.isSeen(m.id);
   const hit = { id: m.id, title: m.title, originalTitle: m.originalTitle, year: m.year, posterUrl: m.posterUrl, overview: "", popularity: 0, voteCount: m.voteCount };
   return (
-    <div className="hero" style={m.backdropUrl ? { backgroundImage: `linear-gradient(90deg, #16181cf2 35%, #16181c99), url(${m.backdropUrl})` } : undefined}>
+    <div className="hero">
+      {m.backdropUrl && (
+        <div className="hero-art" key={m.backdropUrl} aria-hidden="true">
+          <FadeImg src={m.backdropUrl} />
+        </div>
+      )}
       {m.posterUrl && <img className="poster" src={m.posterUrl} alt="" />}
       <div className="hero-info">
         <h1>

@@ -42,7 +42,14 @@ pub enum TmdbError {
     #[error("TMDB error: HTTP {0}")]
     Status(u16),
     #[error("TMDB request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
+}
+
+impl From<reqwest::Error> for TmdbError {
+    /// Without the URL: it contains the API key, and errors end up on screen.
+    fn from(e: reqwest::Error) -> Self {
+        TmdbError::Http(e.without_url())
+    }
 }
 
 pub type Result<T> = std::result::Result<T, TmdbError>;

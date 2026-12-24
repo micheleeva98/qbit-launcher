@@ -42,6 +42,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [view, setView] = useState<View>("home");
   const [booting, setBooting] = useState(true);
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
   const [input, setInput] = useState("");
   // Home tab history: last entry is what's shown; empty = Home page.
@@ -175,8 +176,9 @@ export default function App() {
         if (s.hasSavedPassword || s.username === "") {
           setConn(await api.connect(s.url, s.username, null, s.rememberPassword));
         }
-      } catch {
-        // fall through to the connect screen
+      } catch (e) {
+        // the connect screen says why
+        setConnectError(String(e));
       } finally {
         setBooting(false);
       }
@@ -185,6 +187,7 @@ export default function App() {
 
   async function disconnect() {
     await api.disconnect();
+    setConnectError(null);
     setConn(null);
     setView("home");
   }
@@ -278,6 +281,7 @@ export default function App() {
   if (!conn || !settings)
     return (
       <ConnectScreen
+        reason={connectError}
         onConnected={async (c) => {
           setSettings(await api.loadSettings());
           setConn(c);
@@ -315,29 +319,31 @@ export default function App() {
           <Backdrop theme={bgTheme} />
           <TonightPrecheck />
           <header className="topbar">
-            <div className="brand" onClick={() => { setTarget(null); setView("home"); }}>qBit Launcher</div>
+            <div className="brand" onClick={() => { setTarget(null); setView("home"); }}><span>qBit Launcher</span></div>
             <form className="searchbar" onSubmit={submit}>
               <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
               <button type="submit">{t("Search")}</button>
             </form>
             {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
             <nav>
-              {tab("home", <><span className="tab-icon">⌂</span>{t("Home")}</>)}
+              {tab("home", <><span className="tab-icon">⌂</span><span className="tab-label">{t("Home")}</span></>, t("Home"))}
               {tab(
                 "library",
                 <>
-                  <span className="tab-icon">▤</span>{t("Library")}
+                  <span className="tab-icon">▤</span><span className="tab-label">{t("Library")}</span>
                   {active > 0 && <span className={`count ${readyCount ? "ready" : ""}`}>{active}</span>}
                 </>,
+                t("Library"),
               )}
               {tab(
                 "watchlist",
                 <>
-                  <span className="tab-icon">☆</span>{t("Watchlist")}
+                  <span className="tab-icon">☆</span><span className="tab-label">{t("Watchlist")}</span>
                   {found > 0 && <span className="count ready">{found}</span>}
                 </>,
+                t("Watchlist"),
               )}
-              {tab("watched", <><span className="tab-icon">✓</span>{t("Watched")}</>)}
+              {tab("watched", <><span className="tab-icon">✓</span><span className="tab-label">{t("Watched")}</span></>, t("Watched"))}
               <AlertsButton onOpenShow={() => setView("home")} />
               {tab("settings", "⚙", t("Settings"))}
             </nav>

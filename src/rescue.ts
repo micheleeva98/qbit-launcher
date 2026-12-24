@@ -3,12 +3,13 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, DownloadMeta, epKey } from "./api";
 import { t } from "./i18n";
-import { Prefs, rankEpisodeReleases, rankReleases, releaseKey } from "./rank";
+import { episodeQueries, Prefs, Ranked, rankEpisodeReleases, rankReleases, releaseKey } from "./rank";
 import { tvMeta } from "./tv";
 import { BlocklistCtx, BlockReason } from "./useBlocklist";
 import { DownloadView } from "./useDownloads";
 import { queriesFor, searchReleases } from "./useReleaseSearch";
-import { episodeQueries } from "./rank";
+
+const isSeasonPack = (r: Ranked) => r.p.isPack && r.p.episode === undefined;
 
 /** Block this download's release, find the next-best one, start it and delete the old one. */
 export async function replaceRelease(d: DownloadView, reason: BlockReason, prefs: Prefs, blocklist: BlocklistCtx): Promise<string> {
@@ -27,27 +28,47 @@ export async function replaceRelease(d: DownloadView, reason: BlockReason, prefs
   // same languages as the original download
   const p: Prefs = { ...prefs, audioLanguage: m.audioLanguage ?? prefs.audioLanguage, subtitleLanguage: m.subtitleLanguage ?? prefs.subtitleLanguage };
   const notOld = (name: string) => releaseKey(name) !== releaseKey(old);
+  /** starts the best one that isn't this same torrent under another name (it would be deleted below) */
+  const startOther = async (releases: Ranked[], meta: (r: Ranked) => DownloadMeta) => {
+    for (const r of releases.filter((r) => notOld(r.fileName)).slice(0, 4))
+      if ((await api.startDownload(r.fileUrl, r.engineName ?? null, meta(r))) !== d.hash) return r;
+    return null;
+  };
   let started = false;
   if (m.media === "tv") {
     const show = await api.tmdbTv(m.tmdbId);
     const season = m.season ?? 1;
-    const wanted = m.wantedEpisodes?.[0];
-    const episode = m.episode ?? (wanted ? Number(wanted.split("E")[1]) : null);
+    // the whole old download goes: replace every episode you still want from it
+    const wanted = (m.wantedEpisodes ?? []).filter((e) => !m.watchedEpisodes?.includes(e));
+    const todo = wanted.length ? wanted.map((e) => Number(e.split("E")[1])) : [m.episode ?? null];
     const count = show.seasons.find((s) => s.number === season)?.episodeCount ?? 0;
-    const results = await searchReleases(episodeQueries(show, season, episode), undefined, 60_000).done;
-    const out = rankEpisodeReleases(
-      results,
-      { title: show.title, originalTitle: show.originalTitle, altTitles: show.altTitles, year: show.year, runtime: show.runtime },
-      season,
-      episode,
-      p,
-      count,
-    );
-    const best = episode === null ? out.packs.find((r) => notOld(r.fileName)) : out.best.find((r) => notOld(r.fileName));
-    if (best) {
-      const pack = "pack" in best ? !!best.pack : false;
-      await api.startDownload(best.fileUrl, best.engineName ?? null, tvMeta(show, best, season, episode, p, pack));
+    const ref = { title: show.title, originalTitle: show.originalTitle, altTitles: show.altTitles, year: show.year, runtime: show.runtime };
+    // find them all before starting any
+    const found: { episode: number | null; releases: (Ranked & { pack?: boolean })[] }[] = [];
+    for (const episode of todo) {
+      const results = await searchReleases(episodeQueries(show, season, episode), undefined, 60_000).done;
+      const out = rankEpisodeReleases(results, ref, season, episode, p, count);
+      const releases = (episode === null ? out.packs : out.best).filter((r) => notOld(r.fileName));
+      if (!releases.length) break;
+      found.push({ episode, releases });
+    }
+    if (found.length === todo.length) {
+      const left = new Set(todo);
       started = true;
+      for (const { episode, releases } of found) {
+        if (!left.has(episode)) continue;
+        const r = await startOther(releases, (r) => {
+          const meta = tvMeta(show, r, season, episode, p, !!(r as { pack?: boolean }).pack);
+          // a season pack can bring the other wanted episodes too
+          return meta.wantedEpisodes?.length && isSeasonPack(r) ? { ...meta, wantedEpisodes: [...left].map((e) => epKey(season, e!)) } : meta;
+        });
+        if (!r) {
+          started = false;
+          break;
+        }
+        if (isSeasonPack(r)) left.clear();
+        else left.delete(episode);
+      }
     }
   } else {
     const movie = await api.tmdbMovie(m.tmdbId);
@@ -57,23 +78,18 @@ export async function replaceRelease(d: DownloadView, reason: BlockReason, prefs
       { title: movie.title, originalTitle: movie.originalTitle, altTitles: movie.altTitles, year: movie.year, runtime: movie.runtime },
       p,
     );
-    const best = out.ranked.find((r) => notOld(r.fileName));
-    if (best) {
-      const meta: DownloadMeta = {
-        tmdbId: movie.id,
-        title: movie.title,
-        year: movie.year,
-        posterUrl: movie.posterUrl,
-        backdropUrl: movie.backdropUrl,
-        runtime: movie.runtime,
-        releaseName: best.fileName,
-        audioLanguage: p.audioLanguage,
-        subtitleLanguage: p.subtitleLanguage,
-        certification: movie.certification,
-      };
-      await api.startDownload(best.fileUrl, best.engineName ?? null, meta);
-      started = true;
-    }
+    started = !!(await startOther(out.ranked, (r) => ({
+      tmdbId: movie.id,
+      title: movie.title,
+      year: movie.year,
+      posterUrl: movie.posterUrl,
+      backdropUrl: movie.backdropUrl,
+      runtime: movie.runtime,
+      releaseName: r.fileName,
+      audioLanguage: p.audioLanguage,
+      subtitleLanguage: p.subtitleLanguage,
+      certification: movie.certification,
+    })));
   }
   if (!started)
     return reason === "stalled"

@@ -244,6 +244,15 @@ async fn playing_hash(state: &AppState) -> Option<String> {
     l.alive().then(|| h.clone())
 }
 
+/// Delete a download, its files and the subtitles we put next to them.
+async fn delete_with_files(c: &QbitClient, hash: &str, meta: Option<&DownloadMeta>) -> Result<(), QbitError> {
+    // first: qBittorrent only removes the folder when nothing else is in it
+    for p in meta.map(downloads::own_subtitles).unwrap_or_default() {
+        let _ = std::fs::remove_file(p);
+    }
+    c.delete(hash, true).await
+}
+
 async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: Snapshot) {
     let settings = current_settings(app, state).await;
     let playing = playing_hash(state).await;
@@ -256,7 +265,7 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
         // to watch (a half-watched movie or a season in progress stays).
         if settings.delete_after_days > 0 && !m.keep && st.fully_watched && !in_use {
             if let Some(w) = m.last_played() {
-                if now() - w > settings.delete_after_days as i64 * 86400 && c.delete(&st.hash, true).await.is_ok() {
+                if now() - w > settings.delete_after_days as i64 * 86400 && delete_with_files(c, &st.hash, Some(m)).await.is_ok() {
                     deleted.push(st.hash.clone());
                     continue;
                 }
@@ -304,7 +313,8 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
                 })
                 .collect();
             for h in downloads::low_space_plan(&items, free, settings.cleanup_min_free_gb as i64 * 1_000_000_000) {
-                if c.delete(&h, true).await.is_ok() {
+                let meta = snap.statuses.iter().find(|st| st.hash == h).and_then(|st| st.meta.as_ref());
+                if delete_with_files(c, &h, meta).await.is_ok() {
                     deleted.push(h);
                 }
             }
@@ -364,7 +374,7 @@ async fn restart_qbittorrent(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn is_local(url: &str) -> bool {
+pub(crate) fn is_local(url: &str) -> bool {
     let u = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
     url::Url::parse(&u)
         .ok()
@@ -747,7 +757,12 @@ pub async fn remove_download(app: AppHandle, state: State<'_, AppState>, hash: S
             }
         }
     }
-    c.delete(&hash, delete_files).await.map_err(err)?;
+    if delete_files {
+        let meta = read_store(&app, &state, |s| s.get(&hash).cloned()).await;
+        delete_with_files(&c, &hash, meta.as_ref()).await.map_err(err)?;
+    } else {
+        c.delete(&hash, false).await.map_err(err)?;
+    }
     with_store(&app, &state, |s| s.remove(&hash)).await;
     state.files_cache.lock().await.remove(&hash);
     Ok(())

@@ -687,4 +687,5 @@ export const IT: Record<string, string> = {
   "🏖 Summer beach": "🏖 Spiaggia d'estate",
   "🍂 Autumn leaves": "🍂 Foglie d'autunno",
   "🎃 Halloween": "🎃 Halloween",
+  "Deleted today": "Eliminato oggi",
 };

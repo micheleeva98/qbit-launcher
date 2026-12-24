@@ -190,7 +190,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
         const tv = v.meta?.media === "tv";
         const key = tv && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash;
         // a subtitle in this language came with the release: no OpenSubtitles download (saves the daily quota)
-        if (want && !v.hasBundledSubtitle && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
+        if (want && !v.hasBundledSubtitle && !v.hasSubtitleFile && !v.fullyWatched && subsConfigured.current && v.ready?.ready && (tv || !v.meta?.subtitlePath) && !subsRef.current[key]) {
           getSubtitle(v.hash, tv ? v.mainFile?.index : undefined);
         }
       }
@@ -212,8 +212,10 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   }
 
   const active = useRef(true);
+  const on = useRef(false);
   function schedule() {
     window.clearTimeout(timer.current);
+    if (!on.current) return; // disconnected while a poll was running
     const ms = active.current ? POLL_MS : document.hidden ? HIDDEN_IDLE_MS : IDLE_MS;
     timer.current = window.setTimeout(async () => {
       await poll();
@@ -223,11 +225,13 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
 
   useEffect(() => {
     if (!enabled) return;
+    on.current = true;
     poll().then(schedule);
     // back in front: refresh now instead of waiting for the slow timer
     const onVisible = () => !document.hidden && poll().then(schedule);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      on.current = false;
       window.clearTimeout(timer.current);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -237,7 +241,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
     const st = subs[v.meta?.media === "tv" && v.mainFile ? `${v.hash}#${v.mainFile.index}` : v.hash];
     if (st) return { ...v, sub: st };
     if (v.hasBundledSubtitle) return { ...v, sub: { state: "ok", info: t("Subtitles included in the release") } as SubState };
-    if (v.meta?.subtitlePath && v.meta.media !== "tv") return { ...v, sub: { state: "ok", info: t("Subtitles downloaded") } as SubState };
+    if (v.hasSubtitleFile || (v.meta?.subtitlePath && v.meta.media !== "tv")) return { ...v, sub: { state: "ok", info: t("Subtitles downloaded") } as SubState };
     return v;
   });
   const subFor = (h: string, next: boolean) => {

@@ -1,11 +1,13 @@
-import { t } from "./i18n";
+import { day, t } from "./i18n";
 import { useEffect, useState } from "react";
 import { api, Person } from "./api";
+import LoadError from "./LoadError";
 import { Poster, SuggestionActions } from "./Posters";
 
 export default function PersonView({ id }: { id: number }) {
   const [p, setP] = useState<Person | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState<"all" | "acting" | "crew">("all");
   useEffect(() => {
     setP(null);
@@ -18,13 +20,13 @@ export default function PersonView({ id }: { id: number }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  if (error) return <div className="notice error">{error}</div>;
+  if (error) return <LoadError error={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!p) return <div className="notice muted">{t("Loading…")}</div>;
   const isCrew = (role: string) => /\b(Director|Writer|Screenplay|Producer|Novel|Composer|Photography|Editor|Story)\b/.test(role);
   const movies = p.movies.filter((m) => filter === "all" || (filter === "crew" ? isCrew(m.role) : !isCrew(m.role) || m.role.includes(",")));
-  const life = [p.birthday, p.deathday].filter(Boolean).join(" – ");
+  const life = [p.birthday, p.deathday].filter((d) => !!d).map((d) => day(d!)).join(" – ");
 
   return (
     <div className="person">

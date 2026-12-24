@@ -802,3 +802,87 @@ body.tvmode .cw-dismiss { opacity: 1; }
 .app:has(.backdrop) .topbar { background: rgba(14, 16, 19, 0.72); }
 
 
+
+/* ---- 0.19.0: everything fits at every window size, movie artwork, calmer cards ---- */
+
+/* Top bar and footer adapt to their own width (not the screen's), so TV mode's zoom counts too. */
+.topbar, .dock { container-type: inline-size; }
+.topbar { z-index: 30; } /* the alerts panel opens over row arrows and the Back button */
+.brand, .tab, .prefs-pill { flex: none; }
+.searchbar { min-width: 0; }
+.searchbar input { min-width: 0; }
+.searchbar button { flex: none; }
+nav { flex: none; }
+@container (max-width: 1420px) {
+  .tab { padding: 0 11px; }
+  .prefs-pill { max-width: 250px; }
+}
+@container (max-width: 1240px) {
+  .prefs-pill ~ nav .tab-label { display: none; }
+}
+@container (max-width: 1120px) {
+  .tab-label { display: none; }
+  .tab .tab-icon { font-size: 17px; }
+}
+@container (max-width: 960px) {
+  .brand span { display: none; }
+  .brand::before { margin-right: 0; font-size: 18px; }
+  .prefs-pill { max-width: 170px; }
+  .tab { padding: 0 9px; }
+}
+.dock-side { flex: none; gap: 2px; }
+.dock-side button { white-space: nowrap; }
+.dock-item { flex: 1 1 0; max-width: 340px; }
+.dock-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 1240px) {
+  .dock-item ~ .dock-side .dock-label { display: none; }
+  .dock-item ~ .dock-side button { font-size: 15px; }
+}
+
+/* Movie and show pages: the artwork fills the right side and melts into the page. */
+.hero { border-bottom: none; isolation: isolate; min-height: 380px; }
+.hero-art { position: absolute; z-index: -1; top: 0; right: 0; bottom: -90px; width: min(100%, 1180px); pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #0003 30%, #000c 72%, #000 100%), linear-gradient(180deg, #000 45%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #0003 30%, #000c 72%, #000 100%), linear-gradient(180deg, #000 45%, transparent 100%);
+  -webkit-mask-composite: source-in; mask-composite: intersect; }
+.hero-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
+.hero-art img.loaded { opacity: 0.72; }
+.hero-info h1, .hero-info .overview, .hero-info .crew, .hero-info .meta { text-shadow: 0 1px 10px #0009; }
+.hero ~ * { position: relative; } /* over the end of the artwork */
+.candidates { padding: 10px 24px; }
+.candidates > .muted { flex: none; }
+
+/* Cards: the year sits right under the title. */
+.poster-cell .pt { min-height: 0; }
+.poster-cell .poster-btn .noposter, .rate-card .noposter { background: linear-gradient(160deg, #2a2f38, #1b1e23); }
+.poster-cell .noposter span { opacity: 0.45; }
+.tile-poster { width: 100%; }
+.tile-poster .noposter { justify-content: center; }
+
+/* Genres on one line */
+.srow > .chip-row { gap: 6px; padding: 2px; }
+.chip-row .chip { flex: none; }
+.srow:has(> .chip-row) .srow-btn { width: 28px; height: 28px; min-height: 28px !important; transform: translateY(-50%); }
+
+/* Panels keep their own padding inside a page */
+.discover > section.tonight, .library > section.rate-strip { padding-top: var(--sp-3); }
+.show-bar { margin: var(--sp-3) var(--sp-4) var(--sp-1); }
+
+/* Settings: Save is always in reach */
+.settings-top { align-items: center; gap: var(--sp-2); }
+.settings-top h1 { margin-right: auto; }
+.content .settings-wrap { overflow: visible; } /* the page scrolls, so Save sticks to it */
+.settings-actions.sticky { position: sticky; bottom: 0; z-index: 5; align-items: center; margin: 0 -16px; padding: 12px 16px; background: #111317f2; border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; }
+.wizard .step > button { align-self: flex-start; }
+.health-row.st-warn, .health-row.st-error { padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid; }
+.health-row.st-warn { background: #3a2a1280; border-color: #7a5a1f; }
+.health-row.st-error { background: #3a161480; border-color: #7a2f2a; }
+.health-row.st-off .health-fix { color: var(--muted); }
+
+/* Details */
+.stat-row > button.link { justify-content: flex-start; text-align: left; }
+.ep-actions button.secondary { font-size: 13.5px; }
+.notice .error { margin: 0 0 var(--sp-3); }
+.tonight-pick .poster-btn { align-self: flex-start; }
+.wtile-stars { white-space: nowrap; }
+body.tvmode .app { height: calc(100vh / 1.35); } /* vh ignores the zoom above: the top bar slid out of the window */

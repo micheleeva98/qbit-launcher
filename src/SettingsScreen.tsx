@@ -83,7 +83,13 @@ export default function SettingsScreen({
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.saveSettings(s);
+      const saved = await api.saveSettings({
+        ...s,
+        // changed elsewhere (footer, movie pages) while this screen was open
+        prefs: settings.prefs,
+        maxDownloadKbs: settings.maxDownloadKbs,
+        maxUploadKbs: settings.maxUploadKbs,
+      });
       onPreviewLang(null);
       onPreviewTheme(null);
       onSaved(saved);
@@ -308,8 +314,8 @@ export default function SettingsScreen({
           </label>
         </section>
 
-        {error && <div className="error">{error}</div>}
-        <div className="settings-actions">
+        <div className="settings-actions sticky">
+          {error && <div className="error small">{error}</div>}
           <button onClick={save} disabled={saving}>{saving ? t("Saving…") : t("Save")}</button>
           <button
             className="secondary"

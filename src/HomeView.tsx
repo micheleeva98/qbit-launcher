@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import ScrollRow from "./ScrollRow";
 import { useEffect, useMemo, useState } from "react";
-import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation } from "./api";
+import { api, epKey, MovieHit, NamedRef, NextPart, Recommendation, today } from "./api";
 import { nextEpisode } from "./tv";
 import { Target, useNav } from "./nav";
 import { Poster, PosterRow, SkeletonRow, SuggestionActions } from "./Posters";
@@ -9,7 +9,7 @@ import { useFeedbackCtx } from "./useFeedback";
 import { useDownloadsCtx } from "./useDownloads";
 import { useWatchlistCtx } from "./useWatchlist";
 import Tonight from "./Tonight";
-import ContinueRow from "./ContinueRow";
+import ContinueRow, { continueEntries } from "./ContinueRow";
 import { continueKey, dismissContinue, isDismissed, useDismissed } from "./dismissed";
 import { IconButton } from "./Icon";
 import { useStored } from "./stored";
@@ -20,8 +20,7 @@ import { FullTaste, personalize, tasteProfileAll } from "./profile";
 
 import { CATEGORIES } from "./BrowseView";
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86400_000));
+const daysAgo = (n: number) => today(new Date(Date.now() - n * 86400_000));
 
 const ROWS = [CATEGORIES.new, CATEGORIES.popular];
 
@@ -61,10 +60,10 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
   const feedbackReady = !!fb.data;
   useEffect(() => {
     if (!hasTmdbKey || !feedbackReady) return;
-    const today = iso(new Date());
+    const to = today();
     let cancelled = false;
     ROWS.forEach((r, i) =>
-      fillPages((p) => api.tmdbDiscover(daysAgo(r.from), today, r.minVotes, p).catch((e) => (p === 1 && setError(String(e)), null)), (m) => !fb.hidden(m.id))
+      fillPages((p) => api.tmdbDiscover(daysAgo(r.from), to, r.minVotes, p).catch((e) => (p === 1 && setError(String(e)), null)), (m) => !fb.hidden(m.id))
         .then((hits) => !cancelled && setRows((x) => x.map((v, j) => (j === i ? hits : v))))
         .catch(() => {}),
     );
@@ -217,7 +216,9 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
     };
   }, [hasTmdbKey, tvKey]);
 
-  const liveShows = shows.filter((m) => !isDismissed(dismissed, continueKey("tv", m.id), m.at ?? 0));
+  // a show whose episode is already waiting in "Continue watching" isn't listed twice
+  const continuing = new Set(continueEntries(downloads.items).filter((e) => e.ep).map((e) => e.d.meta?.tmdbId));
+  const liveShows = shows.filter((m) => !continuing.has(m.id) && !isDismissed(dismissed, continueKey("tv", m.id), m.at ?? 0));
 
   const ownedKey = [...watched, "|", ...owned].join(",");
   useEffect(() => {
@@ -242,11 +243,13 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
 
   return (
     <div className="discover">
-      <div className="chips">
-        {genres.map((g) => (
-          <button key={g.id} className="chip" onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
-        ))}
-      </div>
+      {genres.length > 0 && (
+        <ScrollRow id="genres" className="chip-row">
+          {genres.map((g) => (
+            <button key={g.id} className="chip" onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
+          ))}
+        </ScrollRow>
+      )}
       {error && <div className="error">{error}</div>}
       <ContinueRow />
       {liveShows.length > 0 && (

@@ -56,7 +56,7 @@ export default function HealthView({ onBack }: { onBack: () => void }) {
       {error && <div className="error">{error}</div>}
       {!items && !error && <div className="muted">{t("Checking…")}</div>}
       {items?.map((i) => (
-        <div key={i.id} className={`health-row ${i.status}`}>
+        <div key={i.id} className={`health-row st-${i.status}`}>
           <span className="health-icon">{ICON[i.status]}</span>
           <div>
             <b>{t(NAME[i.id])}</b>

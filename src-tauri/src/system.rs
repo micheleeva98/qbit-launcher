@@ -8,11 +8,15 @@ fn env_path(k: &str) -> Option<PathBuf> {
 }
 
 fn on_path(names: &[&str]) -> Option<PathBuf> {
+    on_path_where(names, |_| true)
+}
+
+fn on_path_where(names: &[&str], ok: impl Fn(&std::path::Path) -> bool) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
         for n in names {
             let p = dir.join(n);
-            if p.is_file() {
+            if p.is_file() && ok(&p) {
                 return Some(p);
             }
         }
@@ -59,11 +63,10 @@ pub fn start_qbittorrent() -> Result<String, String> {
 /// Python as qBittorrent looks for it on Windows: python.exe on PATH, the py
 /// launcher, or a per-user install.
 pub fn find_python() -> Option<PathBuf> {
-    if let Some(p) = on_path(&["python.exe", "py.exe", "python3", "python"]) {
-        // Skip the Microsoft Store stub (WindowsApps\python.exe opens the Store).
-        if !p.to_string_lossy().contains("WindowsApps") {
-            return Some(p);
-        }
+    // Skip the Microsoft Store stub (WindowsApps\python.exe opens the Store):
+    // a real Python can come after it on PATH.
+    if let Some(p) = on_path_where(&["python.exe", "py.exe", "python3", "python"], |p| !p.to_string_lossy().contains("WindowsApps")) {
+        return Some(p);
     }
     let local = env_path("LOCALAPPDATA")?.join("Programs").join("Python");
     let mut dirs: Vec<_> = std::fs::read_dir(local).ok()?.flatten().map(|e| e.path()).collect();

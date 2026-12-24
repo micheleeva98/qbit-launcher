@@ -22,7 +22,7 @@ export default function SpeedMenu({ settings, onSave }: { settings: Settings; on
   return (
     <div className="speed" ref={ref}>
       <button className={`ghost xs ${down ? "on" : ""}`} title={t("Speed limits")} onClick={() => setOpen(!open)}>
-        ⇅ {down ? `↓ ${label(down)}` : t("Speed")}
+        ⇅ {down ? `↓ ${label(down)}` : <span className="dock-label">{t("Speed")}</span>}
       </button>
       {open && (
         <div className="speed-pop">

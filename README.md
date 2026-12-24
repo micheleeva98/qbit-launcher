@@ -218,7 +218,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    movie or episode shows up here with a progress bar and "N min left". **Play** anywhere resumes
    5 seconds before that point; **Start over** (or ⋮ → *Play from the start*) starts from 0. Watching
    to the last 7% (or last 2 minutes) clears it. For shows, the next episode you have appears here
-   too. Only VLC reports its position: mpv and other players always start from the beginning.
+   too. Resuming needs VLC or mpv: other players always start from the beginning.
 12. **⋮ menu** on every download (shows the release name and size at the top): *Remove…* (delete the file, or keep it), *Watch now* (pauses the other downloads until this one's file is
    done, then they resume by themselves), *Play from the start*, *Show in folder*, *Keep*, *Copy
    release name*, and **⛔ Bad release: block and replace…**: pick what's wrong (fake, bad quality,
@@ -381,7 +381,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Health check shows *Saved data* and *Background tasks* lines
 - [ ] Unplug the network → an orange bar says qBittorrent has no internet connection
 - [ ] 0.10.0: movie page → the ⚙ pill next to the search box opens/closes the release preferences
-- [ ] Home rows: no scrollbar; ‹ › on hover; mouse wheel scrolls the row; grey placeholders while loading
+- [ ] Home rows: no scrollbar; ‹ › on hover; grey placeholders while loading
 - [ ] Watched tab: months as headings, ~9 posters per row, 👍👎✕ on hover, *Rate these* strip
 - [ ] 🍿 Tonight → 2 *Safe bet* + 1 *Wildcard* with a reason line; *Finish by* limits the runtime;
       type a movie in *something like…* → *…but shorter* → picks are shorter than it
@@ -396,6 +396,11 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.13.0: mouse Back button = ← Back (on another tab: back to Home); Forward reopens the page you left
 - [ ] 0.14.0: Settings → Letterboxd → pick the export .zip → progress bar → "N films matched"; Watched shows ★ ratings; import again → 0 new
 - [ ] 0.14.1 (after a big Letterboxd import): Home rows are full; *Continue the series* lists many series (first open takes ~1–2 min to read your history); Browse a genre fills a full grid
+- [ ] 0.19.0: search *Blade Runner 2049*, *Wonder Woman 1984* → the movie is found and gets a release
+- [ ] 0.19.0: movie page in a small window and in 📺 TV mode → Library, Watched, 🔔 and ⚙ stay visible in the top bar
+- [ ] 0.19.0: add one more episode to a season pack that already finished → it downloads
+- [ ] 0.19.0: Remove a movie with its files → the .srt the app downloaded goes too
+- [ ] 0.19.0: start the app with qBittorrent unreachable → the connect screen says why
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 

@@ -104,10 +104,22 @@ function titleSet(m: MovieRef): Set<string> {
   return out;
 }
 
+function hasTitle(titles: Set<string>, title: string): boolean {
+  const n = normTitle(title);
+  return titles.has(n) || titles.has(n.replace(/ /g, "")) || (n.startsWith("the ") && titles.has(n.slice(4)));
+}
+
+/** Parse a release name knowing the title: tag words inside the title aren't tags. */
+function parseFor(name: string, matches: (p: Parsed) => boolean): Parsed {
+  const full = parseRelease(name, true);
+  return matches(full) ? full : parseRelease(name);
+}
+
 export function matchesMovie(p: Parsed, m: MovieRef, titles = titleSet(m)): boolean {
   if (p.season !== undefined) return false;
-  const n = normTitle(p.title);
-  if (!titles.has(n) && !titles.has(n.replace(/ /g, "")) && !(n.startsWith("the ") && titles.has(n.slice(4)))) return false;
+  // the "year" can be the end of the title ("Wonder.Woman.1984.1080p")
+  if (p.year && p.year !== m.year && hasTitle(titles, `${p.title} ${p.year}`)) return true;
+  if (!hasTitle(titles, p.title)) return false;
   if (p.year && m.year && Math.abs(p.year - m.year) > 1) return false;
   return true;
 }
@@ -287,7 +299,7 @@ export function rankReleases(results: SearchResult[], movie: MovieRef, prefs: Pr
       otherCount++;
       continue;
     }
-    const p = parseRelease(r.fileName);
+    const p = parseFor(r.fileName, (x) => matchesMovie(x, movie, titles));
     if (!matchesMovie(p, movie, titles) || p.source === "CAM" || r.nbSeeders === 0) {
       otherCount++;
       continue;
@@ -371,10 +383,9 @@ export function rankEpisodeReleases(
     if (seen.has(key)) continue;
     seen.add(key);
     if (isBlocked(r.fileName)) continue;
-    const p = parseRelease(r.fileName);
+    const p = parseFor(r.fileName, (x) => hasTitle(titles, x.title));
     if (p.season !== season || p.source === "CAM" || r.nbSeeders === 0) continue;
-    const n = normTitle(p.title);
-    if (!titles.has(n) && !titles.has(n.replace(/ /g, "")) && !(n.startsWith("the ") && titles.has(n.slice(4)))) continue;
+    if (!hasTitle(titles, p.title)) continue;
     const pack = p.episode === undefined;
     if (!pack) {
       if (episode === null) continue;

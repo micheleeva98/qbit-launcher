@@ -22,6 +22,13 @@ export function uiLang(): UiLang {
   return lang;
 }
 
+/** TMDB date ("2022-06-23") in the UI language: "23 Jun 2022". */
+export function day(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
+}
+
 /** BCP 47 locale for dates/numbers in the UI language. */
 export function locale() {
   return lang === "it" ? "it-IT" : "en-GB";

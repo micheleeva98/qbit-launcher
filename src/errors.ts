@@ -37,6 +37,9 @@ const RULES: Rule[] = [
   [/^Couldn't change “Start with Windows”: (.*)$/s, (m) => t("Couldn't change “Start with Windows”: {e}", { e: m[1] })],
 ];
 
+/** qBittorrent's 5 search slots are all taken (`e` is already in the UI language). */
+export const isSearchLimit = (e: unknown) => String(e) === t("qBittorrent allows at most 5 running searches. Stop one first.");
+
 export function translateError(msg: string): string {
   for (const [re, f] of RULES) {
     const m = msg.match(re);

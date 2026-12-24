@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { locale, t } from "./i18n";
+import { day, locale, t } from "./i18n";
 import { useNav } from "./nav";
 import { useFollowsCtx } from "./useFollows";
 
@@ -48,7 +48,7 @@ export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void })
                   <b>{a.title}</b> · {a.episode}
                   {a.name ? ` “${a.name}”` : ""}
                   <div className="muted small">
-                    {a.airDate ? t("aired {d}", { d: a.airDate }) : new Date(a.at).toLocaleDateString(locale())}
+                    {a.airDate ? t("aired {d}", { d: day(a.airDate) }) : new Date(a.at).toLocaleDateString(locale())}
                     {a.note ? ` · ${a.note}` : ""}
                   </div>
                 </button>
@@ -64,7 +64,7 @@ export default function AlertsButton({ onOpenShow }: { onOpenShow: () => void })
                   <button className="link alert-main" onClick={() => go(s.id)}>
                     {s.title}
                     <div className="muted small">
-                      {s.nextAir ? t("Next: {e}", { e: s.nextAir.key }) + (s.nextAir.airDate ? ` · ${s.nextAir.airDate}` : "") : t("No date for the next episode")}
+                      {s.nextAir ? t("Next: {e}", { e: s.nextAir.key }) + (s.nextAir.airDate ? ` · ${day(s.nextAir.airDate)}` : "") : t("No date for the next episode")}
                     </div>
                   </button>
                   <label className="check small" title={t("Download new episodes automatically")}>

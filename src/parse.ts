@@ -172,8 +172,36 @@ function cleanTitle(s: string): string {
     .trim();
 }
 
-export function parseRelease(raw: string): Parsed {
-  const name = stripPrefix(raw.replace(EXT_RE, ""));
+/**
+ * The year in a release name: not the very start of it (so "1917.2019.1080p"
+ * is "1917", 2019), not in the future ("Blade.Runner.2049.1080p" has none), and
+ * the last one when two follow each other ("Wonder.Woman.1984.2020").
+ */
+function findYear(name: string): { year: number; index: number } | undefined {
+  const max = new Date().getFullYear() + 1;
+  let found: { year: number; index: number; end: number } | undefined;
+  for (const m of name.matchAll(YEAR_RE)) {
+    const y = Number(m[1]);
+    if (m.index === 0 || y > max) continue;
+    if (found && !/^[\s._()[\]-]*$/.test(name.slice(found.end, m.index))) break;
+    found = { year: y, index: m.index!, end: m.index! + m[0].length };
+  }
+  return found;
+}
+
+/**
+ * `titleToYear`: everything before the year (or SxxEyy) is the title, and tags
+ * are only read after it. Right for titles that contain a tag word ("The
+ * Italian Job", "Madame Web", "A Complete Unknown"), wrong for names with tags
+ * before the year ("Heat ITA 1995"), so callers that know the title try both.
+ */
+export function parseRelease(raw: string, titleToYear = false): Parsed {
+  const whole = stripPrefix(raw.replace(EXT_RE, ""));
+  const found = findYear(whole);
+  const marker = SXE_RE.exec(whole) ?? NXN_RE.exec(whole) ?? SEASON_RE.exec(whole);
+  const anchor = Math.min(found?.index ?? Infinity, marker?.index || Infinity);
+  const known = titleToYear && Number.isFinite(anchor) ? whole.slice(0, anchor) : null;
+  const name = known === null ? whole : whole.slice(anchor);
   // Remove subtitle mentions before reading audio languages.
   const subtitles = new Set<string>();
   const takeSubs = (m: string) => {
@@ -185,16 +213,8 @@ export function parseRelease(raw: string): Parsed {
 
   const cut: number[] = [];
 
-  // Year: first plausible year that isn't the very start of the name
-  // (so "1917.2019.1080p" -> title "1917", year 2019).
-  let year: number | undefined;
-  for (const m of name.matchAll(YEAR_RE)) {
-    if (m.index! > 0) {
-      year = Number(m[1]);
-      cut.push(m.index!);
-      break;
-    }
-  }
+  const year = found?.year;
+  if (found && known === null) cut.push(found.index);
 
   let season: number | undefined;
   let episode: number | undefined;
@@ -230,7 +250,7 @@ export function parseRelease(raw: string): Parsed {
   }
 
   const end = cut.length ? Math.min(...cut) : name.length;
-  let title = cleanTitle(name.slice(0, end));
+  let title = cleanTitle(known ?? name.slice(0, end));
   if (!title) title = cleanTitle(name);
 
   const groupMatch = /-\s*([A-Za-z0-9][A-Za-z0-9_]{1,24})\s*(?:\[[^\]]*\])?$/.exec(name);

@@ -275,6 +275,8 @@ export interface DownloadStatus {
   fullyWatched: boolean;
   /** a subtitle in the download's subtitle language came inside the torrent */
   hasBundledSubtitle: boolean;
+  /** one downloaded earlier is on disk next to the main file */
+  hasSubtitleFile: boolean;
 }
 
 export interface DownloadsSnapshot {
@@ -341,7 +343,8 @@ export interface SearchResults {
   total: number;
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Today where you are, as TMDB writes dates ("2026-01-31"); toISOString would give the UTC day. */
+export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export const api = {
   tmdbRecommend: (seeds: { id: number; title: string; weight: number }[], exclude: number[], limit: number) =>
