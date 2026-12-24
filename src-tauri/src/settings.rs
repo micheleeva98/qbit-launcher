@@ -57,6 +57,10 @@ pub struct Settings {
     pub ui_language: String,
     /// Background theme: "auto" (by date), "off", or a theme key (see src/seasons.ts)
     pub background_theme: String,
+    /// Phone page: a small web server on the home network (see phone.rs)
+    pub phone_page: bool,
+    /// The secret in the phone page's address
+    pub phone_key: String,
     /// Bumped when defaults change, to move existing installs to the new ones once.
     #[serde(default)]
     pub defaults_version: u32,
@@ -128,6 +132,8 @@ impl Default for Settings {
             auto_next_episode: true,
             ui_language: String::new(),
             background_theme: "auto".into(),
+            phone_page: false,
+            phone_key: String::new(),
             defaults_version: DEFAULTS_VERSION,
         }
     }

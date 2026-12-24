@@ -2,6 +2,7 @@ mod downloads;
 mod library;
 mod maindata;
 mod opensubs;
+mod phone;
 mod player;
 mod system;
 mod qbit;
@@ -48,6 +49,8 @@ struct AppState {
     housekeeping_at: Mutex<i64>,
     /// titles auto-deleted and not yet shown to the user (kept until the window takes them)
     auto_deleted: Mutex<Vec<String>>,
+    /// the phone page's server and requests
+    phone: Mutex<phone::Phone>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -108,6 +111,9 @@ async fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         url: cur.url,
         username: cur.username,
         remember_password: cur.remember_password,
+        // changed by phone_set only
+        phone_page: cur.phone_page,
+        phone_key: cur.phone_key,
         tmdb_key: settings.tmdb_key.trim().to_string(),
         tmdb_language: settings.tmdb_language.trim().to_string(),
         ..settings
@@ -911,6 +917,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             library::spawn_housekeeping(app.handle().clone());
+            phone::start_if_enabled(app.handle().clone());
             tray::setup(app)?;
             // started with Windows: stay in the tray
             if std::env::args().any(|a| a == "--minimized") {
@@ -980,6 +987,10 @@ pub fn run() {
             library::watch_now,
             health_check,
             toggle_mini,
+            phone::phone_status,
+            phone::phone_set,
+            phone::phone_reply,
+            phone::wait,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

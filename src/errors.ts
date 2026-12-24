@@ -35,6 +35,10 @@ const RULES: Rule[] = [
   [/^TMDB rate limit hit, try again in a few seconds$/, () => t("TMDB rate limit hit, try again in a few seconds")],
   [/^Couldn't load recommendations from TMDB, try again in a moment$/, () => t("Couldn't load recommendations from TMDB, try again in a moment")],
   [/^Couldn't change “Start with Windows”: (.*)$/s, (m) => t("Couldn't change “Start with Windows”: {e}", { e: m[1] })],
+  [/^The launcher on the PC didn't answer\./, () => t("The launcher on the PC didn't answer. Is it connected to qBittorrent?")],
+  [/^Nothing is playing$/, () => t("Nothing is playing")],
+  [/^The player doesn't answer$/, () => t("The player doesn't answer")],
+  [/^Couldn't open port (\d+): (.*)$/s, (m) => t("Couldn't open port {p}: {e}", { p: m[1], e: m[2] })],
 ];
 
 /** qBittorrent's 5 search slots are all taken (`e` is already in the UI language). */

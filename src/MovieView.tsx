@@ -3,7 +3,7 @@ import { IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
-import { searchTitle } from "./findTitle";
+import { mergeHits, searchTitle } from "./findTitle";
 import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
 import { advancedLabel, PrefsAppliedContext } from "./PrefsBar";
@@ -63,14 +63,7 @@ export default function MovieView({
     Promise.all([searchTitle(query, api.tmdbSearchMovies), searchTitle(query, api.tmdbSearchTv).catch(() => [] as MovieHit[])])
       .then(([movies, shows]) => {
         if (!alive) return;
-        const tv = shows.map((s) => ({ ...s, media: "tv" }));
-        const tvFirst = tv.length > 0 && (!movies.length || tv[0].popularity > movies[0].popularity * 1.2);
-        const merged: MovieHit[] = [];
-        const [a, b] = tvFirst ? [tv, movies] : [movies, tv];
-        for (let i = 0; i < Math.max(a.length, b.length); i++) {
-          if (a[i]) merged.push(a[i]);
-          if (b[i] && i < 3) merged.push(b[i]);
-        }
+        const merged = mergeHits(movies, shows);
         setHits(merged);
         if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })

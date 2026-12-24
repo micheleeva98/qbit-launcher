@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { api, DownloadStatus, epKey } from "./api";
-import { estimateReady, ReadyEstimate, smooth, windowMean } from "./ready";
+import type { ReadyEstimate } from "./ready";
+import { viewMaker } from "./views";
 
 export type SubState = { state: "fetching" } | { state: "ok"; info: string } | { state: "error"; error: string };
 
@@ -116,10 +117,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       // no TMDB key / not found: keep the plain name
     }
   }
-  const speeds = useRef(new Map<string, number>());
-  const samples = useRef(new Map<string, [number, number][]>());
-  /** files that were judged ready once: they stay ready, so Play doesn't flip back */
-  const wasReady = useRef(new Set<string>());
+  const toViews = useRef(viewMaker());
   const notified = useRef(new Set<string>());
   // (persisted: see loadNotified)
   const first = useRef(true);
@@ -131,33 +129,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
     try {
       const snap = await api.listDownloads();
       const list = snap.items;
-      const views = list.map((d): DownloadView => {
-        const ema = smooth(speeds.current.get(d.hash), d.dlspeed);
-        speeds.current.set(d.hash, ema);
-        const win = samples.current.get(d.hash) ?? [];
-        samples.current.set(d.hash, win);
-        // A short stall shouldn't push "ready" out: trust the 2-minute average
-        // when it's higher than the quick-reacting one.
-        const speed = Math.max(ema, windowMean(win, Date.now() / 1000, d.dlspeed));
-        const m = d.mainFile;
-        let ready = m
-          ? estimateReady({
-              fileSize: m.size,
-              contiguousBytes: m.contiguousBytes,
-              downloadedBytes: m.progress * m.size,
-              tailDone: m.tailDone,
-              speed,
-              runtimeMin: d.meta?.runtime ?? null,
-              complete: d.complete,
-            })
-          : null;
-        if (m && ready) {
-          const key = `${d.hash}:${m.index}`;
-          if (ready.ready) wasReady.current.add(key);
-          else if (wasReady.current.has(key)) ready = { ...ready, ready: true, etaSec: 0 };
-        }
-        return { ...d, speed, ready };
-      });
+      const views = toViews.current(list);
       // "Ready to play" once per file (each episode of a pack gets its own).
       // Files that became ready while the app was closed are announced when it
       // opens: what was already announced is remembered between runs.

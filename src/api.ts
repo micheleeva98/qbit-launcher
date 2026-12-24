@@ -43,6 +43,8 @@ export interface Settings {
   uiLanguage: string;
   /** "auto" (by date), "off", or a theme key from seasons.ts */
   backgroundTheme: string;
+  /** changed only through phoneSet */
+  phonePage?: boolean;
 }
 
 export interface SubtitleFetched {
@@ -304,6 +306,14 @@ export interface Episode {
   stillUrl: string | null;
 }
 
+/** Settings → Phone page */
+export interface PhoneStatus {
+  enabled: boolean;
+  error: string | null;
+  /** likely address first */
+  links: { url: string; /** SVG */ qr: string }[];
+}
+
 export const epKey = (s: number, e: number) => `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
 
 export interface Connected {
@@ -345,6 +355,10 @@ export interface SearchResults {
 
 /** Today where you are, as TMDB writes dates ("2026-01-31"); toISOString would give the UTC day. */
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Waits. A hidden window's timers can run as rarely as once a minute, so then the backend does the waiting. */
+export const delay = (ms: number): Promise<void> =>
+  typeof document !== "undefined" && document.hidden ? invoke<void>("wait", { ms }) : new Promise((r) => setTimeout(r, ms));
 
 export const api = {
   tmdbRecommend: (seeds: { id: number; title: string; weight: number }[], exclude: number[], limit: number) =>
@@ -432,6 +446,11 @@ export const api = {
   enableQueueing: () => invoke<void>("enable_queueing"),
   watchNow: (hash: string) => invoke<void>("watch_now", { hash }),
   healthCheck: () => invoke<HealthItem[]>("health_check"),
+  phoneStatus: () => invoke<PhoneStatus>("phone_status"),
+  /** resetKey: phones paired so far stop working */
+  phoneSet: (enabled: boolean, resetKey = false) => invoke<PhoneStatus>("phone_set", { enabled, resetKey }),
+  /** done null = working on it */
+  phoneReply: (id: number, done: boolean | null, text = "") => invoke<void>("phone_reply", { id, done, text }),
   /** true = opened */
   toggleMini: () => invoke<boolean>("toggle_mini"),
 };

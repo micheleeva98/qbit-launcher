@@ -557,6 +557,7 @@ pub async fn play_download(
     hash: String,
     file: Option<i64>,
     from_start: Option<bool>,
+    fullscreen: Option<bool>,
 ) -> CmdResult<PlayResult> {
     let chosen = file_path(&state, &hash, file).await?;
     let (path, name) = (chosen.path.clone(), chosen.name.clone());
@@ -601,7 +602,7 @@ pub async fn play_download(
         old.close();
     }
     if let Some(p) = player::detect() {
-        let l = player::launch(&p, &path, &audio, &subs, sub_file.as_deref(), resume).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        let l = player::launch(&p, &path, &name, &audio, &subs, sub_file.as_deref(), resume, fullscreen == Some(true)).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
         if let Some(ctl) = l.control.clone() {
             // from now on "watched" for this file means "played to the end"
             with_store(&app, &state, |s| {
@@ -674,6 +675,46 @@ fn track_playback(app: AppHandle, play_id: u64, hash: String, file: String, ctl:
             }
         }
     });
+}
+
+// ---- remote control (phone page) ---------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NowPlaying {
+    hash: String,
+    /// file name inside the torrent
+    name: String,
+    /// null: just started, or the player isn't answering
+    status: Option<player::RemoteStatus>,
+}
+
+/// What our player has open; None when it's closed.
+pub async fn now_playing(state: &AppState) -> Option<NowPlaying> {
+    let (hash, name, control) = {
+        let mut p = state.playing.lock().await;
+        let (h, _, l) = p.as_mut()?;
+        if !l.alive() {
+            return None;
+        }
+        (h.clone(), l.name.clone(), l.control.clone()?)
+    };
+    Some(NowPlaying { hash, name, status: player::remote_status(&control).await })
+}
+
+pub async fn player_command(state: &AppState, cmd: crate::phone::Remote) -> CmdResult<()> {
+    let mut p = state.playing.lock().await;
+    let Some((_, _, l)) = p.as_mut() else { return Err("Nothing is playing".into()) };
+    if !l.alive() {
+        return Err("Nothing is playing".into());
+    }
+    let Some(cmd) = cmd.to_player() else {
+        l.close();
+        return Ok(());
+    };
+    let control = l.control.clone().ok_or("The player doesn't answer")?;
+    drop(p);
+    if player::command(&control, cmd).await { Ok(()) } else { Err("The player doesn't answer".into()) }
 }
 
 /// Audio/subtitle languages remembered for a TV show: (audio, subtitles).
@@ -918,7 +959,7 @@ pub async fn next_subtitle(app: AppHandle, state: State<'_, AppState>, hash: Str
             if let (Some(pos), Some(p)) = (pos, player::detect()) {
                 l.close();
                 let start = (pos - 3.0).max(0.0);
-                let nl = player::launch(&p, &path, &audio, &lang, Some(&f.path), Some(start)).map_err(err)?;
+                let nl = player::launch(&p, &path, &name, &audio, &lang, Some(&f.path), Some(start), false).map_err(err)?;
                 let play_id = state.play_gen.fetch_add(1, Ordering::SeqCst) + 1;
                 if let Some(ctl) = nl.control.clone() {
                     track_playback(app.clone(), play_id, hash.clone(), name.clone(), ctl);

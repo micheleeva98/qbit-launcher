@@ -886,3 +886,9 @@ nav { flex: none; }
 .tonight-pick .poster-btn { align-self: flex-start; }
 .wtile-stars { white-space: nowrap; }
 body.tvmode .app { height: calc(100vh / 1.35); } /* vh ignores the zoom above: the top bar slid out of the window */
+
+/* Settings → Phone page */
+.phone-pair { display: flex; gap: var(--sp-3); align-items: flex-start; margin-top: var(--sp-2); }
+.phone-pair img { width: 176px; height: 176px; flex: none; border-radius: 10px; background: #fff; }
+.phone-pair p { margin: 0 0 var(--sp-1); }
+.phone-pair .inline { margin-top: var(--sp-2); }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, SearchResult, TmdbItem } from "./api";
+import { api, delay, SearchResult, TmdbItem } from "./api";
 import { isSearchLimit } from "./errors";
 import { normTitle } from "./rank";
 
@@ -71,7 +71,7 @@ async function startJob(q: string, cancelled: () => boolean, onQueued: (waiting:
       return await api.searchStart(q, "enabled", "all");
     } catch (e) {
       if (attempt < 5 && isSearchLimit(e)) {
-        await new Promise((r) => setTimeout(r, 3000));
+        await delay(3000);
         continue;
       }
       releaseSlot();
@@ -96,7 +96,7 @@ export function searchReleases(
   let stop = () => {};
   const stopped = new Promise<void>((r) => (stop = r));
   /** waits, or returns at once when cancelled */
-  const pause = (ms: number) => Promise.race([stopped, new Promise<void>((r) => setTimeout(r, ms))]);
+  const pause = (ms: number) => Promise.race([stopped, delay(ms)]);
   const all: SearchResult[] = [];
 
   /** One query, from its own slot; the clock starts once it runs, not while it waits. */

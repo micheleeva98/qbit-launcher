@@ -22,3 +22,16 @@ export async function searchTitle<T extends MovieHit>(text: string, search: (q: 
   for (const h of [...exact, ...byYear, ...full]) if (!out.has(h.id)) out.set(h.id, h);
   return [...out.values()];
 }
+
+/** Movies and TV shows in one list: the more popular top hit first. */
+export function mergeHits(movies: MovieHit[], shows: MovieHit[]): MovieHit[] {
+  const tv = shows.map((s) => ({ ...s, media: "tv" }));
+  const tvFirst = tv.length > 0 && (!movies.length || tv[0].popularity > movies[0].popularity * 1.2);
+  const merged: MovieHit[] = [];
+  const [a, b] = tvFirst ? [tv, movies] : [movies, tv];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (a[i]) merged.push(a[i]);
+    if (b[i] && i < 3) merged.push(b[i]);
+  }
+  return merged;
+}

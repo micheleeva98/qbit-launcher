@@ -29,6 +29,7 @@ import { BlocklistContext, useBlocklist } from "./useBlocklist";
 import { FollowsContext, useFollows } from "./useFollows";
 import { RescueContext, useRescue } from "./rescue";
 import AlertsButton from "./AlertsPanel";
+import { usePhoneRequests } from "./usePhoneRequests";
 import HealthView from "./HealthView";
 import { useStored } from "./stored";
 import Backdrop from "./Backdrop";
@@ -102,6 +103,7 @@ export default function App() {
     blocklist,
     downloads.connection !== "disconnected" && !downloads.error,
   );
+  usePhoneRequests({ connected: !!conn, settings, items: downloads.items, refresh: downloads.refresh, watchlist, feedback });
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   // a language previewed in Settings and not saved ends when you leave Settings (any tab)

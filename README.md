@@ -250,6 +250,13 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    100 KB/s: it can't be 0 (0 means unlimited in qBittorrent), and peers send less to clients that
    upload almost nothing, so going much lower slows your downloads. These are qBittorrent's global
    limits, so they apply to every torrent, not only the launcher's.
+21. **📱 Phone page** (⚙ Settings → *Phone page*, off by default): scan the QR code with a phone on the
+   same Wi-Fi. Search, download (the PC picks the release with your preferences), see progress, and
+   play on the PC with a remote: pause, skip, seek, volume, subtitle and audio track, previous/next
+   episode. Add the page to the phone's home screen to open it like an app. Resuming, controls and
+   *next episode* need VLC or mpv. The launcher has to be running (the tray is enough). It answers on
+   port 8765, over plain HTTP, only with the key inside the code; *New code* locks out phones paired
+   before. Don't open that port on your router: for use away from home, a VPN such as Tailscale is safer.
 
 **Housekeeping** (⚙ Settings):
 - *Stop seeding when a movie finishes* (on by default): the torrent is stopped in qBittorrent once
@@ -401,6 +408,10 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.19.0: add one more episode to a season pack that already finished → it downloads
 - [ ] 0.19.0: Remove a movie with its files → the .srt the app downloaded goes too
 - [ ] 0.19.0: start the app with qBittorrent unreachable → the connect screen says why
+- [ ] 0.21.0: Settings → *Phone page* → allow the Windows firewall prompt → scan the code → the page opens
+- [ ] 0.21.0: phone → Search → Download → lock the phone → the download is in the Library
+- [ ] 0.21.0: phone → Play on PC → VLC opens full screen; pause, ±10/30 s, volume, subtitles, next episode work
+- [ ] 0.21.0: with the launcher in the tray for 10 minutes, Download from the phone still finds a release
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 
@@ -463,7 +474,9 @@ mock server).
 - `src-tauri/src/settings.rs`: settings JSON in the app config dir, password in Windows Credential Manager
 - `src-tauri/src/lib.rs`: Tauri commands, TMDB cache
 - `src-tauri/src/downloads.rs`: launcher downloads: movie file pick, contiguous bytes, path on disk
-- `src-tauri/src/player.rs`: VLC/mpv detection and language/subtitle arguments
+- `src-tauri/src/player.rs`: VLC/mpv detection, language/subtitle arguments and remote control
+- `src-tauri/src/phone.rs`: the phone page's web server; `phone.html` and `src/Phone*.tsx` are the page,
+  `src/usePhoneRequests.ts` does its downloads in the main window
 - `src-tauri/src/opensubs.rs`: OpenSubtitles search, ranking (file hash, release name), download
 - `src-tauri/src/system.rs`: find/start qBittorrent, find Python
 - `src/parse.ts`: release-name parser

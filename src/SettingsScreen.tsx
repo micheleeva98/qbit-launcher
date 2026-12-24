@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, open, Player, Settings } from "./api";
 import { systemLang, t } from "./i18n";
 import { useBlocklistCtx } from "./useBlocklist";
+import PhoneSettings from "./PhoneSettings";
 import LetterboxdImport from "./LetterboxdImport";
 import { THEMES, themeForDate } from "./seasons";
 
@@ -284,6 +285,8 @@ export default function SettingsScreen({
           </p>
           {portable && <p className="small muted">{t("Portable mode: settings and data are kept in the “data” folder next to the app.")}</p>}
         </section>
+
+        <PhoneSettings closeToTray={s.closeToTray} />
 
         <LetterboxdImport />
 
