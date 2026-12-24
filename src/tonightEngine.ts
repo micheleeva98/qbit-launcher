@@ -12,8 +12,15 @@ const ls = (): Store => localStorage;
 
 export type Feature = { key: string; name: string; kind: "genre" | "keyword" | "director" | "cast" | "decade" };
 
-/** How much each kind of feature counts in the profile. */
+/** How far one click in Tonight moves each kind of feature (see learn). */
 const KIND_WEIGHT: Record<Feature["kind"], number> = { genre: 1, keyword: 0.6, director: 1.5, cast: 0.5, decade: 0.4 };
+
+/**
+ * Doubt per kind, in films: a feature's effect only counts in full once you
+ * rated clearly more films with it than this. One good film doesn't make a
+ * favourite actor; six 5★ do make a favourite director.
+ */
+export const DOUBT: Record<Feature["kind"], number> = { genre: 10, keyword: 12, director: 3, cast: 8, decade: 20 };
 
 /** The movie as features: genres, keywords, director(s), top 5 cast, decade. */
 /** What features() reads: a full TmdbItem, or the cached film facts. */
@@ -39,50 +46,90 @@ export function features(m: FeatureSource): Feature[] {
 }
 
 export interface Profile {
-  /** feature key → weight (positive = you like it) */
+  /** feature key → how many stars it moves your rating, compared to your average */
   w: Map<string, number>;
   names: Map<string, Feature>;
-  /** genre ids you like most, best first */
+  /** genre ids you like most (what you rate well, and often), best first */
   topGenres: number[];
   /** every genre you clearly like (at least a quarter of your favourite's weight) */
   likedGenres: number[];
+  /** main genre id → its share of the films you like (adds up to 1) */
+  genreShare: Map<number, number>;
 }
 
-/**
- * Taste profile from seed movies (weight from the recommendation seeds:
- * watched/liked > 0, disliked < 0) plus what Tonight learned.
- */
-/** Seeds add up to at most this much weight, so 2,000 rated films don't drown out what Tonight learned. */
-const PROFILE_MASS = 10;
+/** The most a feature learned from Tonight clicks can move a film, in stars. */
+const LEARNED_MAX = 0.1;
+const MAX_NUDGE = 3;
+/** Ratings your own average needs before it fully replaces a neutral 3★. */
+const MEAN_DOUBT = 20;
+const SWEEPS = 12;
 
-export function buildProfile(seeds: { weight: number; movie: FeatureSource }[], learned: Learned = emptyLearned()): Profile {
+/**
+ * Taste profile from rated movies (weight 0 = 3★, +1 = 5★, −1 = 1★) plus what
+ * Tonight learned. Each rating is explained as your average plus an effect
+ * per feature (ridge regression, solved one feature at a time). Effects are
+ * averages, not sums: hundreds of so-so dramas can't outweigh a director you
+ * always give 5★.
+ */
+export function buildProfile(seeds: { weight: number; thumb?: boolean; movie: FeatureSource }[], learned: Learned = emptyLearned()): Profile {
   const w = new Map<string, number>();
   const names = new Map<string, Feature>();
-  const total = seeds.reduce((a, s) => a + Math.abs(s.weight), 0);
-  const scale = total > PROFILE_MASS ? PROFILE_MASS / total : 1;
-  for (const { weight, movie } of seeds)
-    for (const f of features(movie)) {
-      w.set(f.key, (w.get(f.key) ?? 0) + weight * scale * KIND_WEIGHT[f.kind]);
-      names.set(f.key, f);
+  const films = seeds.map((s) => ({ stars: s.weight * 2, fs: features(s.movie) }));
+  // Your average comes from star ratings: people mostly thumb what they liked,
+  // so 👍/👎 say nothing about it and are measured from 3★.
+  const starred = films.filter((_, i) => !seeds[i].thumb);
+  const mean = starred.reduce((a, f) => a + f.stars, 0) / (starred.length + MEAN_DOUBT);
+  const rest = films.map((f, i) => f.stars - (seeds[i].thumb ? 0 : mean));
+  const byFeature = new Map<string, number[]>();
+  films.forEach((f, i) => {
+    for (const x of f.fs) {
+      names.set(x.key, x);
+      const l = byFeature.get(x.key);
+      if (l) l.push(i);
+      else byFeature.set(x.key, [i]);
     }
-  // What Tonight learned from your clicks nudges the profile but never
-  // outweighs your ratings: at most a tenth of their mass.
-  const seedMass = Math.min(total, PROFILE_MASS);
-  const learnedTotal = Object.values(learned.f).reduce((a, v) => a + Math.abs(v), 0);
-  const lscale = learnedTotal > seedMass / 10 && learnedTotal > 0 ? Math.max(seedMass, 1) / 10 / learnedTotal : 1;
-  for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + v * lscale);
+  });
+  for (let sweep = 0; sweep < SWEEPS; sweep++)
+    for (const [key, idx] of byFeature) {
+      const old = w.get(key) ?? 0;
+      let sum = 0;
+      for (const i of idx) sum += rest[i] + old;
+      const now = sum / (idx.length + DOUBT[names.get(key)!.kind]);
+      for (const i of idx) rest[i] += old - now;
+      w.set(key, now);
+    }
+  // What Tonight learned from your clicks: a nudge, never more than a rating.
+  for (const [k, v] of Object.entries(learned.f)) w.set(k, (w.get(k) ?? 0) + (v / MAX_NUDGE) * LEARNED_MAX);
   for (const [k, n] of Object.entries(learned.names)) if (!names.has(k)) names.set(k, n);
-  const genres = [...w.entries()].filter(([k, v]) => k.startsWith("g") && v > 0).sort((a, b) => b[1] - a[1]);
-  const topGenres = genres.slice(0, 3).map(([k]) => Number(k.slice(1)));
+
+  // Which genres you go for is about how much you like of them, so this one is a sum.
+  const mass = new Map<number, number>();
+  const main = new Map<number, number>();
+  for (const { weight, movie } of seeds) {
+    for (const g of movie.genreRefs ?? []) mass.set(g.id, (mass.get(g.id) ?? 0) + weight);
+    const g = movie.genreRefs?.[0]?.id;
+    if (g != null && weight > 0) main.set(g, (main.get(g) ?? 0) + weight);
+  }
+  const genres = [...mass].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const topGenres = genres.slice(0, 4).map(([g]) => g);
   const max = genres[0]?.[1] ?? 0;
-  const likedGenres = genres.filter(([, v]) => v >= max * 0.25).map(([k]) => Number(k.slice(1)));
-  return { w, names, topGenres, likedGenres };
+  const likedGenres = genres.filter(([, v]) => v >= max * 0.25).map(([g]) => g);
+  const total = [...main.values()].reduce((a, v) => a + v, 0);
+  const genreShare = new Map([...main].map(([g, v]) => [g, v / total]));
+  return { w, names, topGenres, likedGenres, genreShare };
 }
 
-/**
- * How well a movie matches the profile, and the strongest reason.
- * Normalised by the number of features so keyword-heavy movies don't win by count.
- */
+/** Directors you rate above your average, best first (at least `min` films rated). */
+export function topDirectors(p: Profile, seeds: { movie: FeatureSource }[], min = 2): { id: number; name: string }[] {
+  const n = new Map<string, number>();
+  for (const { movie } of seeds) for (const f of features(movie)) if (f.kind === "director") n.set(f.key, (n.get(f.key) ?? 0) + 1);
+  return [...n]
+    .filter(([k, c]) => c >= min && (p.w.get(k) ?? 0) > 0)
+    .sort((a, b) => p.w.get(b[0])! - p.w.get(a[0])!)
+    .map(([k]) => ({ id: Number(k.slice(1)), name: p.names.get(k)!.name }));
+}
+
+/** How well a movie matches the profile (stars above or below your average), and the strongest reason. */
 export function scoreMovie(p: Profile, m: TmdbItem, learned: Learned = emptyLearned()): { score: number; because: Feature | null } {
   const { score, because } = profileScore(p, m);
   return { score: score + numericBonus(m, learned), because };
@@ -99,7 +146,7 @@ export function profileScore(p: Profile, m: FeatureSource): { score: number; bec
     // A named reason reads better as a director/genre/actor than a decade.
     if (v > 0 && f.kind !== "decade" && (!best || v > best.v)) best = { f, v };
   }
-  return { score: fs.length ? sum / Math.sqrt(fs.length) : 0, because: best?.f ?? null };
+  return { score: sum, because: best?.f ?? null };
 }
 
 /** Bonus (up to ~1) for being close to the runtime, year and popularity of picks you started. */
@@ -127,7 +174,6 @@ export interface Learned {
   starts: { runtime: number; year: number; votes: number }[];
 }
 const LEARN_KEY = "tonight.learned";
-const MAX_NUDGE = 3;
 export const emptyLearned = (): Learned => ({ f: {}, names: {}, starts: [] });
 
 export function loadLearned(store: Store = ls()): Learned {

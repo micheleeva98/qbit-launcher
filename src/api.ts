@@ -180,6 +180,8 @@ export interface MovieHit {
   overview: string;
   popularity: number;
   voteCount: number;
+  /** missing on hits not read from TMDB lists */
+  voteAverage?: number;
 }
 
 export interface DownloadMeta {
@@ -385,8 +387,8 @@ export const api = {
       without: opts.without?.length ? opts.without.join(",") : null,
     }),
   tmdbKeyword: (query: string) => invoke<NamedRef[]>("tmdb_keyword", { query }),
-  tmdbBrowse: (genre: number | null, keyword: number | null, page: number) =>
-    invoke<BrowsePage>("tmdb_browse", { genre, keyword, today: today(), page }),
+  tmdbBrowse: (genre: number | null, keyword: number | null, page: number, crew?: number[]) =>
+    invoke<BrowsePage>("tmdb_browse", { genre, keyword, crew: crew?.length ? crew.join("|") : null, today: today(), page }),
   tmdbGenreAffinity: (seeds: { id: number; title: string; weight: number }[]) =>
     invoke<{ id: number; name: string; score: number }[]>("tmdb_genre_affinity", { seeds }),
   fillMeta: (hash: string, info: DownloadMeta) => invoke<void>("fill_meta", { hash, info }),

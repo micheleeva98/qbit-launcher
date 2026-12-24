@@ -21,6 +21,28 @@ import { FadeImg, PosterRow, WatchedMark } from "./Posters";
 import { homeRelease } from "./homeRelease";
 import { useWatched } from "./useWatched";
 import { useFeedbackCtx } from "./useFeedback";
+import { personalize, tasteProfileAll } from "./profile";
+
+/** TMDB's similar movies: half their order, half how well each fits your taste. */
+function SimilarRow({ items }: { items: MovieHit[] }) {
+  const { data } = useFeedbackCtx();
+  const downloads = useDownloadsCtx();
+  const watchlist = useWatchlistCtx();
+  const [sorted, setSorted] = useState(items);
+  useEffect(() => {
+    if (!data) return;
+    let alive = true;
+    // Ordered once per visit: posters shouldn't jump when you rate one.
+    tasteProfileAll(downloads.items, watchlist.items, data)
+      .then((full) => personalize(items, full, 0.5))
+      .then((r) => alive && setSorted(r))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [!!data]);
+  return <PosterRow items={sorted} />;
+}
 
 type MovieTarget = { kind: "query"; q: string } | { kind: "id"; id: number };
 
@@ -145,7 +167,7 @@ export default function MovieView({
           {movie.similar.length > 0 && (
             <section className="movie-section">
               <h2>{t("Similar movies")}</h2>
-              <PosterRow items={movie.similar} />
+              <SimilarRow key={movie.id} items={movie.similar} />
             </section>
           )}
           <Credits movie={movie} />

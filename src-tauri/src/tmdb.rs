@@ -250,6 +250,7 @@ pub struct MovieHit {
     pub overview: String,
     pub popularity: f64,
     pub vote_count: i64,
+    pub vote_average: f64,
 }
 
 #[derive(Deserialize)]
@@ -273,6 +274,8 @@ struct MovieSearchHit {
     popularity: f64,
     #[serde(default)]
     vote_count: i64,
+    #[serde(default)]
+    vote_average: f64,
 }
 
 #[derive(Deserialize, Default)]
@@ -573,6 +576,17 @@ pub struct Recommendation {
     pub because: String,
 }
 
+/// The strongest liked seeds first, then the strongest dislikes.
+pub fn order_seeds(seeds: Vec<Seed>, liked: usize, disliked: usize) -> Vec<Seed> {
+    let (mut pos, mut neg): (Vec<Seed>, Vec<Seed>) = seeds.into_iter().partition(|s| s.weight > 0.0);
+    pos.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    neg.sort_by(|a, b| a.weight.total_cmp(&b.weight));
+    pos.truncate(liked);
+    neg.truncate(disliked);
+    pos.extend(neg);
+    pos
+}
+
 /// Merges per-seed recommendation lists. A movie earns `weight * (1 - rank/25)`
 /// from every seed that recommends it, so movies recommended by several
 /// recent favourites rise to the top; negative seeds push theirs down.
@@ -625,6 +639,7 @@ fn to_hit(h: MovieSearchHit) -> MovieHit {
             overview: h.overview,
             popularity: h.popularity,
             vote_count: h.vote_count,
+            vote_average: h.vote_average,
         }
     }
 }
@@ -945,9 +960,9 @@ impl Tmdb {
         Ok(p.results)
     }
 
-    /// Movies out on digital/disc (any country) with a genre and/or keyword,
-    /// most popular first.
-    pub async fn browse(&self, genre: Option<i64>, keyword: Option<i64>, today: &str, page: u32) -> Result<BrowsePage> {
+    /// Movies out on digital/disc (any country) with a genre and/or keyword
+    /// and/or anyone of `crew` ("1|2|3", any crew job), most popular first.
+    pub async fn browse(&self, genre: Option<i64>, keyword: Option<i64>, crew: Option<&str>, today: &str, page: u32) -> Result<BrowsePage> {
         let mut rb = self.get("discover/movie").query(&[
             ("language", self.language.as_str()),
             ("with_release_type", "4|5"),
@@ -962,6 +977,9 @@ impl Tmdb {
         }
         if let Some(k) = keyword {
             rb = rb.query(&[("with_keywords", k.to_string())]);
+        }
+        if let Some(c) = crew.filter(|c| !c.is_empty()) {
+            rb = rb.query(&[("with_crew", c)]);
         }
         let p: PagedHits = self.json(rb).await?;
         Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
@@ -1329,7 +1347,7 @@ mod tests {
     }
 
     fn hit(id: i64) -> MovieHit {
-        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10 }
+        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10, vote_average: 0.0 }
     }
 
     #[test]
@@ -1348,6 +1366,13 @@ mod tests {
         // a movie only recommended by a disliked seed never shows
         let r = aggregate(&[(seed(3, -0.8), vec![hit(20)])], &Default::default());
         assert!(r.is_empty());
+    }
+
+    #[test]
+    fn liked_seeds_come_before_dislikes() {
+        let s = |id, weight| Seed { id, title: String::new(), weight };
+        let out = order_seeds(vec![s(1, -1.25), s(2, 0.75), s(3, 1.0), s(4, -0.5), s(5, 0.2)], 2, 1);
+        assert_eq!(out.iter().map(|x| x.id).collect::<Vec<_>>(), [3, 2, 1]);
     }
 
     #[tokio::test]

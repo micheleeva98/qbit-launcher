@@ -126,16 +126,16 @@ describe("taste profile from the whole history", () => {
     st.liked.push({ id: 6, title: "LB 4.5", at: old, stars: 4.5, lb: "y" });
     const w = new Map(profileSeeds(st).map((s) => [s.id, s.weight]));
     expect(w.get(1)).toBe(1);
-    expect(w.has(2)).toBe(false);
+    expect(w.get(2)).toBe(0); // 3★: average, but known
     expect(w.get(3)).toBe(-1);
     expect(w.has(4)).toBe(false);
     expect(w.get(5)).toBe(w.get(6)); // app 👍 = 4.5★
   });
-  it("profile mass is capped so 2,000 films don't drown out learned nudges", async () => {
+  it("effects are in stars, however many films there are", async () => {
     const { buildProfile } = await import("./tonightEngine");
     const movie = { genreRefs: [{ id: 18, name: "Drama" }], year: 2000 };
-    const p = buildProfile(Array.from({ length: 2000 }, () => ({ weight: 1, movie })));
-    expect(p.w.get("g18")).toBeCloseTo(10);
+    const p = buildProfile(Array.from({ length: 2000 }, (_, i) => ({ weight: i % 2 ? 1 : 0.5, movie })));
+    expect(Math.abs(p.w.get("g18")!)).toBeLessThan(2);
     expect(p.topGenres).toEqual([18]);
   });
 });

@@ -1,7 +1,7 @@
 import type { DownloadStatus, WatchItem } from "./api";
-import type { FeedbackState } from "./useFeedback";
+import type { FeedbackState, Rated } from "./useFeedback";
 
-export type Seed = { id: number; title: string; weight: number };
+export type Seed = { id: number; title: string; weight: number; /** from an app 👍/👎, not from stars */ thumb?: boolean };
 
 // Recommendation seeds: how much each signal counts, halving every 90 days.
 export const WEIGHT = { watched: 1, liked: 1, library: 0.7, watchlist: 0.5, disliked: -0.8 };
@@ -177,12 +177,16 @@ const fromStars = (stars: number) => (stars - 3) / 2;
  * came from and however old it is. Letterboxd stars: 5★ +1 … 3★ 0 … 1★ −1;
  * an app 👍 counts as 4.5★ and a 👎 as 1.5★. Unrated watches don't shape
  * taste (they're only hidden from suggestions), from Letterboxd or the app.
+ * A 3★ has weight 0: no recommendation seed, but it still tells the profile
+ * what you find average.
  */
 export function profileSeeds(feedback: FeedbackState | null): Seed[] {
   const out = new Map<number, Seed>();
   for (const s of feedback?.seen ?? []) if (s.stars != null) out.set(s.id, { id: s.id, title: s.title, weight: fromStars(s.stars) });
   // A thumb given in the app replaces the stars for that film (it's newer).
-  for (const l of feedback?.liked ?? []) out.set(l.id, { id: l.id, title: l.title, weight: fromStars(l.stars != null && l.lb ? l.stars : THUMB_UP_STARS) });
-  for (const l of feedback?.disliked ?? []) out.set(l.id, { id: l.id, title: l.title, weight: fromStars(l.stars != null && l.lb ? l.stars : THUMB_DOWN_STARS) });
-  return [...out.values()].filter((s) => s.weight !== 0);
+  const thumb = (l: Rated, stars: number) =>
+    out.set(l.id, l.stars != null && l.lb ? { id: l.id, title: l.title, weight: fromStars(l.stars) } : { id: l.id, title: l.title, weight: fromStars(stars), thumb: true });
+  for (const l of feedback?.liked ?? []) thumb(l, THUMB_UP_STARS);
+  for (const l of feedback?.disliked ?? []) thumb(l, THUMB_DOWN_STARS);
+  return [...out.values()];
 }

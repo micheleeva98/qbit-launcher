@@ -62,7 +62,9 @@ const WANT = SAFE + WILD;
 /** most movies searched with the plugins per "Find" (cached checks and filtered-out movies don't count) */
 const SEARCH_BUDGET = 14;
 /** movies whose details are fetched and scored per "Find" */
-const MAX_CANDIDATES = 45;
+const MAX_CANDIDATES = 60;
+/** of those, at most this many from your watchlist: a long one mustn't crowd out the rest */
+const MAX_WATCHLIST = 15;
 /** a release needs this many seeders to count as quick to start */
 const MIN_SEEDS = 5;
 /** stop searching early once the best release has this many seeders… */
@@ -153,6 +155,19 @@ async function details(ids: number[], alive: () => boolean): Promise<TmdbItem[]>
   return out;
 }
 
+const shuffled = <T,>(xs: T[]): T[] => xs.map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+
+/** Saved films that suit the mood, in random order, the ones shown lately last. */
+async function watchlistFor(mood: Mood, ids: number[], recent: Set<number>): Promise<number[]> {
+  const facts = ids.length && (mood.genres.length || mood.without) ? await api.tmdbFilmFacts(ids).catch(() => null) : null;
+  const suits = (id: number) => {
+    const g = facts?.[id]?.genreRefs.map((x) => x.id);
+    return !g || ((!mood.genres.length || g.some((x) => mood.genres.includes(x))) && !g.some((x) => mood.without?.includes(x)));
+  };
+  const order = shuffled(ids.filter(suits));
+  return [...order.filter((x) => !recent.has(x)), ...order.filter((x) => recent.has(x))].slice(0, MAX_WATCHLIST);
+}
+
 /** Your taste profile from every film you rated or watched (see profile.ts). */
 async function tasteProfile(
   items: DownloadView[],
@@ -209,7 +224,7 @@ export function TonightPrecheck() {
       ]);
       const owned = new Set(items.map((d) => d.meta?.tmdbId).filter(Boolean));
       const key = prefsKey(prefs);
-      const ids = [...new Set([...watchlist.items.map((w) => w.tmdbId), ...recs.map((m) => m.id), ...popular.map((m) => m.id)])].filter(
+      const ids = [...new Set([...shuffled(watchlist.items.map((w) => w.tmdbId).filter((x) => !fb.isSeen(x))).slice(0, 10), ...recs.map((m) => m.id), ...popular.map((m) => m.id)])].filter(
         (id) => !owned.has(id) && !fb.hidden(id) && !fb.isSeen(id) && !cachedRelease(id, key),
       );
       const movies = await details(ids.slice(0, 30), alive);
@@ -355,7 +370,8 @@ export default function Tonight() {
       ]);
       if (!alive()) return;
       const recent = recentlyShown();
-      const wl = like ? [] : watchlist.items.map((w) => w.tmdbId);
+      const wl = like ? [] : await watchlistFor(md, watchlist.items.map((w) => w.tmdbId).filter((x) => !skip(x)), recent);
+      if (!alive()) return;
       const ids = [...new Set([...wl, ...recs.map((m) => m.id), ...popular.slice(0, 30).map((m) => m.id), ...gems.slice(0, 15).map((m) => m.id)])]
         .filter((x) => !skip(x))
         .slice(0, MAX_CANDIDATES);
