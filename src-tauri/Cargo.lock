@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "qbit-launcher"
-version = "0.18.1"
+version = "0.20.0"
 dependencies = [
  "futures-util",
  "keyring",
