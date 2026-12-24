@@ -676,6 +676,7 @@ export const IT: Record<string, string> = {
   "Apply": "Applica",
   "Appearance": "Aspetto",
   "Seasonal background (subtle, behind the app)": "Sfondo stagionale (discreto, dietro l'app)",
+  "Animate the background (even when Windows animations are off)": "Anima lo sfondo (anche con le animazioni di Windows disattivate)",
   "Automatic (changes with the date: now {theme})": "Automatico (cambia con la data: ora {theme})",
   "Always the same theme": "Sempre lo stesso tema",
   "Off": "Disattivato",

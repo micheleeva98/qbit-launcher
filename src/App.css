@@ -806,9 +806,10 @@ body.tvmode .cw-dismiss { opacity: 1; }
 @keyframes backdrop-in {
   from { opacity: 0; filter: blur(calc(var(--bd-blur, 3.5px) + 10px)); transform: scale(1.05); }
 }
+/* Windows animations off: a still scene, unless "Animate the background" is on (.animate) */
 @media (prefers-reduced-motion: reduce) {
-  .backdrop { animation: none; }
-  .backdrop-layer { transition: none; }
+  .backdrop-layer:not(.animate) .backdrop { animation: none; }
+  .backdrop-layer:not(.animate) { transition: none; }
 }
 
 /* the scene shows through the bar on top. No backdrop-filter over it: the scene

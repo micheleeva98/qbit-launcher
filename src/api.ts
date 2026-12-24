@@ -43,6 +43,8 @@ export interface Settings {
   uiLanguage: string;
   /** "auto" (by date), "off", or a theme key from seasons.ts */
   backgroundTheme: string;
+  /** move the background even when Windows "Show animations" is off */
+  animateBackdrop: boolean;
   /** changed only through phoneSet */
   phonePage?: boolean;
 }
