@@ -1,3 +1,4 @@
+import type { ReleaseInfo } from "./homeRelease";
 import { invoke as rawInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { translateError } from "./errors";
 
@@ -112,6 +113,8 @@ export interface TmdbItem {
   /** TV only: latest aired episode and the next scheduled one */
   lastAired?: AiredEpisode | null;
   nextAir?: AiredEpisode | null;
+  /** movies only */
+  releases?: ReleaseInfo | null;
 }
 
 export interface AiredEpisode {
@@ -265,6 +268,8 @@ export interface DownloadStatus {
   numSeeds: number;
   /** qBittorrent queue position (1 = first; 0 or less = queueing off) */
   queuePos: number;
+  /** this download's own speed limit in bytes/s (0 = none) */
+  dlLimit: number;
   paused: boolean;
   complete: boolean;
   meta: DownloadMeta | null;
@@ -446,6 +451,7 @@ export const api = {
   /** false: qBittorrent's torrent queueing is off */
   queueOrder: (hashes: string[]) => invoke<boolean>("queue_order", { hashes }),
   enableQueueing: () => invoke<void>("enable_queueing"),
+  setDownloadLimit: (hash: string, limit: number) => invoke<void>("set_download_limit", { hash, limit }),
   watchNow: (hash: string) => invoke<void>("watch_now", { hash }),
   healthCheck: () => invoke<HealthItem[]>("health_check"),
   phoneStatus: () => invoke<PhoneStatus>("phone_status"),

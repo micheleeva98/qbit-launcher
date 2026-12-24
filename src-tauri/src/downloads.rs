@@ -237,6 +237,8 @@ pub struct DownloadStatus {
     pub num_seeds: i64,
     /// qBittorrent queue position (1 = first; 0 or less = queueing off)
     pub queue_pos: i64,
+    /// this download's own speed limit in bytes/s (0 = none)
+    pub dl_limit: i64,
     pub paused: bool,
     pub complete: bool,
     /// whole torrent done (for TV packs: every episode)
@@ -578,6 +580,7 @@ pub fn status(t: &TorrentInfo, files: &[TorrentFile], pieces: &[u8], meta: Optio
         size: t.size,
         num_seeds: t.num_seeds,
         queue_pos: t.priority,
+        dl_limit: t.dl_limit.max(0),
         paused: s.starts_with("paused") || s.starts_with("stopped"),
         complete: main.as_ref().map(|m| m.progress >= 1.0).unwrap_or(t.progress >= 1.0),
         meta,

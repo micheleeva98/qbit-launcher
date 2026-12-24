@@ -1,4 +1,4 @@
-import { t, tn } from "./i18n";
+import { day, t, tn } from "./i18n";
 import { Icon, IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +17,9 @@ import TrailerModal from "./TrailerModal";
 import ShowView from "./ShowView";
 
 import { useNav } from "./nav";
-import { FadeImg, PosterRow } from "./Posters";
+import { FadeImg, PosterRow, WatchedMark } from "./Posters";
+import { homeRelease } from "./homeRelease";
+import { useWatched } from "./useWatched";
 import { useFeedbackCtx } from "./useFeedback";
 
 type MovieTarget = { kind: "query"; q: string } | { kind: "id"; id: number };
@@ -44,6 +46,7 @@ export default function MovieView({
   const [movie, setMovie] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const watched = useWatched();
 
   const query = target.kind === "query" ? target.q : "";
   useEffect(() => {
@@ -117,6 +120,7 @@ export default function MovieView({
             return (
               <button key={`${h.media}-${h.id}`} className={`cand ${on ? "active" : ""}`} onClick={() => setSelectedId(h.id, tv)} title={h.title}>
                 {h.posterUrl ? <img src={h.posterUrl} alt="" /> : <div className="noposter">?</div>}
+                {!tv && watched(h.id) && <WatchedMark />}
                 <span>
                   {tv && <span className="tv-tag">TV</span>}
                   {h.title}
@@ -160,6 +164,7 @@ export function Hero({ movie: m, cta }: { movie: TmdbItem; cta?: (actions: React
   const nav = useNav();
   const fb = useFeedbackCtx();
   const seen = fb.isSeen(m.id);
+  const watched = useWatched()(m.id) && !tv;
   const hit = { id: m.id, title: m.title, originalTitle: m.originalTitle, year: m.year, posterUrl: m.posterUrl, overview: "", popularity: 0, voteCount: m.voteCount };
   const actions = (
     <>
@@ -186,6 +191,7 @@ export function Hero({ movie: m, cta }: { movie: TmdbItem; cta?: (actions: React
       <h1>{m.title}</h1>
       {m.originalTitle && m.originalTitle !== m.title && <div className="muted">{m.originalTitle}</div>}
       <div className="meta">
+        {watched && <span className="meta-watched"><Icon name="check" size={15} /> {t("Already watched")}</span>}
         {m.year && <span>{m.year}</span>}
         {m.runtime && <span>{formatRuntime(m.runtime)}</span>}
         {m.certification && <span className="rating">{m.certification}</span>}
@@ -194,9 +200,33 @@ export function Hero({ movie: m, cta }: { movie: TmdbItem; cta?: (actions: React
           <button key={g.id} className="link" disabled={tv} onClick={() => nav.go({ kind: "browse", genre: g })}>{g.name}</button>
         ))}
       </div>
+      <HomeReleaseNote movie={m} />
       <p className="overview">{m.overview || <span className="muted">{t("No plot available.")}</span>}</p>
       {cta ? cta(actions) : <div className="hero-actions">{actions}</div>}
       {trailer && m.trailerKey && <TrailerModal videoKey={m.trailerKey} onClose={() => setTrailer(false)} />}
+    </div>
+  );
+}
+
+/** Says when a movie isn't out on digital or disc yet, with the dates TMDB has. */
+function HomeReleaseNote({ movie }: { movie: TmdbItem }) {
+  const r = homeRelease(movie);
+  if (!r) return null;
+  const title = {
+    unreleased: t("Not released yet"),
+    dated: t("Not out on digital or Blu-ray yet"),
+    undated: t("Probably not out on digital or Blu-ray yet"),
+  }[r.status];
+  const dates = [
+    r.status === "unreleased" && r.cinema && t("In cinemas {d}", { d: day(r.cinema) }),
+    r.digital && t("Digital {d}", { d: day(r.digital) }),
+    r.physical && t("Blu-ray {d}", { d: day(r.physical) }),
+    r.status === "undated" && t("TMDB lists no date"),
+  ].filter(Boolean);
+  return (
+    <div className="home-release" title={t("Earliest dates in any country, from TMDB. Releases found before then are often fake or filmed in a cinema.")}>
+      <b>{title}</b>
+      {dates.length > 0 && <span>{dates.join(" · ")}</span>}
     </div>
   );
 }

@@ -145,6 +145,10 @@ recommendations), **✕ / 👎** (not interested: hidden, and its similar movies
 on recommendations, **👍** (more like this). After **✓ Seen** the card stays for 10 seconds and asks
 *Liked it? 👍 👎* so you can rate it right away (or **Undo**). The **Watched** tab lists them all.
 
+**Already watched** movies carry a white tick on a dimmed poster wherever they can still show up (a
+person's filmography, the search matches, the watchlist, similar movies), and their page says so.
+That covers movies you marked as seen and movies you played to the end from the library.
+
 1. **Preferences bar** (shown on a movie, saved automatically): audio language, subtitles, quality
    cap, **Release priority** (**Fastest to start**, the default / Smallest file / Balanced / Best
    quality: what decides between releases that pass your filters), max GB. *Fastest
@@ -169,6 +173,9 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    writers / composer (at the end of the page) and cast (click a name for their filmography), genres and
    keywords (click to browse), *Similar movies*, *Part of … collection*, and a ✓ for already watched. It has **Trailer** (plays inside the app; *Not playing? Open on YouTube* if it
    stays blank), **+ Watchlist**, and links to TMDB, IMDb and Letterboxd.
+   If the movie isn't out on digital or Blu-ray yet, the page says so, with the earliest dates TMDB
+   has for any country. *Probably not out* means it opened in the last 180 days and TMDB lists no
+   home release date: that's a guess, TMDB may just be missing it.
 5. **TV show page**: season chips with how many episodes you've watched, **⬇ Download entire season**
    at the top, and next to each episode **⬇ Download & play** (the next one to get is white), then
    progress, *ready in ~X (estimate)*, *Play anyway* → **▶ Play**, and **Mark watched**.
@@ -184,6 +191,7 @@ on recommendations, **👍** (more like this). After **✓ Seen** the card stays
    much space the library uses.
    - *Downloading*: everything not fully downloaded, including what you've already started
      watching: progress, speed, *Buffering · ready in ~X (estimate)*, Pause/Resume/Remove.
+     ⋮ → **Limit download speed…** caps one download (the global limit under *Speed* still applies).
      **Play anyway** is always there if you want to try earlier.
    - *Ready to watch*: poster grid with age rating, runtime and "ends ~HH:MM" if you start now;
      click to play. A Windows notification is shown once when a
@@ -367,6 +375,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 🔕 Follow on a running show → 🔔 → *Check now* (nothing new yet); Unfollow removes it
 - [ ] Show page → *For this show: Audio* = Italian → a new episode download picks an Italian release
 - [ ] Footer: ⧉ opens the mini window on top (again closes it); ⇅ Speed sets limits (check them in qBittorrent's status bar)
+- [ ] ⋮ → *Limit download speed…* → 1 MB/s on a running download → it slows down and shows *(max 1 MB/s)*
 - [ ] ⋮ on a poster in the first column opens fully inside the window
 - [ ] ⚙ Settings → 🩺 Health check: every line green, or a fix hint
 - [ ] Library disk meter shows library / watched / free; 🧹 Free up lists the titles and asks before deleting

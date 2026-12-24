@@ -137,6 +137,9 @@ pub struct TorrentInfo {
     /// queue position (1 = first); 0 or -1 when qBittorrent's queueing is off
     #[serde(default)]
     pub priority: i64,
+    /// this torrent's own download limit in bytes/s; 0 or less = none
+    #[serde(default)]
+    pub dl_limit: i64,
     /// sequential download on
     #[serde(default)]
     pub seq_dl: bool,
@@ -522,6 +525,14 @@ impl QbitClient {
         Self::expect_ok(resp).await.map(|_| ())
     }
 
+    /// One torrent's own download limit in bytes/s (0 = none).
+    pub async fn set_download_limit(&self, hash: &str, limit: i64) -> Result<()> {
+        let resp = self
+            .authed(|| self.post("torrents/setDownloadLimit").form(&[("hashes", hash.to_string()), ("limit", limit.max(0).to_string())]))
+            .await?;
+        Self::expect_ok(resp).await.map(|_| ())
+    }
+
     /// Global speed limits in bytes/s (0 = unlimited).
     pub async fn set_speed_limits(&self, download: i64, upload: i64) -> Result<()> {
         let resp = self.authed(|| self.post("transfer/setDownloadLimit").form(&[("limit", download.to_string())])).await?;
@@ -818,6 +829,21 @@ mod tests {
         assert_eq!(files[1].index, Some(1));
         assert_eq!(c.piece_states("h1").await.unwrap()[0], 2);
         c.stop("h1").await.unwrap(); // falls back to v4 "pause"
+    }
+
+    #[tokio::test]
+    async fn limits_one_download() {
+        let server = MockServer::start().await;
+        let c = logged_in(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/api/v2/torrents/setDownloadLimit"))
+            .and(body_string_contains("hashes=h1"))
+            .and(body_string_contains("limit=2000000"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        c.set_download_limit("h1", 2_000_000).await.unwrap();
     }
 
     #[tokio::test]

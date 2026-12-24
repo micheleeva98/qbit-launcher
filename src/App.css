@@ -168,9 +168,8 @@ label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 14p
 
 /* advanced filters */
 .adv-toggle { align-self: center; margin-left: 4px; }
-.adv-toggle.on { color: #f0c674; }
 .prefs-adv { background: #1a1c21; }
-.adv-note { align-self: center; flex-basis: 100%; }
+.adv-foot { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .wizard .prefs, .wizard .prefs-adv { border: none; padding: 0; background: none; }
 
 /* TMDB extras: chips, cast, person, browse, recommendations */
@@ -763,7 +762,7 @@ button.srow-btn svg { display: block; }
 .ctx-menu { min-width: 230px; }
 .ctx-menu .ctx-ic { display: inline-block; width: 22px; flex: none; text-align: center; margin-right: 4px; opacity: 0.85; }
 .pc-badge.pc-wl { background: #4a3a12; color: #ffd36b; }
-.prefs-apply { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 8px 12px; margin: 6px 24px 0; border: 1px solid #5a4a20; background: #2a2414; border-radius: 8px; }
+.prefs-apply { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 8px 12px; margin: 6px 24px 0; }
 .prefs-apply .grow { flex: 1; }
 .best-card.just-changed { animation: pick-changed 1.6s ease-out; }
 @keyframes pick-changed { 0% { box-shadow: 0 0 0 2px var(--accent), 0 0 28px #3d7eff66; } 100% { box-shadow: none; } }
