@@ -1,4 +1,4 @@
-import type { MovieHit } from "./api";
+import { api, type MovieHit } from "./api";
 import { normTitle } from "./rank";
 
 /** "Dune 2021" / "Dune (2021)" -> title and year; null when there's no year at the end. */
@@ -34,4 +34,17 @@ export function mergeHits(movies: MovieHit[], shows: MovieHit[]): MovieHit[] {
     if (b[i] && i < 3) merged.push(b[i]);
   }
   return merged;
+}
+
+/** Movies and TV shows for what was typed, best match first. */
+export async function searchAll(text: string): Promise<MovieHit[]> {
+  const [movies, shows] = await Promise.all([searchTitle(text, api.tmdbSearchMovies), searchTitle(text, api.tmdbSearchTv).catch(() => [] as MovieHit[])]);
+  return mergeHits(movies, shows);
+}
+
+/** `searchAll` for text still being typed: a year begun but not finished ("dune 20") is ignored when it finds nothing. */
+export async function suggestTitles(text: string): Promise<MovieHit[]> {
+  const hits = await searchAll(text);
+  const begun = /^(.*\S)\s+\(?(?:[12]|19\d?|20\d?)$/.exec(text.trim());
+  return hits.length || !begun ? hits : searchAll(begun[1]);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MovieHit } from "./api";
-import { searchTitle, splitYear } from "./findTitle";
+import { api, type MovieHit } from "./api";
+import { searchTitle, splitYear, suggestTitles } from "./findTitle";
 
 const hit = (id: number, title: string, year: number) => ({ id, title, originalTitle: title, year }) as MovieHit;
 
@@ -23,5 +23,16 @@ describe("searchTitle", () => {
     const search = vi.fn(async () => [hit(4, "Heat", 1995)]);
     await searchTitle(" Heat ", search);
     expect(search.mock.calls).toEqual([["Heat"]]);
+  });
+});
+
+describe("suggestTitles", () => {
+  it("ignores a half-typed year that finds nothing", async () => {
+    vi.spyOn(api, "tmdbSearchTv").mockResolvedValue([]);
+    const movies = vi.spyOn(api, "tmdbSearchMovies").mockImplementation(async (q) => (q === "dune" ? [hit(2, "Dune", 2021)] : []));
+    for (const typed of ["dune", "dune 2", "dune 20", "dune (202"]) expect((await suggestTitles(typed)).map((h) => h.id)).toEqual([2]);
+    movies.mockClear();
+    expect(await suggestTitles("dune x")).toEqual([]);
+    expect(movies).toHaveBeenCalledTimes(1);
   });
 });

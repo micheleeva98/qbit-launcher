@@ -176,6 +176,8 @@ export interface MovieHit {
   title: string;
   originalTitle: string;
   year: number | null;
+  /** "2021-09-15"; missing on hits not read from TMDB lists */
+  releaseDate?: string | null;
   posterUrl: string | null;
   overview: string;
   popularity: number;

@@ -729,6 +729,7 @@ export const IT: Record<string, string> = {
   "Download next": "Scarica il prossimo",
   "Choose…": "Scegli…",
   "Track {n}": "Traccia {n}",
+  "Movie": "Film",
   "Movie or TV show": "Film o serie TV",
   "Searching…": "Cerco…",
   "Nothing found.": "Nessun risultato.",

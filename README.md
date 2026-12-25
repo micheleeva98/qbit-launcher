@@ -168,7 +168,9 @@ That covers movies you marked as seen and movies you played to the end from the 
    doesn't mention the feature is skipped, so these can rule out everything: the app then offers to
    drop the filter that's in the way. Dolby-Vision-only releases are ranked down unless you ask for
    Dolby Vision, because VLC often shows them with purple/green colours.
-2. Type a movie title and press Enter. Add a year to pick a specific one (`Dune 1984`).
+2. Type a movie title. Suggestions with poster, title, release date and rating appear as you type:
+   click one, or use the arrow keys and Enter. Or just press Enter to search what you typed.
+   Add a year to pick a specific one (`Dune 1984`).
    The top TMDB match is selected; "Not this one?" lets you switch. Shows appear there too, tagged
    **TV**. Audio = English also accepts releases with no language in the name (the usual convention
    for English scene releases).

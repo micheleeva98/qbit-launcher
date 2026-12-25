@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { FormEvent, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PageKeyContext, rowScroll } from "./scrollMemory";
 import { ContextMenuProvider } from "./ContextMenu";
 import { api, Connected, Settings } from "./api";
@@ -15,6 +15,7 @@ import ShowView from "./ShowView";
 import { PrefsAppliedContext, PrefsEditor, PrefsPill } from "./PrefsBar";
 import { TonightPrecheck } from "./Tonight";
 import { Prefs } from "./rank";
+import SearchBox from "./SearchBox";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
 import UpdateBanner from "./UpdateBanner";
@@ -47,7 +48,6 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
-  const [input, setInput] = useState("");
   // Home tab history: last entry is what's shown; empty = Home page.
   const [stack, setStack] = useState<Target[]>([]);
   const target = stack.length ? stack[stack.length - 1] : null;
@@ -264,14 +264,6 @@ export default function App() {
     };
   }, []);
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (input.trim()) {
-      setAhead([]);
-      openMovie({ kind: "query", q: input.trim() }, true);
-    }
-  }
-
   // UI language: module-level, set before children render.
   if (settings) setUiLang(previewLang ?? settings.uiLanguage ?? "");
   if (booting) return <div className="center muted">{t("Starting…")}</div>;
@@ -348,11 +340,13 @@ export default function App() {
               )}
               {tab("watched", t("Watched"))}
             </nav>
-            <form className="searchbar" onSubmit={submit}>
-              <Icon name="search" size={17} />
-              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
-              <button type="submit" className="sr-only" tabIndex={-1}>{t("Search")}</button>
-            </form>
+            <SearchBox
+              hasTmdbKey={!!settings.tmdbKey}
+              onOpen={(t) => {
+                setAhead([]);
+                openMovie(t, true);
+              }}
+            />
             {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
             <div className="top-tools">
               <AlertsButton onOpenShow={() => setView("home")} />

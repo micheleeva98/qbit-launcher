@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, MovieHit, WatchItem } from "./api";
-import { mergeHits, searchTitle } from "./findTitle";
+import { searchAll } from "./findTitle";
 import { t } from "./i18n";
 import { usePhone } from "./PhoneApp";
 
@@ -25,8 +25,8 @@ export default function PhoneSearch({ active }: { active: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const [movies, shows] = await Promise.all([searchTitle(text, api.tmdbSearchMovies), searchTitle(text, api.tmdbSearchTv).catch(() => [] as MovieHit[])]);
-      if (n === run.current) setHits(mergeHits(movies, shows));
+      const found = await searchAll(text);
+      if (n === run.current) setHits(found);
     } catch (x) {
       if (n === run.current) setError(t("TMDB search failed: {e}", { e: String(x) }));
     } finally {
