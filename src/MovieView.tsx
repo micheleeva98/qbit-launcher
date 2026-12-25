@@ -3,7 +3,7 @@ import { Icon, IconButton } from "./Icon";
 import ScrollRow from "./ScrollRow";
 import { ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatSize, MovieHit, NamedRef, open, TmdbItem } from "./api";
-import { mergeHits, searchTitle } from "./findTitle";
+import { searchAll } from "./findTitle";
 import { LANGUAGE_NAMES } from "./parse";
 import { AdvancedKey, Blocker, DEFAULT_ADVANCED, describe, Prefs, rankReleases, Ranked } from "./rank";
 import { advancedLabel, PrefsAppliedContext } from "./PrefsBar";
@@ -85,10 +85,9 @@ export default function MovieView({
     // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
     // a newer search (typed again before this one answered) wins
     let alive = true;
-    Promise.all([searchTitle(query, api.tmdbSearchMovies), searchTitle(query, api.tmdbSearchTv).catch(() => [] as MovieHit[])])
-      .then(([movies, shows]) => {
+    searchAll(query)
+      .then((merged) => {
         if (!alive) return;
-        const merged = mergeHits(movies, shows);
         setHits(merged);
         if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
       })

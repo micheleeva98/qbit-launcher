@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { FormEvent, Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PageKeyContext, rowScroll } from "./scrollMemory";
 import { ContextMenuProvider } from "./ContextMenu";
 import { api, Connected, Settings } from "./api";
@@ -15,6 +15,7 @@ import ShowView from "./ShowView";
 import { PrefsAppliedContext, PrefsEditor, PrefsPill } from "./PrefsBar";
 import { TonightPrecheck } from "./Tonight";
 import { Prefs } from "./rank";
+import SearchBox from "./SearchBox";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
 import UpdateBanner from "./UpdateBanner";
@@ -47,7 +48,6 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [wizard, setWizard] = useState(false);
-  const [input, setInput] = useState("");
   // Home tab history: last entry is what's shown; empty = Home page.
   const [stack, setStack] = useState<Target[]>([]);
   const target = stack.length ? stack[stack.length - 1] : null;
@@ -94,6 +94,14 @@ export default function App() {
   }, [scrollKey, booting, !!conn]);
   const detailPage = view === "home" && !!target && (target.kind === "query" || target.kind === "id" || target.kind === "tv");
   const [prefsOpen, setPrefsOpen] = useStored("prefsOpen", false);
+  // The panel sits at the top of the page: opened from further down, scroll up to it.
+  // Already open but scrolled out of sight, the button brings it back instead of closing it.
+  const togglePrefs = () => {
+    const page = document.querySelector<HTMLElement>(".content");
+    const away = !!page && page.scrollTop > 80;
+    if (away) page.scrollTo({ top: 0, behavior: "smooth" });
+    setPrefsOpen(away || !prefsOpen);
+  };
   const [highlight, setHighlight] = useState<string | null>(null);
   // Apply presses in the preferences panel (pages say what the change did)
   const [applied, setApplied] = useState(0);
@@ -264,14 +272,6 @@ export default function App() {
     };
   }, []);
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (input.trim()) {
-      setAhead([]);
-      openMovie({ kind: "query", q: input.trim() }, true);
-    }
-  }
-
   // UI language: module-level, set before children render.
   if (settings) setUiLang(previewLang ?? settings.uiLanguage ?? "");
   if (booting) return <div className="center muted">{t("Starting…")}</div>;
@@ -348,12 +348,14 @@ export default function App() {
               )}
               {tab("watched", t("Watched"))}
             </nav>
-            <form className="searchbar" onSubmit={submit}>
-              <Icon name="search" size={17} />
-              <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("Search a movie or TV show… (e.g. Dune 2021)")} />
-              <button type="submit" className="sr-only" tabIndex={-1}>{t("Search")}</button>
-            </form>
-            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
+            <SearchBox
+              hasTmdbKey={!!settings.tmdbKey}
+              onOpen={(t) => {
+                setAhead([]);
+                openMovie(t, true);
+              }}
+            />
+            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={togglePrefs} />}
             <div className="top-tools">
               <AlertsButton onOpenShow={() => setView("home")} />
               {tab("settings", <Icon name="settings" size={18} />, t("Settings"), "tab-ic")}

@@ -246,6 +246,8 @@ pub struct MovieHit {
     pub title: String,
     pub original_title: String,
     pub year: Option<i32>,
+    /// "2021-09-15"
+    pub release_date: Option<String>,
     pub poster_url: Option<String>,
     pub overview: String,
     pub popularity: f64,
@@ -633,6 +635,7 @@ fn to_hit(h: MovieSearchHit) -> MovieHit {
             id: h.id,
             media: "movie".into(),
             year: h.release_date.as_deref().and_then(|d| d.get(0..4)).and_then(|y| y.parse().ok()),
+            release_date: h.release_date.filter(|d| !d.is_empty()),
             title: h.title,
             original_title: h.original_title,
             poster_url: h.poster_path.map(|p| format!("https://image.tmdb.org/t/p/w342{p}")),
@@ -1217,7 +1220,9 @@ mod tests {
         let hits = c.search_movies("dune", None).await.unwrap();
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].year, Some(2024));
+        assert_eq!(hits[0].release_date.as_deref(), Some("2024-02-27"));
         assert_eq!(hits[1].year, None);
+        assert_eq!(hits[1].release_date, None);
         let m = c.movie(693134).await.unwrap();
         assert_eq!(m.alt_titles, vec!["Dune: Parte Due", "Dune 2"]);
     }
@@ -1347,7 +1352,7 @@ mod tests {
     }
 
     fn hit(id: i64) -> MovieHit {
-        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10, vote_average: 0.0 }
+        MovieHit { id, media: "movie".into(), title: id.to_string(), original_title: String::new(), year: None, release_date: None, poster_url: None, overview: String::new(), popularity: 0.0, vote_count: 10, vote_average: 0.0 }
     }
 
     #[test]
