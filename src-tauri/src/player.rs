@@ -483,15 +483,21 @@ async fn set_fullscreen(c: &Control, on: bool) -> bool {
 /// window can't be moved as it is: it leaves full screen, moves and returns.
 /// `just_started`: wait for the window, and make it full screen at the end.
 pub async fn move_to_screen(c: &Control, child: u32, screen: &str, just_started: bool) -> bool {
+    if let (Control::Mpv { pipe }, true) = (c, just_started) {
+        // it needs a moment before it answers
+        wait_until!(5_000, mpv_get(pipe, &["pid"]).await.is_some());
+    }
     let pid = window_pid(c, child).await;
     let there = || screens::screen_of(pid).as_deref() == Some(screen);
     let full = if just_started {
         // the picture can take a while with a partly downloaded file
-        wait_until!(5_000, screens::screen_of(pid).is_some());
+        wait_until!(15_000, screens::screen_of(pid).is_some());
         if !there() {
             screens::move_window(pid, screen);
         }
-        if !wait_until!(30_000, is_fullscreen(c).await.is_some()) {
+        // or it was closed meanwhile
+        wait_until!(30_000, is_fullscreen(c).await.is_some() || screens::screen_of(pid).is_none());
+        if is_fullscreen(c).await.is_none() {
             return there();
         }
         true

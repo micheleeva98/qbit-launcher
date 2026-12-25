@@ -275,7 +275,10 @@ That covers movies you marked as seen and movies you played to the end from the 
 21. **📱 Phone page** (⚙ Settings → *Phone page*, off by default): scan the QR code with a phone on the
    same Wi-Fi. Search, download (the PC picks the release with your preferences), see progress, and
    play on the PC with a remote: pause, skip, seek, volume, subtitle and audio track, previous/next
-   episode. Add the page to the phone's home screen to open it like an app. Resuming, controls and
+   episode. *Advanced* on the remote chooses the PC screen the player goes to (e.g. the TV; it also
+   moves a movie that's already playing) and has playback speed, subtitle and audio timing and a sleep
+   timer. The TV has to be on, with Windows extending the desktop to it (Windows key + P → *Extend*).
+   Add the page to the phone's home screen to open it like an app. Resuming, controls and
    *next episode* need VLC or mpv. The launcher has to be running (the tray is enough). It answers on
    port 8765, over plain HTTP, only with the key inside the code; *New code* locks out phones paired
    before. Don't open that port on your router: for use away from home, a VPN such as Tailscale is safer.
@@ -435,6 +438,8 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.21.0: phone → Search → Download → lock the phone → the download is in the Library
 - [ ] 0.21.0: phone → Play on PC → VLC opens full screen; pause, ±10/30 s, volume, subtitles, next episode work
 - [ ] 0.21.0: with the launcher in the tray for 10 minutes, Download from the phone still finds a release
+- [ ] 0.27.0: phone → Remote → Advanced → tap the other screen while a movie plays → it moves there, still full screen
+- [ ] 0.27.0: with that screen chosen, Play on PC from the phone → the movie opens there
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 
@@ -498,6 +503,7 @@ mock server).
 - `src-tauri/src/lib.rs`: Tauri commands, TMDB cache
 - `src-tauri/src/downloads.rs`: launcher downloads: movie file pick, contiguous bytes, path on disk
 - `src-tauri/src/player.rs`: VLC/mpv detection, language/subtitle arguments and remote control
+- `src-tauri/src/screens.rs`: the PC's screens and moving the player's window between them
 - `src-tauri/src/phone.rs`: the phone page's web server; `phone.html` and `src/Phone*.tsx` are the page,
   `src/usePhoneRequests.ts` does its downloads in the main window
 - `src-tauri/src/opensubs.rs`: OpenSubtitles search, ranking (file hash, release name), download

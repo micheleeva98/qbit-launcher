@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { setUiLang, t } from "./i18n";
-import { NowPlaying, phoneApi, PhoneJob, Unreachable, WrongKey } from "./phoneApi";
+import { NowPlaying, phoneApi, PhoneJob, PhoneState, Unreachable, WrongKey } from "./phoneApi";
 import type { PhoneRequest } from "./usePhoneRequests";
 import type { DownloadView } from "./useDownloads";
 import { viewMaker } from "./views";
@@ -21,6 +21,8 @@ interface PhoneCtx {
   /** false while loading, or when qBittorrent isn't there (see the banner) */
   loaded: boolean;
   playing: NowPlaying | null;
+  /** the remote's Advanced section */
+  pc: Pick<PhoneState, "screens" | "playerScreen" | "sleepIn">;
   /** latest request per key */
   job: (key: string) => PhoneJob | undefined;
   request: (r: PhoneRequest) => void;
@@ -44,6 +46,7 @@ export default function PhoneApp() {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [playing, setPlaying] = useState<NowPlaying | null>(null);
+  const [pc, setPc] = useState<PhoneCtx["pc"]>({ screens: [], playerScreen: "", sleepIn: null });
   const [jobs, setJobs] = useState<PhoneJob[]>([]);
   const [problem, setProblem] = useState<Problem>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +77,7 @@ export default function PhoneApp() {
         setLoaded(true);
       }
       setPlaying(s.playing);
+      setPc({ screens: s.screens, playerScreen: s.playerScreen, sleepIn: s.sleepIn });
       setJobs(s.jobs);
       setTab((cur) => cur ?? (s.playing ? "remote" : "library"));
       const ended = s.jobs.filter((j) => j.state === "done" || j.state === "failed");
@@ -135,6 +139,7 @@ export default function PhoneApp() {
     items,
     loaded,
     playing,
+    pc,
     job: (key) => jobs.filter((j) => j.key === key).pop(),
     request: (r) => run(() => phoneApi.request(r)),
     run,
