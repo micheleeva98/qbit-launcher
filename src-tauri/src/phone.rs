@@ -319,14 +319,12 @@ async fn run(app: &AppHandle, cmd: &str, v: Value) -> CmdResult<Option<Value>> {
     let state = || app.state::<AppState>();
     match cmd {
         "phone_state" => out(phone_state(app).await),
-        "tmdb_search_movies" => {
+        "tmdb_search" => {
             let q: Query = args(v)?;
-            out(crate::tmdb_search_movies(app.clone(), state(), q.query, q.year).await?)
+            out(crate::tmdb_search(app.clone(), state(), q.query, q.year).await?)
         }
-        "tmdb_search_tv" => {
-            let q: Query = args(v)?;
-            out(crate::tmdb_search_tv(app.clone(), state(), q.query, q.year).await?)
-        }
+        // the main window keeps the list up to date
+        "famous_titles" => out(crate::famous_titles(app.clone(), state(), false).await?),
         "tmdb_movie" => out(crate::tmdb_movie(app.clone(), state(), args::<Id>(v)?.id).await?),
         "tmdb_tv" => out(crate::tmdb_tv(app.clone(), state(), args::<Id>(v)?.id).await?),
         "tmdb_season" => {

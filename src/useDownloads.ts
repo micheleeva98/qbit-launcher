@@ -1,3 +1,4 @@
+import { isTv } from "./titleRank";
 import { t, tn } from "./i18n";
 import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -97,8 +98,8 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       const tv = v.meta?.media === "tv" || (!v.meta?.media && p.season !== undefined);
       if (!id) {
         if (!p.title) return;
-        const hits = tv ? await api.tmdbSearchTv(p.title, p.year) : await api.tmdbSearchMovies(p.title, p.year);
-        id = hits[0]?.id ?? null;
+        const { titles } = await api.tmdbSearch(p.title, p.year);
+        id = titles.find((h) => isTv(h) === tv)?.id ?? null;
       }
       if (!id) return;
       const m = tv ? await api.tmdbTv(id) : await api.tmdbMovie(id);

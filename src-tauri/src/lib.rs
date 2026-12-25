@@ -267,14 +267,42 @@ async fn tmdb_match_films(app: AppHandle, state: State<'_, AppState>, films: Vec
 }
 
 #[tauri::command]
-async fn tmdb_search_movies(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    query: String,
-    year: Option<i32>,
-) -> CmdResult<Vec<MovieHit>> {
+async fn tmdb_search(app: AppHandle, state: State<'_, AppState>, query: String, year: Option<i32>) -> CmdResult<tmdb::SearchFound> {
     let (t, _) = tmdb_client(&app, &state).await?;
-    t.search_movies(&query, year).await.map_err(err)
+    t.search(&query, year).await.map_err(err)
+}
+
+/// The famous titles the search box looks through first (famous_titles.json).
+#[derive(Serialize, Deserialize)]
+struct FamousTitles {
+    /// when it was fetched (unix seconds)
+    at: u64,
+    language: String,
+    titles: Vec<MovieHit>,
+}
+
+/// With `refresh` a list that is missing, over a week old or in another
+/// language is fetched again (some seconds); without, what's on disk.
+#[tauri::command]
+async fn famous_titles(app: AppHandle, state: State<'_, AppState>, refresh: bool) -> CmdResult<Vec<MovieHit>> {
+    const WEEK: u64 = 7 * 24 * 3600;
+    static BUSY: Mutex<()> = Mutex::const_new(());
+    let path = config_file(&app, "famous_titles.json").ok_or("No config folder")?;
+    let (t, language) = tmdb_client(&app, &state).await?;
+    let saved = || store::read_json::<FamousTitles>(&path).filter(|f| f.language == language);
+    if !refresh {
+        return Ok(saved().map(|f| f.titles).unwrap_or_default());
+    }
+    let _one_at_a_time = BUSY.lock().await;
+    let old = saved();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Some(f) = old.filter(|f| now.saturating_sub(f.at) < WEEK) {
+        return Ok(f.titles);
+    }
+    let fresh = FamousTitles { at: now, language: language.clone(), titles: t.famous_titles().await.map_err(err)? };
+    let bytes = serde_json::to_vec(&fresh).map_err(err)?;
+    store::write_bytes(&path, &bytes).map_err(err)?;
+    Ok(fresh.titles)
 }
 
 #[tauri::command]
@@ -531,12 +559,6 @@ async fn tmdb_collection_next(
     .await;
     let out: Vec<NextPart> = wanted.into_iter().zip(released).filter(|(_, ok)| *ok).map(|(n, _)| n).collect();
     Ok(out)
-}
-
-#[tauri::command]
-async fn tmdb_search_tv(app: AppHandle, state: State<'_, AppState>, query: String, year: Option<i32>) -> CmdResult<Vec<MovieHit>> {
-    let (t, _) = tmdb_client(&app, &state).await?;
-    t.search_tv(&query, year).await.map_err(err)
 }
 
 #[tauri::command]
@@ -936,12 +958,12 @@ pub fn run() {
             search_results,
             search_stop,
             search_delete,
-            tmdb_search_movies,
+            tmdb_search,
+            famous_titles,
             tmdb_match_films,
             tmdb_film_facts,
             tmdb_movie,
             tmdb_check,
-            tmdb_search_tv,
             tmdb_tv,
             tmdb_season,
             library::want_episode,

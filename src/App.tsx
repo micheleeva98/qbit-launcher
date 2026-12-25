@@ -15,6 +15,7 @@ import ShowView from "./ShowView";
 import { PrefsAppliedContext, PrefsEditor, PrefsPill } from "./PrefsBar";
 import { TonightPrecheck } from "./Tonight";
 import { Prefs } from "./rank";
+import { knownTitles, loadKnown } from "./findTitle";
 import SearchBox from "./SearchBox";
 import SettingsScreen from "./SettingsScreen";
 import SetupWizard from "./SetupWizard";
@@ -118,6 +119,28 @@ export default function App() {
     downloads.connection !== "disconnected" && !downloads.error,
   );
   usePhoneRequests({ connected: !!conn, settings, items: downloads.items, refresh: downloads.refresh, watchlist, feedback });
+  // The list of famous titles for the search box: from disk now, brought up to
+  // date a little later so it doesn't hold up Home.
+  const tmdbKey = settings?.tmdbKey;
+  const tmdbLanguage = settings?.tmdbLanguage;
+  useEffect(() => {
+    if (!conn || !tmdbKey) return;
+    let id: number | undefined;
+    const refresh = () => {
+      loadKnown(true).catch(() => {}); // only fetches a missing or week-old list
+      id = window.setTimeout(refresh, 3600_000);
+    };
+    let alive = true;
+    loadKnown(false)
+      .catch(() => {})
+      .then(() => {
+        if (alive) id = window.setTimeout(refresh, knownTitles().length ? 10_000 : 0);
+      });
+    return () => {
+      alive = false;
+      window.clearTimeout(id);
+    };
+  }, [!!conn, tmdbKey, tmdbLanguage]);
   const [mini, setMini] = useState(false);
   const [previewLang, setPreviewLang] = useState<string | null>(null);
   // a language previewed in Settings and not saved ends when you leave Settings (any tab)
