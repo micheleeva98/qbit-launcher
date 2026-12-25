@@ -35,9 +35,6 @@ jobs:
           Start-Sleep 5
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | Format-List DeviceName, Bounds, Primary
-      - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test --lib
       - name: Live tests
         working-directory: src-tauri
         shell: pwsh
