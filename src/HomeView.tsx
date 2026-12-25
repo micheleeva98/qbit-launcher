@@ -350,19 +350,6 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
         )}
       </section>
 
-      {directorRow.length >= 3 && (
-        <section>
-          <h2>{t("From directors you rate highly")}</h2>
-          <ScrollRow>
-            {directorRow.map((m) => (
-              <Poster key={m.id} m={m} sub={t("Directed by {x}", { x: m.because })}>
-                <SuggestionActions m={m} like />
-              </Poster>
-            ))}
-          </ScrollRow>
-        </section>
-      )}
-
       <section>
         <RowTitle title={t(ROWS[1].title)} to={{ kind: "category", cat: "popular" }} />
         <PosterRow items={fit("1", rows[1])} />
@@ -391,6 +378,19 @@ export default function HomeView({ hasTmdbKey, onOpenSettings }: { hasTmdbKey: b
             {next.filter((m) => !fb.hidden(m.id)).map((m) => (
               <Poster key={m.id} m={m} sub={t("after {x}", { x: m.after })}>
                 <SuggestionActions m={m} />
+              </Poster>
+            ))}
+          </ScrollRow>
+        </section>
+      )}
+
+      {directorRow.length >= 3 && (
+        <section>
+          <h2>{t("From directors you rate highly")}</h2>
+          <ScrollRow>
+            {directorRow.map((m) => (
+              <Poster key={m.id} m={m} sub={t("Directed by {x}", { x: m.because })}>
+                <SuggestionActions m={m} like />
               </Poster>
             ))}
           </ScrollRow>
