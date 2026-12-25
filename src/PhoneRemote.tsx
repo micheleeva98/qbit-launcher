@@ -8,15 +8,20 @@ import { playingInfo } from "./phonePlaying";
 import { usePhone } from "./PhoneApp";
 import { PIcon } from "./PhoneIcons";
 import { ContinueList } from "./PhoneLibrary";
+import PhoneAdvanced from "./PhoneAdvanced";
+
+/** What was just pressed, until the player confirms it. */
+type Pressed = { time?: number; paused?: boolean; volume?: number; speed?: number; subtitleDelay?: number; audioDelay?: number };
 
 /** Player state between two polls: the clock runs on, and what you just pressed shows at once. */
+export type Live = NonNullable<ReturnType<typeof useLive>>;
 function useLive() {
   const { playing } = usePhone();
   const st = playing?.status ?? null;
   const [, tick] = useState(0);
   const seen = useRef({ st, at: Date.now() });
   if (seen.current.st !== st) seen.current = { st, at: Date.now() };
-  const [mine, setMine] = useState<{ time?: number; paused?: boolean; volume?: number; until: number; at: number }>({ until: 0, at: 0 });
+  const [mine, setMine] = useState<Pressed & { until: number; at: number }>({ until: 0, at: 0 });
   useEffect(() => {
     const id = window.setInterval(() => tick((n) => n + 1), 500);
     return () => window.clearInterval(id);
@@ -25,16 +30,20 @@ function useLive() {
   const now = Date.now();
   const own = now < mine.until ? mine : null;
   const paused = own?.paused ?? st.paused;
-  const run = (time: number, since: number) => (paused ? time : time + (now - since) / 1000);
+  const speed = own?.speed ?? st.speed;
+  const run = (time: number, since: number) => (paused ? time : time + ((now - since) / 1000) * speed);
   const time = own?.time !== undefined ? run(own.time, own.at) : run(st.time, seen.current.at);
   return {
     ...st,
     paused,
+    speed,
     volume: own?.volume ?? st.volume,
+    subtitleDelay: own?.subtitleDelay ?? st.subtitleDelay,
+    audioDelay: own?.audioDelay ?? st.audioDelay,
     time: Math.max(0, st.length ? Math.min(time, st.length) : time),
     /** show this until the player confirms it (next poll or two) */
-    expect: (x: { time?: number; paused?: boolean; volume?: number }) =>
-      setMine((m) => ({ ...(Date.now() < m.until ? m : {}), ...(x.paused !== undefined && x.time === undefined ? { time } : {}), ...x, at: Date.now(), until: Date.now() + 2500 })),
+    expect: (x: Pressed) =>
+      setMine((m) => ({ ...(Date.now() < m.until ? m : {}), ...((x.paused ?? x.speed) !== undefined && x.time === undefined ? { time } : {}), ...x, at: Date.now(), until: Date.now() + 2500 })),
   };
 }
 
@@ -49,6 +58,7 @@ export function PhoneRemote() {
         <h1>{t("Remote")}</h1>
         <p className="p-muted">{t("Nothing is playing. Start something and it plays on the PC, full screen.")}</p>
         <ContinueList />
+        <PhoneAdvanced live={null} />
       </>
     );
   const info = playingInfo(p.playing, p.items);
@@ -148,6 +158,7 @@ export function PhoneRemote() {
         <button className="p-ghost" disabled={off} onClick={() => send({ action: "fullscreen" })}><PIcon name="full" size={18} />{t("Full screen")}</button>
         <button className="p-ghost" onClick={() => send({ action: "stop" })}><PIcon name="stop" size={18} />{t("Close player")}</button>
       </div>
+      <PhoneAdvanced live={live} />
     </div>
   );
 }

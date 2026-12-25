@@ -38,6 +38,7 @@ const RULES: Rule[] = [
   [/^The launcher on the PC didn't answer\./, () => t("The launcher on the PC didn't answer. Is it connected to qBittorrent?")],
   [/^Nothing is playing$/, () => t("Nothing is playing")],
   [/^The player doesn't answer$/, () => t("The player doesn't answer")],
+  [/^The player didn't move to that screen$/, () => t("The player didn't move to that screen")],
   [/^Couldn't open port (\d+): (.*)$/s, (m) => t("Couldn't open port {p}: {e}", { p: m[1], e: m[2] })],
 ];
 

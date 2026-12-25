@@ -17,7 +17,33 @@ export interface NowPlaying {
   hash: string;
   /** file name inside the torrent */
   name: string;
-  status: { time: number; length: number; paused: boolean; volume: number; audio: Track[]; subtitles: Track[] } | null;
+  status: {
+    time: number;
+    length: number;
+    paused: boolean;
+    volume: number;
+    /** 1 = normal */
+    speed: number;
+    /** seconds; positive = later than the picture */
+    subtitleDelay: number;
+    audioDelay: number;
+    audio: Track[];
+    subtitles: Track[];
+  } | null;
+  /** id of the screen the player's window is on, if known */
+  screen: string | null;
+}
+
+export interface Screen {
+  id: string;
+  /** can be empty */
+  name: string;
+  /** a laptop's own */
+  builtIn: boolean;
+  width: number;
+  height: number;
+  /** Windows' main screen */
+  primary: boolean;
 }
 
 export interface PhoneJob {
@@ -33,11 +59,17 @@ export interface PhoneState {
   playing: NowPlaying | null;
   jobs: PhoneJob[];
   language: string;
+  /** the PC's screens that are on, left to right */
+  screens: Screen[];
+  /** the chosen one's id; "" = wherever Windows opens the player */
+  playerScreen: string;
+  /** seconds until the sleep timer closes the player */
+  sleepIn: number | null;
 }
 
 export type Remote =
   | { action: "pause"; value: boolean }
-  | { action: "skip" | "seek" | "volume" | "audio"; value: number }
+  | { action: "skip" | "seek" | "volume" | "audio" | "speed" | "subtitleDelay" | "audioDelay"; value: number }
   | { action: "subtitle"; value: number | null }
   | { action: "fullscreen" | "stop" };
 
@@ -87,4 +119,8 @@ export const phoneApi = {
   state: () => call<PhoneState>("phone_state"),
   request: (r: PhoneRequest) => call<number>("phone_request", { ...r }),
   remote: (c: Remote) => call<void>("player_command", { ...c }),
+  /** also moves what's playing */
+  screen: (id: string) => call<void>("player_screen", { screen: id }),
+  /** 0 = off */
+  sleepTimer: (minutes: number) => call<void>("sleep_timer", { minutes }),
 };

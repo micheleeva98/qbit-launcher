@@ -5,7 +5,7 @@
 use crate::disk::{self, DiskSpace};
 use crate::downloads::{self, DownloadMeta, DownloadStatus, MetaStore, TAG};
 use crate::qbit::{self, AddOptions, QbitClient, QbitError, TorrentFile, TorrentInfo};
-use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, settings, system};
+use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, screens, settings, system};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -564,7 +564,7 @@ pub async fn play_download(
 ) -> CmdResult<PlayResult> {
     let chosen = file_path(&state, &hash, file).await?;
     let (path, name) = (chosen.path.clone(), chosen.name.clone());
-    let prefs = current_settings(&app, &state).await.prefs;
+    let settings::Settings { prefs, player_screen, .. } = current_settings(&app, &state).await;
     let meta = read_store(&app, &state, |s| s.get(&hash).cloned()).await;
     let (audio, subs) = play_langs(&app, meta.as_ref(), &prefs);
     let resume = if from_start == Some(true) {
@@ -605,7 +605,10 @@ pub async fn play_download(
         old.close();
     }
     if let Some(p) = player::detect() {
-        let l = player::launch(&p, &path, &name, &audio, &subs, sub_file.as_deref(), resume, fullscreen == Some(true)).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
+        let fullscreen = fullscreen == Some(true);
+        // the screen chosen on the phone page, if it's on now
+        let screen = Some(player_screen).filter(|s| fullscreen && !s.is_empty() && screens::list().iter().any(|x| x.id == *s));
+        let l = player::launch(&p, &path, &name, &audio, &subs, sub_file.as_deref(), resume, fullscreen && screen.is_none()).map_err(|e| format!("Couldn't start {}: {e}", p.path))?;
         if let Some(ctl) = l.control.clone() {
             // from now on "watched" for this file means "played to the end"
             with_store(&app, &state, |s| {
@@ -616,7 +619,15 @@ pub async fn play_download(
                 }
             })
             .await;
-            track_playback(app.clone(), play_id, hash.clone(), name.clone(), ctl);
+            track_playback(app.clone(), play_id, hash.clone(), name.clone(), ctl.clone());
+            if let Some(screen) = screen {
+                let (app, child) = (app.clone(), l.child.id());
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<AppState>();
+                    let _one = state.moving.lock().await;
+                    player::move_to_screen(&ctl, child, &screen, true).await;
+                });
+            }
         }
         *state.playing.lock().await = Some((hash.clone(), file, l));
         let kind = if p.kind == player::Kind::Vlc { "vlc" } else { "mpv" };
@@ -690,19 +701,64 @@ pub struct NowPlaying {
     name: String,
     /// null: just started, or the player isn't answering
     status: Option<player::RemoteStatus>,
+    /// id of the screen its window is on, if known
+    screen: Option<String>,
 }
 
 /// What our player has open; None when it's closed.
 pub async fn now_playing(state: &AppState) -> Option<NowPlaying> {
-    let (hash, name, control) = {
+    let (hash, name, control, child) = {
         let mut p = state.playing.lock().await;
         let (h, _, l) = p.as_mut()?;
         if !l.alive() {
             return None;
         }
-        (h.clone(), l.name.clone(), l.control.clone()?)
+        (h.clone(), l.name.clone(), l.control.clone()?, l.child.id())
     };
-    Some(NowPlaying { hash, name, status: player::remote_status(&control).await })
+    let (status, pid) = tokio::join!(player::remote_status(&control), player::window_pid(&control, child));
+    Some(NowPlaying { hash, name, status, screen: screens::screen_of(pid) })
+}
+
+/// Choose the screen for Play on the phone page ("" = wherever Windows opens
+/// it). What's playing now moves there too.
+pub async fn set_player_screen(app: &AppHandle, state: &AppState, screen: String) -> CmdResult<()> {
+    let mut s = current_settings(app, state).await;
+    if s.player_screen != screen {
+        s.player_screen = screen.clone();
+        settings::save(app, &s)?;
+        *state.settings.write().await = Some(s);
+    }
+    if screen.is_empty() {
+        return Ok(());
+    }
+    let running = match state.playing.lock().await.as_mut() {
+        Some((_, _, l)) => l.control.clone().filter(|_| l.alive()).map(|c| (c, l.child.id())),
+        None => None,
+    };
+    let Some((control, child)) = running else { return Ok(()) };
+    let _one = state.moving.lock().await;
+    if player::move_to_screen(&control, child, &screen, false).await { Ok(()) } else { Err("The player didn't move to that screen".into()) }
+}
+
+/// Close the player in this many minutes (0 = turn the timer off). It stays on
+/// when another episode starts meanwhile.
+pub async fn set_sleep_timer(app: &AppHandle, state: &AppState, minutes: u32) {
+    let at = (minutes > 0).then(|| now() + minutes as i64 * 60);
+    *state.sleep_at.lock().await = at;
+    let Some(at) = at else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(minutes as u64 * 60)).await;
+        let state = app.state::<AppState>();
+        let mut timer = state.sleep_at.lock().await;
+        if *timer != Some(at) {
+            return; // changed or turned off
+        }
+        *timer = None;
+        if let Some((_, _, l)) = state.playing.lock().await.as_mut() {
+            l.close();
+        }
+    });
 }
 
 pub async fn player_command(state: &AppState, cmd: crate::phone::Remote) -> CmdResult<()> {

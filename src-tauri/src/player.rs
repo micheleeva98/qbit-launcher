@@ -2,6 +2,7 @@
 //! command line, so they're preferred when installed. Any other player is
 //! opened through Windows' default app and picks its own tracks.
 
+use crate::screens;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -255,6 +256,11 @@ pub enum Cmd {
     /// None = off
     Subtitle(Option<i64>),
     Audio(i64),
+    /// 1 = normal
+    Speed(f64),
+    /// seconds; positive = later than the picture
+    SubtitleDelay(f64),
+    AudioDelay(f64),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -267,12 +273,18 @@ pub struct Track {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteStatus {
     pub time: f64,
     pub length: f64,
     pub paused: bool,
     /// percent
     pub volume: f64,
+    /// 1 = normal
+    pub speed: f64,
+    /// seconds; positive = later than the picture
+    pub subtitle_delay: f64,
+    pub audio_delay: f64,
     pub audio: Vec<Track>,
     pub subtitles: Vec<Track>,
 }
@@ -292,6 +304,9 @@ pub async fn command(c: &Control, cmd: Cmd) -> bool {
                 Cmd::Fullscreen => ("fullscreen", String::new()),
                 Cmd::Subtitle(t) => ("subtitle_track", t.unwrap_or(-1).to_string()),
                 Cmd::Audio(t) => ("audio_track", t.to_string()),
+                Cmd::Speed(x) => ("rate", x.to_string()),
+                Cmd::SubtitleDelay(s) => ("subdelay", s.to_string()),
+                Cmd::AudioDelay(s) => ("audiodelay", s.to_string()),
             };
             vlc_request(*port, password, Some((name, val))).await.is_some()
         }
@@ -306,6 +321,9 @@ pub async fn command(c: &Control, cmd: Cmd) -> bool {
                 Cmd::Subtitle(Some(t)) => json!(["set_property", "sid", t]),
                 Cmd::Subtitle(None) => json!(["set_property", "sid", "no"]),
                 Cmd::Audio(t) => json!(["set_property", "aid", t]),
+                Cmd::Speed(x) => json!(["set_property", "speed", x]),
+                Cmd::SubtitleDelay(s) => json!(["set_property", "sub-delay", s]),
+                Cmd::AudioDelay(s) => json!(["set_property", "audio-delay", s]),
             }});
             mpv_request(pipe, &format!("{line}\n"), 9).await.is_some_and(|v| v.get("error").and_then(|e| e.as_str()) == Some("success"))
         }
@@ -316,18 +334,22 @@ pub async fn command(c: &Control, cmd: Cmd) -> bool {
 pub async fn remote_status(c: &Control) -> Option<RemoteStatus> {
     match c {
         Control::Vlc { port, password } => vlc_remote(&vlc_request(*port, password, None).await?),
-        Control::Mpv { pipe } => mpv_remote(&mpv_get(pipe, &["time-pos", "duration", "idle-active", "pause", "volume", "track-list"]).await?),
+        Control::Mpv { pipe } => mpv_remote(&mpv_get(pipe, &["time-pos", "duration", "idle-active", "pause", "volume", "track-list", "speed", "sub-delay", "audio-delay"]).await?),
     }
 }
 
 fn vlc_remote(v: &serde_json::Value) -> Option<RemoteStatus> {
     let st = vlc_parse(v).filter(|s| !s.stopped)?;
     let (audio, subtitles) = vlc_tracks(v);
+    let num = |k: &str| v.get(k).and_then(|x| x.as_f64());
     Some(RemoteStatus {
         time: st.time,
         length: st.length,
         paused: v.get("state").and_then(|s| s.as_str()) == Some("paused"),
         // negative while VLC has no sound output open
+        speed: num("rate").unwrap_or(1.0),
+        subtitle_delay: hundredths(num("subtitledelay")),
+        audio_delay: hundredths(num("audiodelay")),
         volume: (v.get("volume").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) / VLC_FULL * 100.0).round(),
         audio,
         subtitles,
@@ -386,10 +408,120 @@ fn mpv_remote(v: &[serde_json::Value]) -> Option<RemoteStatus> {
         time: v[0].as_f64().unwrap_or(0.0),
         length: v[1].as_f64().unwrap_or(0.0),
         paused: v[3].as_bool().unwrap_or(false),
+        speed: v[6].as_f64().unwrap_or(1.0),
+        subtitle_delay: hundredths(v[7].as_f64()),
+        audio_delay: hundredths(v[8].as_f64()),
         volume: v[4].as_f64().unwrap_or(100.0).round(),
         audio: tracks("audio"),
         subtitles: tracks("sub"),
     })
+}
+
+/// Players count in floats: -0.30000001 -> -0.3
+fn hundredths(x: Option<f64>) -> f64 {
+    (x.unwrap_or(0.0) * 100.0).round() / 100.0
+}
+
+// ---- which screen it's on ----------------------------------------------------------
+
+/// The process that owns the window. mpv can be started through a small
+/// "shim" (Scoop), so it's asked for its own id.
+pub async fn window_pid(c: &Control, child: u32) -> u32 {
+    match c {
+        Control::Vlc { .. } => child,
+        Control::Mpv { pipe } => mpv_get(pipe, &["pid"]).await.and_then(|v| v[0].as_u64()).map_or(child, |p| p as u32),
+    }
+}
+
+/// None: no answer, or no picture yet.
+async fn is_fullscreen(c: &Control) -> Option<bool> {
+    match c {
+        Control::Vlc { port, password } => {
+            let v = vlc_request(*port, password, None).await?;
+            // VLC reports the picture's size and shape only once there is one
+            v.get("aspectratio")?;
+            v.get("fullscreen").map(|f| f.as_bool().unwrap_or(f.as_f64() == Some(1.0)))
+        }
+        Control::Mpv { pipe } => {
+            let v = mpv_get(pipe, &["fullscreen", "vo-configured"]).await?;
+            v[0].as_bool().filter(|_| v[1].as_bool() == Some(true))
+        }
+    }
+}
+
+/// Check again and again until it's true (gives true) or `ms` have passed.
+/// (A macro: a function taking async closures isn't `Send` across tasks.)
+macro_rules! wait_until {
+    ($ms:expr, $check:expr) => {{
+        let end = std::time::Instant::now() + std::time::Duration::from_millis($ms);
+        loop {
+            if $check {
+                break true;
+            }
+            if std::time::Instant::now() >= end {
+                break false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }};
+}
+
+async fn set_fullscreen(c: &Control, on: bool) -> bool {
+    for _ in 0..3 {
+        if is_fullscreen(c).await == Some(on) {
+            return true;
+        }
+        command(c, Cmd::Fullscreen).await; // it only toggles
+        if wait_until!(1500, is_fullscreen(c).await == Some(on)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Put the player's window on a screen (screens::Screen id). A full-screen
+/// window can't be moved as it is: it leaves full screen, moves and returns.
+/// `just_started`: wait for the window, and make it full screen at the end.
+pub async fn move_to_screen(c: &Control, child: u32, screen: &str, just_started: bool) -> bool {
+    if let (Control::Mpv { pipe }, true) = (c, just_started) {
+        // it needs a moment before it answers
+        wait_until!(5_000, mpv_get(pipe, &["pid"]).await.is_some());
+    }
+    let pid = window_pid(c, child).await;
+    let there = || screens::screen_of(pid).as_deref() == Some(screen);
+    let full = if just_started {
+        // the picture can take a while with a partly downloaded file
+        wait_until!(15_000, screens::screen_of(pid).is_some());
+        if !there() {
+            screens::move_window(pid, screen);
+        }
+        // or it was closed meanwhile
+        wait_until!(30_000, is_fullscreen(c).await.is_some() || screens::screen_of(pid).is_none());
+        if is_fullscreen(c).await.is_none() {
+            return there();
+        }
+        true
+    } else {
+        is_fullscreen(c).await == Some(true)
+    };
+    for _ in 0..3 {
+        if !there() {
+            if is_fullscreen(c).await == Some(true) {
+                set_fullscreen(c, false).await;
+            }
+            screens::move_window(pid, screen);
+            wait_until!(1500, there());
+        }
+        if full {
+            set_fullscreen(c, true).await;
+        }
+        // going full screen can still bring it back to the old one
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if there() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Load a subtitle file into the running player and show it, without
@@ -576,5 +708,70 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let p = found.expect("mpv on PATH");
         assert_eq!(p.kind, Kind::Mpv);
+    }
+
+    /// With real players and a video of a minute or more:
+    /// QBL_TEST_VIDEO=... cargo test live_ -- --ignored --nocapture --test-threads 1
+    fn live_players() -> (String, Vec<Player>) {
+        let video = std::env::var("QBL_TEST_VIDEO").expect("QBL_TEST_VIDEO");
+        let all = candidates();
+        let players = [Kind::Vlc, Kind::Mpv]
+            .into_iter()
+            .filter_map(|want| all.iter().find(|(k, p)| *k == want && p.is_file()))
+            .map(|(k, p)| Player { kind: *k, path: p.to_string_lossy().into_owned() })
+            .collect::<Vec<_>>();
+        assert!(!players.is_empty(), "no VLC or mpv here");
+        (video, players)
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_full_screen_speed_and_timing() {
+        let (video, players) = live_players();
+        for p in players {
+            let mut l = launch(&p, &video, "x", "any", "none", None, None, false).unwrap();
+            let c = l.control.clone().unwrap();
+            assert!(wait_until!(20_000, is_fullscreen(&c).await.is_some()), "{:?}: no picture", p.kind);
+            for on in [true, false, true] {
+                assert!(set_fullscreen(&c, on).await, "{:?}: full screen {on}", p.kind);
+            }
+            for cmd in [Cmd::Speed(1.25), Cmd::SubtitleDelay(-0.75), Cmd::AudioDelay(0.15)] {
+                assert!(command(&c, cmd).await, "{:?}: {cmd:?}", p.kind);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let s = remote_status(&c).await.unwrap();
+            assert_eq!((s.speed, s.subtitle_delay, s.audio_delay), (1.25, -0.75, 0.15), "{:?}", p.kind);
+            l.close();
+        }
+    }
+
+    /// Needs two screens (Windows).
+    #[tokio::test]
+    #[ignore]
+    async fn live_moves_between_screens() {
+        let (video, players) = live_players();
+        let all = screens::list();
+        println!("{all:#?}");
+        assert!(all.len() > 1, "needs two screens");
+        for p in players {
+            // started on each screen in turn, then moved to all of them
+            for first in &all {
+                let mut l = launch(&p, &video, "x", "any", "none", None, None, false).unwrap();
+                let (c, id) = (l.control.clone().unwrap(), l.child.id());
+                assert!(move_to_screen(&c, id, &first.id, true).await, "{:?}: start on {first:?}", p.kind);
+                assert_eq!(is_fullscreen(&c).await, Some(true));
+                for s in all.iter().rev().chain(&all) {
+                    let t = std::time::Instant::now();
+                    assert!(move_to_screen(&c, id, &s.id, false).await, "{:?}: to {s:?}", p.kind);
+                    assert_eq!(is_fullscreen(&c).await, Some(true));
+                    println!("{:?} -> {} in {:?}", p.kind, s.name, t.elapsed());
+                }
+                // in a window: stays in a window
+                assert!(set_fullscreen(&c, false).await);
+                assert!(move_to_screen(&c, id, &first.id, false).await);
+                assert_eq!(is_fullscreen(&c).await, Some(false));
+                l.close();
+            }
+        }
     }
 }
