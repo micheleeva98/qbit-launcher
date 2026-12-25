@@ -7,6 +7,7 @@ mod phone;
 mod player;
 mod system;
 mod qbit;
+mod screens;
 mod settings;
 mod store;
 mod tmdb;
@@ -38,6 +39,10 @@ struct AppState {
     playing: Mutex<Option<(String, Option<i64>, player::Launched)>>,
     /// bumped on every Play: the position tracker of an older Play stops
     play_gen: AtomicU64,
+    /// held while the player's window goes to another screen: one move at a time
+    moving: Mutex<()>,
+    /// unix time the sleep timer closes the player
+    sleep_at: Mutex<Option<i64>>,
     /// unix time of the last low-disk-space check
     last_space_check: Mutex<i64>,
     /// qBittorrent's folder options, read again every minute
@@ -117,6 +122,8 @@ async fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         // changed by phone_set only
         phone_page: cur.phone_page,
         phone_key: cur.phone_key,
+        // changed on the phone page only
+        player_screen: cur.player_screen,
         tmdb_key: settings.tmdb_key.trim().to_string(),
         tmdb_language: settings.tmdb_language.trim().to_string(),
         ..settings

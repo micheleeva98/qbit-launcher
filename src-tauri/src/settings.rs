@@ -63,6 +63,9 @@ pub struct Settings {
     pub phone_page: bool,
     /// The secret in the phone page's address
     pub phone_key: String,
+    /// Screen where Play on the phone page opens the player (screens::Screen id);
+    /// empty = wherever Windows opens it
+    pub player_screen: String,
     /// Bumped when defaults change, to move existing installs to the new ones once.
     #[serde(default)]
     pub defaults_version: u32,
@@ -137,6 +140,7 @@ impl Default for Settings {
             animate_backdrop: true,
             phone_page: false,
             phone_key: String::new(),
+            player_screen: String::new(),
             defaults_version: DEFAULTS_VERSION,
         }
     }

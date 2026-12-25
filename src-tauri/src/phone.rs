@@ -5,7 +5,7 @@
 //! the watched episodes live in the main window's code, so those requests are
 //! handed to it as a "phone-command" event and it reports back.
 
-use crate::{AppState, CmdResult, current_settings, library, player, settings};
+use crate::{AppState, CmdResult, current_settings, library, player, screens, settings};
 use axum::body::Bytes;
 use axum::extract::{Path, State as Ax};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -313,6 +313,16 @@ struct Download {
     delete_files: bool,
 }
 
+#[derive(Deserialize)]
+struct ScreenId {
+    screen: String,
+}
+
+#[derive(Deserialize)]
+struct Minutes {
+    minutes: u32,
+}
+
 /// The commands a phone may use. Names and arguments are the main window's
 /// own, so the phone page shares its code (src/api.ts). None: no such command.
 async fn run(app: &AppHandle, cmd: &str, v: Value) -> CmdResult<Option<Value>> {
@@ -347,6 +357,8 @@ async fn run(app: &AppHandle, cmd: &str, v: Value) -> CmdResult<Option<Value>> {
             out(library::remove_download(app.clone(), state(), d.hash, d.delete_files).await?)
         }
         "player_command" => out(library::player_command(&state(), args(v)?).await?),
+        "player_screen" => out(library::set_player_screen(app, &state(), args::<ScreenId>(v)?.screen).await?),
+        "sleep_timer" => out(library::set_sleep_timer(app, &state(), args::<Minutes>(v)?.minutes.min(24 * 60)).await),
         "phone_request" => {
             let key = v.get("key").and_then(|k| k.as_str()).unwrap_or("").to_string();
             let id = state().phone.lock().await.add_job(key, library::now());
@@ -366,18 +378,24 @@ struct PhoneState {
     playing: Option<library::NowPlaying>,
     jobs: Vec<Job>,
     language: String,
+    screens: Vec<screens::Screen>,
+    /// the chosen one's id; empty = wherever Windows opens the player
+    player_screen: String,
+    /// seconds until the sleep timer closes the player
+    sleep_in: Option<i64>,
 }
 
 async fn phone_state(app: &AppHandle) -> PhoneState {
     let state = app.state::<AppState>();
     let (list, playing) = tokio::join!(library::list_downloads(app.clone(), app.state()), library::now_playing(&state));
     let jobs = state.phone.lock().await.jobs(library::now());
-    let language = current_settings(app, &state).await.ui_language;
+    let s = current_settings(app, &state).await;
+    let sleep_in = state.sleep_at.lock().await.map(|at| (at - library::now()).max(0));
     let (downloads, error) = match list {
         Ok(d) => (Some(d), None),
         Err(e) => (None, Some(e)),
     };
-    PhoneState { downloads, error, playing, jobs, language }
+    PhoneState { downloads, error, playing, jobs, language: s.ui_language, screens: screens::list(), player_screen: s.player_screen, sleep_in }
 }
 
 /// What the phone can tell the running player.
@@ -395,6 +413,11 @@ pub enum Remote {
     /// null = off
     Subtitle(Option<i64>),
     Audio(i64),
+    /// 1 = normal
+    Speed(f64),
+    /// seconds; positive = later than the picture
+    SubtitleDelay(f64),
+    AudioDelay(f64),
     /// close the player
     Stop,
 }
@@ -410,6 +433,9 @@ impl Remote {
             Remote::Fullscreen => player::Cmd::Fullscreen,
             Remote::Subtitle(t) => player::Cmd::Subtitle(t),
             Remote::Audio(t) => player::Cmd::Audio(t),
+            Remote::Speed(x) => player::Cmd::Speed(x.clamp(0.25, 4.0)),
+            Remote::SubtitleDelay(s) => player::Cmd::SubtitleDelay(s.clamp(-120.0, 120.0)),
+            Remote::AudioDelay(s) => player::Cmd::AudioDelay(s.clamp(-10.0, 10.0)),
             Remote::Stop => return None,
         })
     }
@@ -437,6 +463,8 @@ mod tests {
         assert!(matches!(r(r#"{"action":"subtitle","value":null}"#), Remote::Subtitle(None)));
         assert!(matches!(r(r#"{"action":"fullscreen"}"#), Remote::Fullscreen));
         assert!(matches!(r(r#"{"action":"volume","value":900}"#).to_player(), Some(player::Cmd::Volume(v)) if v == 125.0));
+        assert!(matches!(r(r#"{"action":"speed","value":0}"#).to_player(), Some(player::Cmd::Speed(x)) if x == 0.25));
+        assert!(matches!(r(r#"{"action":"subtitleDelay","value":-0.5}"#).to_player(), Some(player::Cmd::SubtitleDelay(s)) if s == -0.5));
         assert!(r(r#"{"action":"stop"}"#).to_player().is_none());
     }
 
