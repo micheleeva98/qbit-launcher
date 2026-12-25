@@ -15,6 +15,8 @@ import { useWatchlistCtx } from "./useWatchlist";
 import LoadError from "./LoadError";
 import TrailerModal from "./TrailerModal";
 import ShowView from "./ShowView";
+import PersonView from "./PersonView";
+import { type Found, foundKey, isTv } from "./titleRank";
 
 import { useNav } from "./nav";
 import { FadeImg, PosterRow, WatchedMark } from "./Posters";
@@ -61,10 +63,10 @@ export default function MovieView({
   onOpenSettings: () => void;
   onStarted: (hash: string) => void;
 }) {
-  const [hits, setHits] = useState<MovieHit[] | null>(null);
-  const [selected, setSelected] = useState<{ id: number; tv: boolean } | null>(null);
-  const selectedId = selected && !selected.tv ? selected.id : null;
-  const setSelectedId = (id: number | null, tv = false) => setSelected(id === null ? null : { id, tv });
+  const [hits, setHits] = useState<Found[] | null>(null);
+  const [selected, setSelected] = useState<{ id: number; kind: "movie" | "tv" | "person" } | null>(null);
+  const selectedId = selected?.kind === "movie" ? selected.id : null;
+  const select = (f: Found) => setSelected(f.kind === "person" ? { id: f.person.id, kind: "person" } : { id: f.hit.id, kind: isTv(f.hit) ? "tv" : "movie" });
   const [movie, setMovie] = useState<TmdbItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -74,22 +76,22 @@ export default function MovieView({
   useEffect(() => {
     setHits(null);
     setMovie(null);
-    setSelectedId(null);
+    setSelected(null);
     setError(null);
     if (!hasTmdbKey) return;
     if (target.kind === "id") {
       setHits([]);
-      setSelectedId(target.id);
+      setSelected({ id: target.id, kind: "movie" });
       return;
     }
-    // Movies and TV shows; the more popular top hit wins, the rest go under "Not this one?".
+    // Movies, shows and people; the likeliest opens, the rest go under "Not this one?".
     // a newer search (typed again before this one answered) wins
     let alive = true;
     searchAll(query)
-      .then((merged) => {
+      .then((found) => {
         if (!alive) return;
-        setHits(merged);
-        if (merged.length) setSelectedId(merged[0].id, merged[0].media === "tv");
+        setHits(found);
+        if (found.length) select(found[0]);
       })
       .catch((e) => alive && setError(t("TMDB search failed: {e}", { e: String(e) })));
     return () => {
@@ -135,24 +137,30 @@ export default function MovieView({
       {hits.length > 1 && (
         <div className="candidates">
           <span className="muted small">{t("Not this one?")}</span>
-          {hits.slice(0, 9).map((h) => {
-            const tv = h.media === "tv";
-            const on = selected?.id === h.id && selected.tv === tv;
+          {hits.slice(0, 15).map((f) => {
+            const person = f.kind === "person";
+            const id = person ? f.person.id : f.hit.id;
+            const tv = !person && isTv(f.hit);
+            const on = selected?.id === id && selected.kind === (person ? "person" : tv ? "tv" : "movie");
+            const name = person ? f.person.name : f.hit.title;
+            const pic = person ? f.person.profileUrl : f.hit.posterUrl;
             return (
-              <button key={`${h.media}-${h.id}`} className={`cand ${on ? "active" : ""}`} onClick={() => setSelectedId(h.id, tv)} title={h.title}>
-                {h.posterUrl ? <img src={h.posterUrl} alt="" /> : <div className="noposter">?</div>}
-                {!tv && watched(h.id) && <WatchedMark />}
+              <button key={foundKey(f)} className={`cand ${on ? "active" : ""}`} onClick={() => select(f)} title={name}>
+                {pic ? <img src={pic} alt="" /> : <div className="noposter">?</div>}
+                {!person && !tv && watched(id) && <WatchedMark />}
                 <span>
                   {tv && <span className="tv-tag">TV</span>}
-                  {h.title}
-                  {h.year ? ` (${h.year})` : ""}
+                  {name}
+                  {!person && f.hit.year ? ` (${f.hit.year})` : ""}
                 </span>
               </button>
             );
           })}
         </div>
       )}
-      {selected?.tv ? (
+      {selected?.kind === "person" ? (
+        <PersonView key={selected.id} id={selected.id} />
+      ) : selected?.kind === "tv" ? (
         <ShowView key={selected.id} id={selected.id} prefs={prefs} onPrefs={onPrefs} onStarted={onStarted} />
       ) : !movie ? (
         <div className="notice muted">{t("Loading…")}</div>

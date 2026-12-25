@@ -170,6 +170,9 @@ That covers movies you marked as seen and movies you played to the end from the 
    Dolby Vision, because VLC often shows them with purple/green colours.
 2. Type a movie title. Suggestions with poster, title, release date and rating appear as you type:
    click one, or use the arrow keys and Enter. Or just press Enter to search what you typed.
+   Famous titles come first, also half-typed ("reve" finds The Revenant), misspelled, or by initials
+   ("lotr"). Actors and directors work too. The app keeps a list of about 4,000 well-known titles for
+   this, fetched from TMDB on first start and once a week.
    Add a year to pick a specific one (`Dune 1984`).
    The top TMDB match is selected; "Not this one?" lets you switch. Shows appear there too, tagged
    **TV**. Audio = English also accepts releases with no language in the name (the usual convention

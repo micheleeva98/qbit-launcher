@@ -186,6 +186,14 @@ export interface MovieHit {
   voteAverage?: number;
 }
 
+export interface PersonHit {
+  id: number;
+  name: string;
+  profileUrl: string | null;
+  /** what they're known for */
+  titles: MovieHit[];
+}
+
 export interface DownloadMeta {
   tmdbId: number | null;
   title: string;
@@ -413,8 +421,8 @@ export const api = {
   tmdbFilmFacts: (ids: number[]) => invoke<Record<string, FilmFacts>>("tmdb_film_facts", { ids }),
   /** TMDB matches for imported films, same order (null = not found) */
   tmdbMatchFilms: (films: { title: string; year: number | null }[]) => invoke<(MovieHit | null)[]>("tmdb_match_films", { films }),
-  tmdbSearchMovies: (query: string, year?: number) =>
-    invoke<MovieHit[]>("tmdb_search_movies", { query, year: year ?? null }),
+  tmdbSearch: (query: string, year?: number) => invoke<{ titles: MovieHit[]; people: PersonHit[] }>("tmdb_search", { query, year: year ?? null }),
+  famousTitles: (refresh: boolean) => invoke<MovieHit[]>("famous_titles", { refresh }),
   tmdbMovie: (id: number) => invoke<TmdbItem>("tmdb_movie", { id }),
   tmdbCheck: (key: string, language: string) => invoke<void>("tmdb_check", { key, language }),
   /** after: wait (stopped) until that download's current file is done */
@@ -424,7 +432,6 @@ export const api = {
   /** resumes where you stopped unless fromStart */
   playDownload: (hash: string, file?: number, fromStart = false) =>
     invoke<PlayResult>("play_download", { hash, file: file ?? null, fromStart }),
-  tmdbSearchTv: (query: string, year?: number) => invoke<MovieHit[]>("tmdb_search_tv", { query, year: year ?? null }),
   tmdbTv: (id: number) => invoke<TmdbItem>("tmdb_tv", { id }),
   tmdbSeason: (id: number, season: number) => invoke<Episode[]>("tmdb_season", { id, season }),
   detectPlayer: () => invoke<Player | null>("detect_player"),

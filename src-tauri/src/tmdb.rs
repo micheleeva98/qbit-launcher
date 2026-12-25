@@ -29,6 +29,10 @@ fn limiter() -> &'static Semaphore {
     S.get_or_init(|| Semaphore::new(MAX_IN_FLIGHT))
 }
 
+/// 20 titles a page.
+const FAMOUS_MOVIE_PAGES: u32 = 150;
+const FAMOUS_TV_PAGES: u32 = 50;
+
 const DEFAULT_BASE: &str = "https://api.themoviedb.org/3/";
 
 #[derive(Debug, thiserror::Error)]
@@ -237,7 +241,24 @@ pub struct BrowsePage {
     pub total_pages: i64,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+/// What TMDB finds for a text, in its own order; the app ranks it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchFound {
+    pub titles: Vec<MovieHit>,
+    pub people: Vec<PersonHit>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonHit {
+    pub id: i64,
+    pub name: String,
+    pub profile_url: Option<String>,
+    /// the movies and shows they're known for
+    pub titles: Vec<MovieHit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MovieHit {
     pub id: i64,
@@ -551,6 +572,30 @@ struct GenreList {
 }
 
 #[derive(Deserialize)]
+struct PersonPage {
+    #[serde(default)]
+    results: Vec<PersonSearchHit>,
+}
+
+#[derive(Deserialize)]
+struct PersonSearchHit {
+    id: i64,
+    #[serde(default)]
+    name: String,
+    profile_path: Option<String>,
+    #[serde(default)]
+    known_for: Vec<KnownFor>,
+}
+
+#[derive(Deserialize)]
+struct KnownFor {
+    #[serde(flatten)]
+    hit: MovieSearchHit,
+    #[serde(default)]
+    media_type: String,
+}
+
+#[derive(Deserialize)]
 struct PagedHits {
     #[serde(default)]
     results: Vec<MovieSearchHit>,
@@ -623,6 +668,10 @@ pub fn aggregate(lists: &[(Seed, Vec<MovieHit>)], exclude: &std::collections::Ha
 
 fn hits(page: MovieSearchPage, n: usize) -> Vec<MovieHit> {
     page.results.into_iter().take(n).map(to_hit).collect()
+}
+
+fn tv_hit(h: MovieSearchHit) -> MovieHit {
+    MovieHit { media: "tv".into(), ..to_hit(h) }
 }
 
 fn profile(p: Option<String>) -> Option<String> {
@@ -1002,18 +1051,107 @@ impl Tmdb {
         Ok(BrowsePage { results: p.results.into_iter().map(to_hit).collect(), total_pages: p.total_pages.min(500) })
     }
 
-    pub async fn search_tv(&self, query: &str, year: Option<i32>) -> Result<Vec<MovieHit>> {
-        let mut rb = self
-            .get("search/tv")
-            .query(&[("query", query), ("language", &self.language), ("include_adult", "false")]);
-        if let Some(y) = year {
-            rb = rb.query(&[("first_air_date_year", y.to_string())]);
+    /// One page of a movie or TV list (search, discover, popular).
+    async fn list(&self, kind: &str, path: &str, page: u32, query: &[(&str, String)]) -> Result<Vec<MovieHit>> {
+        let rb = self
+            .get(path)
+            .query(&[("language", self.language.as_str()), ("include_adult", "false"), ("page", &page.to_string())])
+            .query(query);
+        let p: PagedHits = self.json(rb).await?;
+        let tv = kind == "tv";
+        Ok(p.results.into_iter().map(|h| if tv { tv_hit(h) } else { to_hit(h) }).collect())
+    }
+
+    /// Movies, shows and people for a text. Two pages of titles: TMDB doesn't
+    /// put the famous ones first. Fails only if the movie search does.
+    pub async fn search(&self, query: &str, year: Option<i32>) -> Result<SearchFound> {
+        let q = |year_key: &'static str| {
+            let mut v = vec![("query", query.to_string())];
+            v.extend(year.map(|y| (year_key, y.to_string())));
+            v
+        };
+        let (mq, tq) = (q("year"), q("first_air_date_year"));
+        let people = async {
+            if year.is_some() {
+                return Vec::new();
+            }
+            let rb = self.get("search/person").query(&[("query", query), ("language", &self.language), ("include_adult", "false")]);
+            self.json::<PersonPage>(rb).await.map(|p| p.results).unwrap_or_default()
+        };
+        let (m1, m2, t1, t2, people) = futures_util::future::join5(
+            self.list("movie", "search/movie", 1, &mq),
+            self.list("movie", "search/movie", 2, &mq),
+            self.list("tv", "search/tv", 1, &tq),
+            self.list("tv", "search/tv", 2, &tq),
+            people,
+        )
+        .await;
+        // page by page, so a title's place says how well TMDB thinks it fits
+        let mut titles = Vec::new();
+        let (m1, t1) = (m1?, t1.unwrap_or_default());
+        for (a, b) in [(m1, t1), (m2.unwrap_or_default(), t2.unwrap_or_default())] {
+            let (mut a, mut b) = (a.into_iter(), b.into_iter());
+            loop {
+                let pair = [a.next(), b.next()];
+                if pair.iter().all(Option::is_none) {
+                    break;
+                }
+                titles.extend(pair.into_iter().flatten());
+            }
         }
-        let page: MovieSearchPage = self.json(rb).await?;
-        Ok(hits(page, 10).into_iter().map(|mut h| {
-            h.media = "tv".into();
-            h
-        }).collect())
+        let people = people
+            .into_iter()
+            .take(10)
+            .map(|p| PersonHit {
+                id: p.id,
+                name: p.name,
+                profile_url: profile(p.profile_path),
+                titles: p.known_for.into_iter().map(|k| if k.media_type == "tv" { tv_hit(k.hit) } else { to_hit(k.hit) }).collect(),
+            })
+            .collect();
+        Ok(SearchFound { titles, people })
+    }
+
+    /// The most voted movies and shows of all time, and today's popular ones:
+    /// what people usually look for. About 200 requests, a few at a time so
+    /// the rest of the app isn't held up.
+    pub async fn famous_titles(&self) -> Result<Vec<MovieHit>> {
+        let voted = vec![("sort_by", "vote_count.desc".to_string())];
+        let lists = [
+            ("movie", "discover/movie", FAMOUS_MOVIE_PAGES, voted.clone()),
+            ("tv", "discover/tv", FAMOUS_TV_PAGES, voted),
+            ("movie", "movie/popular", 5, vec![]),
+            ("tv", "tv/popular", 5, vec![]),
+        ];
+        let jobs: Vec<_> = lists.iter().flat_map(|(kind, path, pages, q)| (1..=*pages).map(move |p| (*kind, *path, p, q))).collect();
+        let mut pages = Vec::with_capacity(jobs.len());
+        for few in jobs.chunks(4) {
+            pages.extend(futures_util::future::join_all(few.iter().map(|(kind, path, p, q)| self.list(kind, path, *p, q))).await);
+        }
+        let total = pages.len();
+        let mut failed = None;
+        let mut ok = 0;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for page in pages {
+            match page {
+                Ok(hits) => {
+                    ok += 1;
+                    for mut h in hits {
+                        if seen.insert((h.media.clone(), h.id)) {
+                            h.overview = String::new(); // half the file, never shown
+                            out.push(h);
+                        }
+                    }
+                }
+                Err(e) => failed = Some(e),
+            }
+        }
+        match failed {
+            // a hole of a few pages is fine until the next refresh
+            Some(e) if ok * 10 < total * 9 => Err(e),
+            _ => Ok(out),
+        }
     }
 
     pub async fn tv(&self, id: i64) -> Result<TmdbItem> {
@@ -1225,6 +1363,47 @@ mod tests {
         assert_eq!(hits[1].release_date, None);
         let m = c.movie(693134).await.unwrap();
         assert_eq!(m.alt_titles, vec!["Dune: Parte Due", "Dune 2"]);
+    }
+
+    #[tokio::test]
+    async fn search_mixes_movies_shows_and_people() {
+        let server = MockServer::start().await;
+        let on = |p: &str, page: &str, body: &str| {
+            Mock::given(method("GET")).and(path(format!("/3/search/{p}"))).and(query_param("page", page)).respond_with(ResponseTemplate::new(200).set_body_string(body.to_string()))
+        };
+        on("movie", "1", r#"{"results":[{"id":1,"title":"A","original_title":"A"},{"id":2,"title":"B","original_title":"B"}]}"#).mount(&server).await;
+        on("movie", "2", r#"{"results":[{"id":3,"title":"C","original_title":"C"}]}"#).mount(&server).await;
+        on("tv", "1", r#"{"results":[{"id":1,"name":"T","original_name":"T","first_air_date":"2011-04-17"}]}"#).mount(&server).await;
+        // page 2 of shows fails: the rest still counts
+        Mock::given(method("GET"))
+            .and(path("/3/search/person"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"results":[{"id":525,"name":"Christopher Nolan","profile_path":"/n.jpg","known_for":[
+                    {"id":27205,"media_type":"movie","title":"Inception","original_title":"Inception","vote_count":37000},
+                    {"id":9,"media_type":"tv","name":"Show","original_name":"Show"}]}]}"#,
+            ))
+            .mount(&server)
+            .await;
+        let f = client(&server, "k").search("x", None).await.unwrap();
+        let got: Vec<_> = f.titles.iter().map(|h| (h.media.as_str(), h.id)).collect();
+        assert_eq!(got, [("movie", 1), ("tv", 1), ("movie", 2), ("movie", 3)]);
+        assert_eq!(f.titles[1].year, Some(2011));
+        assert_eq!(f.people[0].name, "Christopher Nolan");
+        assert_eq!(f.people[0].titles.iter().map(|h| h.media.as_str()).collect::<Vec<_>>(), ["movie", "tv"]);
+    }
+
+    #[tokio::test]
+    async fn famous_titles_without_repeats() {
+        let server = MockServer::start().await;
+        let body = |kind: &str| if kind == "movie" { r#"{"results":[{"id":1,"title":"A","original_title":"A","overview":"o"}]}"# } else { r#"{"results":[{"id":1,"name":"T","original_name":"T"}]}"# };
+        for (p, kind) in [("discover/movie", "movie"), ("discover/tv", "tv"), ("movie/popular", "movie"), ("tv/popular", "tv")] {
+            Mock::given(method("GET")).and(path(format!("/3/{p}"))).respond_with(ResponseTemplate::new(200).set_body_string(body(kind))).mount(&server).await;
+        }
+        let f = client(&server, "k").famous_titles().await.unwrap();
+        assert_eq!(f.iter().map(|h| (h.media.as_str(), h.id)).collect::<Vec<_>>(), [("movie", 1), ("tv", 1)]);
+        assert_eq!(f[0].overview, "");
+        // TMDB down: an error, not an empty list that would replace a good one
+        assert!(client(&MockServer::start().await, "k").famous_titles().await.is_err());
     }
 
     #[tokio::test]

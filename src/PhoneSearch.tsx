@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, MovieHit, WatchItem } from "./api";
-import { searchAll } from "./findTitle";
+import { loadKnown, searchAll } from "./findTitle";
 import { t } from "./i18n";
 import { usePhone } from "./PhoneApp";
 
@@ -13,7 +13,9 @@ export default function PhoneSearch({ active }: { active: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const run = useRef(0);
   useEffect(() => {
-    if (active) api.getWatchlist().then((w) => setWatchlist(Array.isArray(w) ? w : [])).catch(() => {});
+    if (!active) return;
+    loadKnown(false).catch(() => {});
+    api.getWatchlist().then((w) => setWatchlist(Array.isArray(w) ? w : [])).catch(() => {});
   }, [active]);
 
   async function submit(e: FormEvent) {
@@ -26,7 +28,7 @@ export default function PhoneSearch({ active }: { active: boolean }) {
     setError(null);
     try {
       const found = await searchAll(text);
-      if (n === run.current) setHits(found);
+      if (n === run.current) setHits(found.flatMap((f) => (f.kind === "title" ? [f.hit] : [])));
     } catch (x) {
       if (n === run.current) setError(t("TMDB search failed: {e}", { e: String(x) }));
     } finally {

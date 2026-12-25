@@ -1,3 +1,4 @@
+import { searchMovies } from "./findTitle";
 import { Icon } from "./Icon";
 import { useContext, useEffect, useRef, useState } from "react";
 import { api, formatSize, MovieHit, SearchResult, TmdbItem, today, WatchItem } from "./api";
@@ -664,8 +665,7 @@ function LikeBox({ like, onLike }: { like: TmdbItem | null; onLike: (m: TmdbItem
     if (text.length < 2) return setHits([]);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      api
-        .tmdbSearchMovies(text)
+      searchMovies(text)
         .then((r) => !cancelled && setHits(r.slice(0, 6)))
         .catch(() => !cancelled && setHits([]));
     }, 300);
