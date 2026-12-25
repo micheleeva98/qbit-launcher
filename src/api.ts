@@ -300,10 +300,24 @@ export interface DownloadStatus {
   hasSubtitleFile: boolean;
 }
 
+export interface Drive {
+  /** "D:", or the whole folder when the path has no drive letter */
+  name: string;
+  /** bytes */
+  free: number;
+}
+
+export interface DiskSpace {
+  /** where finished downloads go; null = unknown */
+  save: Drive | null;
+  /** where qBittorrent keeps unfinished downloads, if that's another drive */
+  unfinished: Drive | null;
+}
+
 export interface DownloadsSnapshot {
   items: DownloadStatus[];
-  /** bytes free on qBittorrent's download disk */
-  freeSpace: number | null;
+  /** free space on the drives downloads use */
+  disk: DiskSpace;
   /** qBittorrent's connection: "connected" | "firewalled" | "disconnected" */
   connection: string | null;
 }
@@ -442,7 +456,6 @@ export const api = {
   wantEpisode: (hash: string, episode: string) => invoke<void>("want_episode", { hash, episode }),
   removeDownload: (hash: string, deleteFiles: boolean) => invoke<void>("remove_download", { hash, deleteFiles }),
   setKeep: (hash: string, keep: boolean) => invoke<void>("set_keep", { hash, keep }),
-  freeSpace: () => invoke<number | null>("free_space"),
   fetchSubtitle: (hash: string, file?: number) => invoke<SubtitleFetched>("fetch_subtitle", { hash, file: file ?? null }),
   isPortable: () => invoke<boolean>("is_portable"),
   nextSubtitle: (hash: string, file?: number) =>

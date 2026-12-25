@@ -203,6 +203,16 @@ struct Credentials {
     password: String,
 }
 
+/// Where qBittorrent puts files (part of `app/preferences`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct FolderPrefs {
+    pub save_path: String,
+    /// keep unfinished downloads in `temp_path`
+    pub temp_path_enabled: bool,
+    pub temp_path: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct QbitClient {
     base: Url,
@@ -523,6 +533,11 @@ impl QbitClient {
         let json = r#"{"queueing_enabled":true}"#;
         let resp = self.authed(|| self.post("app/setPreferences").form(&[("json", json)])).await?;
         Self::expect_ok(resp).await.map(|_| ())
+    }
+
+    pub async fn folder_prefs(&self) -> Result<FolderPrefs> {
+        let resp = self.authed(|| self.get("app/preferences")).await?;
+        Ok(Self::expect_ok(resp).await?.json().await?)
     }
 
     /// One torrent's own download limit in bytes/s (0 = none).

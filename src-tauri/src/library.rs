@@ -2,6 +2,7 @@
 //! background housekeeping (auto-delete, stop seeding, queued episodes,
 //! low-disk cleanup, restarting qBittorrent if it closes).
 
+use crate::disk::{self, DiskSpace};
 use crate::downloads::{self, DownloadMeta, DownloadStatus, MetaStore, TAG};
 use crate::qbit::{self, AddOptions, QbitClient, QbitError, TorrentFile, TorrentInfo};
 use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, settings, system};
@@ -61,7 +62,7 @@ async fn sync(state: &AppState, c: &QbitClient) -> Result<(), QbitError> {
 
 struct Snapshot {
     statuses: Vec<DownloadStatus>,
-    free_space: Option<i64>,
+    disk: DiskSpace,
     connection: Option<String>,
 }
 
@@ -70,7 +71,7 @@ struct Snapshot {
 async fn collect(app: &AppHandle, state: &AppState, c: &QbitClient) -> Result<Snapshot, QbitError> {
     sync(state, c).await?;
     let mut metas = read_store(app, state, |s| s.clone()).await;
-    let (all, free_space, connection) = {
+    let (all, default_free, connection) = {
         let md = state.maindata.lock().await;
         let ours = |hash: &str, tags: &str| metas.contains_key(hash) || tags.split(',').any(|t| t.trim() == TAG);
         (md.torrents_where(ours), md.free_space(), md.connection())
@@ -177,15 +178,17 @@ async fn collect(app: &AppHandle, state: &AppState, c: &QbitClient) -> Result<Sn
         })
         .await;
     }
-    Ok(Snapshot { statuses: out, free_space, connection })
+    let save_path = current_settings(app, state).await.save_path;
+    let disk = disk::space(state, c, &save_path, default_free).await;
+    Ok(Snapshot { statuses: out, disk, connection })
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadsSnapshot {
     items: Vec<DownloadStatus>,
-    /// bytes free on qBittorrent's download disk
-    free_space: Option<i64>,
+    /// free space on the drives downloads use
+    disk: DiskSpace,
     /// qBittorrent's connection: "connected", "firewalled", "disconnected"
     connection: Option<String>,
 }
@@ -194,7 +197,7 @@ pub struct DownloadsSnapshot {
 pub async fn list_downloads(app: AppHandle, state: State<'_, AppState>) -> CmdResult<DownloadsSnapshot> {
     let c = client(&state).await?;
     match collect(&app, &state, &c).await {
-        Ok(s) => Ok(DownloadsSnapshot { items: s.statuses, free_space: s.free_space, connection: s.connection }),
+        Ok(s) => Ok(DownloadsSnapshot { items: s.statuses, disk: s.disk, connection: s.connection }),
         Err(QbitError::Unreachable(_)) if now() - *state.qbt_restart_at.lock().await < 120 => {
             Err("qBittorrent closed: starting it again…".into())
         }
@@ -296,7 +299,7 @@ async fn housekeeping(app: &AppHandle, state: &AppState, c: &QbitClient, snap: S
             }
             due
         };
-        if let (true, Some(free)) = (due, snap.free_space) {
+        if let (true, Some(free)) = (due, snap.disk.save.as_ref().map(|d| d.free)) {
             let items: Vec<downloads::CleanupItem> = snap
                 .statuses
                 .iter()
@@ -847,11 +850,6 @@ pub async fn fill_meta(app: AppHandle, state: State<'_, AppState>, hash: String,
     })
     .await;
     Ok(())
-}
-
-#[tauri::command]
-pub async fn free_space(state: State<'_, AppState>) -> CmdResult<Option<i64>> {
-    client(&state).await?.free_space().await.map_err(err)
 }
 
 // ---- subtitles -------------------------------------------------------------

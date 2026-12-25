@@ -1,6 +1,6 @@
 [package]
 name = "qbit-launcher"
-version = "0.26.0"
+version = "0.26.1"
 description = "Desktop launcher and search helper for qBittorrent"
 authors = ["micheleeva98"]
 edition = "2024"
@@ -34,6 +34,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 if-addrs = "0.16.0"
 getrandom = "0.3"
+fs4 = "1.1.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

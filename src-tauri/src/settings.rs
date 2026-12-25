@@ -32,7 +32,7 @@ pub struct Settings {
     pub stop_seeding: bool,
     /// Delete a fully watched download this many days after its last Play; 0 = never
     pub delete_after_days: u32,
-    /// When qBittorrent's disk has less than this many GB free, delete
+    /// When the save folder's disk has less than this many GB free, delete
     /// watched (not kept) downloads early, oldest first; 0 = off
     pub cleanup_min_free_gb: u32,
     /// A download with no seeds and no progress for this many minutes is

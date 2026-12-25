@@ -52,7 +52,7 @@ export default function LibraryView({
 }
 
 function Library({ highlight, deleteAfterDays }: { highlight: string | null; deleteAfterDays: number }) {
-  const { items, error, freeSpace } = useDownloadsCtx();
+  const { items, error, disk } = useDownloadsCtx();
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("added");
   const [q, setQ] = useState("");
@@ -118,7 +118,7 @@ function Library({ highlight, deleteAfterDays }: { highlight: string | null; del
         </select>
       </div>
       {problem && <div className="notice-inline small error">{problem}</div>}
-      <DiskMeter items={items} freeSpace={freeSpace} />
+      <DiskMeter items={items} freeSpace={disk.save?.free ?? null} />
       <RescueNotes />
       {filter === "all" && !q && <ContinueRow />}
       {show("downloading") && <DownloadingQueue list={by("downloading")} highlight={highlight} />}
@@ -619,7 +619,7 @@ function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: num
   }
   return (
     <div className={`disk ${freeSpace != null && freeSpace < 10e9 ? "low" : ""}`}>
-      <div className="disk-bar" title={t("Library and free space on qBittorrent's download drive")}>
+      <div className="disk-bar" title={t("Library and free space on the download drive")}>
         <span className="disk-lib" style={{ width: pct(lib - doneSize) }} />
         <span className="disk-done" style={{ width: pct(doneSize) }} />
       </div>
@@ -648,7 +648,7 @@ function DiskMeter({ items, freeSpace }: { items: DownloadView[]; freeSpace: num
         </ul>
       )}
       {freeSpace != null && freeSpace < 10e9 && (
-        <div className="warn">{t("Low disk space: {s} free on qBittorrent's download drive.", { s: formatSize(freeSpace) })}</div>
+        <div className="warn">{t("Low disk space: {s} free on the download drive.", { s: formatSize(freeSpace) })}</div>
       )}
     </div>
   );
