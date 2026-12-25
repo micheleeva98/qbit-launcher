@@ -135,9 +135,9 @@ release, not a cinema cam, should exist):
   genres you like, others every day) and up to 8 films from your watchlist, ordered by the rating
   you'd probably give them. "Similar to X" says which movie it came from. A film shown at the front on
   4 different days without a reaction moves to the back for 3 weeks.
+- *New on digital & Blu-ray* (last 90 days).
 - **From directors you rate highly**: unseen films by 5 of your best-rated directors (at least 2 films
   rated), others every day.
-- *New on digital & Blu-ray* (last 90 days).
 - **Because you like <genre>**: one row for each of your 4 favourite genres (from your
   ratings; most-liked first).
 - *Popular on digital & Blu-ray* (last 3 years), for your TMDB language's country.
