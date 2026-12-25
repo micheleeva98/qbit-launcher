@@ -269,8 +269,8 @@ button.ext-link:hover { background: none; }
 .settings section { background: #ffffff0a; border: none; border-radius: 14px; padding: 22px 24px; gap: 12px; }
 .settings h2 { font-size: 17px; }
 .settings-actions.sticky { background: #15171bf5; border: none; }
-/* release preferences: one card floating over the artwork, fields on a shared grid */
-.prefs-editor { position: sticky; top: 8px; z-index: 5; margin: 0 var(--gutter); background: #15171bf2; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 48px #0009; }
+/* release preferences: one card at the top of the page, fields on a shared grid */
+.prefs-editor { position: relative; top: 8px; z-index: 5; margin: 0 var(--gutter); background: #15171bf2; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 48px #0009; }
 .prefs-wrap, .prefs-adv { background: none; border: none; }
 .prefs-editor .prefs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 16px; padding: 16px 20px; align-items: end; }
 .prefs-editor .prefs-adv { padding-top: 0; }

@@ -94,6 +94,14 @@ export default function App() {
   }, [scrollKey, booting, !!conn]);
   const detailPage = view === "home" && !!target && (target.kind === "query" || target.kind === "id" || target.kind === "tv");
   const [prefsOpen, setPrefsOpen] = useStored("prefsOpen", false);
+  // The panel sits at the top of the page: opened from further down, scroll up to it.
+  // Already open but scrolled out of sight, the button brings it back instead of closing it.
+  const togglePrefs = () => {
+    const page = document.querySelector<HTMLElement>(".content");
+    const away = !!page && page.scrollTop > 80;
+    if (away) page.scrollTo({ top: 0, behavior: "smooth" });
+    setPrefsOpen(away || !prefsOpen);
+  };
   const [highlight, setHighlight] = useState<string | null>(null);
   // Apply presses in the preferences panel (pages say what the change did)
   const [applied, setApplied] = useState(0);
@@ -347,7 +355,7 @@ export default function App() {
                 openMovie(t, true);
               }}
             />
-            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={() => setPrefsOpen(!prefsOpen)} />}
+            {detailPage && <PrefsPill prefs={settings.prefs} open={prefsOpen} onToggle={togglePrefs} />}
             <div className="top-tools">
               <AlertsButton onOpenShow={() => setView("home")} />
               {tab("settings", <Icon name="settings" size={18} />, t("Settings"), "tab-ic")}
