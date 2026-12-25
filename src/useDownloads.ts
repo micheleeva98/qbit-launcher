@@ -4,7 +4,7 @@ import { parseRelease } from "./parse";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { api, DownloadStatus, epKey } from "./api";
+import { api, DiskSpace, DownloadStatus, epKey } from "./api";
 import type { ReadyEstimate } from "./ready";
 import { viewMaker } from "./views";
 
@@ -16,11 +16,13 @@ export interface DownloadView extends DownloadStatus {
   sub?: SubState;
 }
 
+const NO_DISK: DiskSpace = { save: null, unfinished: null };
+
 export interface DownloadsCtx {
   items: DownloadView[];
   error: string | null;
-  /** bytes free on qBittorrent's download disk (null = unknown) */
-  freeSpace: number | null;
+  /** free space on the drives downloads use */
+  disk: DiskSpace;
   /** qBittorrent's connection ("disconnected" = no internet); null = unknown */
   connection: string | null;
   refresh: () => void;
@@ -32,7 +34,7 @@ export interface DownloadsCtx {
 export const DownloadsContext = createContext<DownloadsCtx>({
   items: [],
   error: null,
-  freeSpace: null,
+  disk: NO_DISK,
   connection: null,
   refresh: () => {},
   retrySubtitle: () => {},
@@ -61,7 +63,7 @@ export async function notify(title: string, body: string) {
 export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): DownloadsCtx {
   const [items, setItems] = useState<DownloadView[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [freeSpace, setFreeSpace] = useState<number | null>(null);
+  const [disk, setDisk] = useState<DiskSpace>(NO_DISK);
   const [connection, setConnection] = useState<string | null>(null);
   const busy = useRef(false);
   const [subs, setSubs] = useState<Record<string, SubState>>({});
@@ -172,7 +174,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
       }
       setItems(views);
       setError(null);
-      setFreeSpace(snap.freeSpace);
+      setDisk(snap.disk);
       setConnection(snap.connection);
       active.current = views.some((v) => !v.complete && !v.paused);
       emit(DOWNLOADS_EVENT, { items: views, error: null }).catch(() => {});
@@ -224,7 +226,7 @@ export function useDownloads(enabled: boolean, subtitlesConfigured: boolean): Do
   return {
     items: withSubs,
     error,
-    freeSpace,
+    disk,
     connection,
     refresh: () => {
       active.current = true;

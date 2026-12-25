@@ -335,7 +335,7 @@ function BestRelease({
   onPrefs: (p: Prefs) => void;
   onStarted: (hash: string) => void;
 }) {
-  const { freeSpace, items } = useDownloadsCtx();
+  const { disk, items } = useDownloadsCtx();
   const blocklist = useBlocklistCtx();
   // Already downloading/downloaded this movie: show it here with Play, and only search on request.
   const have = items.filter((d) => d.meta?.tmdbId === movie.id && d.meta?.media !== "tv");
@@ -362,6 +362,8 @@ function BestRelease({
     [search.results, movie, prefs, blocklist.version],
   );
   const best = out.ranked[0];
+  // the drive this release doesn't fit on (2 GB to spare), if any
+  const full = best && best.fileSize > 0 ? [disk.save, disk.unfinished].find((d) => d && best.fileSize + 2e9 > d.free) : null;
 
   // Apply in the preferences panel: say whether the pick changed. Already
   // downloading this movie: show the releases for the new preferences too.
@@ -485,12 +487,14 @@ function BestRelease({
           </div>
         </div>
       ) : null}
-      {best && freeSpace != null && best.fileSize > 0 && best.fileSize + 2e9 > freeSpace ? (
+      {best && full ? (
         <div className="warn">
-          {t("Not enough disk space: this release is {a}, only {b} free on qBittorrent's download drive. Free some space or set a lower Max GB.", {
-            a: formatSize(best.fileSize),
-            b: formatSize(freeSpace),
-          })}
+          {t(
+            full === disk.unfinished
+              ? "Not enough disk space: this release is {a}, only {b} free on {d}, where qBittorrent keeps unfinished downloads. Free some space, set a lower Max GB, or change that folder in qBittorrent's options."
+              : "Not enough disk space: this release is {a}, only {b} free on {d}. Free some space or set a lower Max GB.",
+            { a: formatSize(best.fileSize), b: formatSize(full.free), d: full.name || t("the download drive") },
+          )}
         </div>
       ) : null}
       {best || search.running ? null : out.matchedCount === 0 ? (

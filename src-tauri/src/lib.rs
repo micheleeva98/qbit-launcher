@@ -1,3 +1,4 @@
+mod disk;
 mod downloads;
 mod library;
 mod maindata;
@@ -39,6 +40,8 @@ struct AppState {
     play_gen: AtomicU64,
     /// unix time of the last low-disk-space check
     last_space_check: Mutex<i64>,
+    /// qBittorrent's folder options, read again every minute
+    folder_prefs: Mutex<disk::PrefsCache>,
     /// qBittorrent's state, updated incrementally (sync/maindata)
     maindata: Mutex<maindata::Maindata>,
     /// hash -> file list and piece states, until the download's progress changes
@@ -867,8 +870,9 @@ async fn health_check(app: AppHandle, state: State<'_, AppState>) -> CmdResult<V
         None => item("player", "warn", String::new()),
     });
     if let Some(c) = &c {
-        match c.free_space().await {
-            Ok(Some(b)) => out.push(item("disk", if b < 10_000_000_000 { "warn" } else { "ok" }, b.to_string())),
+        let default_free = c.free_space().await.ok().flatten();
+        match disk::space(&state, c, &s.save_path, default_free).await.tightest() {
+            Some(b) => out.push(item("disk", if b < 10_000_000_000 { "warn" } else { "ok" }, b.to_string())),
             _ => out.push(item("disk", "warn", String::new())),
         }
     }
@@ -988,7 +992,6 @@ pub fn run() {
             library::resume_download,
             library::remove_download,
             library::set_keep,
-            library::free_space,
             library::fetch_subtitle,
             library::next_subtitle,
             library::is_portable,
