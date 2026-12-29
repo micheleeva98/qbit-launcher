@@ -202,7 +202,7 @@ mod tests {
 #[cfg(all(test, windows))]
 mod live {
     use super::*;
-    use crate::player::{self, Cmd, Kind, Player};
+    use crate::player::{self, Kind, Player};
 
     async fn vlc_up(v: &str) -> player::Launched {
         let p = Player { kind: Kind::Vlc, path: r"C:\Program Files\VideoLAN\VLC\vlc.exe".into() };
@@ -241,33 +241,22 @@ mod live {
             println!("slider {v}: windows, player, shown = {s:?} in {took:?}");
             assert_eq!(s.2, v);
         }
-        // next episode: the volume stays
-        if let Some((_, _, mut old)) = state.playing.lock().await.take() { old.close(); }
-        let l = vlc_up(&video).await;
-        let c = l.control.clone().unwrap();
-        println!("boost after a kill and restart: {:?}", see(&c).await);
-        *state.playing.lock().await = Some(("h".into(), None, l));
+        // next episode, as play_download does it: the volume stays
         set(&app, &c, 30.0).await;
-        ms(2500).await;
-        assert_eq!(imp::get().unwrap().round(), 30.0);
+        for _ in 0..3 {
+            if let Some((_, _, mut old)) = state.playing.lock().await.take() { old.close(); }
+            let p = Player { kind: Kind::Vlc, path: r"C:\Program Files\VideoLAN\VLC\vlc.exe".into() };
+            let t = std::time::Instant::now();
+            let l = player::launch(&p, &video, "x", "any", "none", None, None, false).unwrap();
+            println!("launch took {:?}", t.elapsed());
+            *state.playing.lock().await = Some(("h".into(), None, l));
+            ms(4000).await;
+            println!("next episode: {:?}", imp::get());
+            assert_eq!(imp::get().unwrap().round(), 30.0);
+        }
         state.playing.lock().await.as_mut().unwrap().2.close();
         ms(2500).await;
         println!("closed: {:?}", imp::get());
         assert_eq!(imp::get().unwrap().round(), 62.0);
-        // what VLC itself remembers, when closed by its window
-        for (first, how) in [(120.0, "window"), (60.0, "window"), (120.0, "kill"), (60.0, "kill")] {
-            let mut l = vlc_up(&video).await;
-            player::command(l.control.as_ref().unwrap(), Cmd::Volume(first)).await;
-            ms(1000).await;
-            if how == "window" {
-                std::process::Command::new("taskkill").args(["/PID", &l.child.id().to_string()]).status().unwrap();
-                ms(2500).await;
-                println!("closed by itself: {}", !l.alive());
-            }
-            l.close();
-            let mut l = vlc_up(&video).await;
-            println!("VLC left at {first} ({how}) -> next {:?}", see(l.control.as_ref().unwrap()).await);
-            l.close();
-        }
     }
 }
