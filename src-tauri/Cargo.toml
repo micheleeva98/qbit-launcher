@@ -1,6 +1,6 @@
 [package]
 name = "qbit-launcher"
-version = "0.27.0"
+version = "0.28.0"
 description = "Desktop launcher and search helper for qBittorrent"
 authors = ["micheleeva98"]
 edition = "2024"
@@ -37,6 +37,8 @@ getrandom = "0.3"
 fs4 = "1.1.1"
 
 [target.'cfg(windows)'.dependencies]
+# the version Tauri uses
+windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_Display", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
