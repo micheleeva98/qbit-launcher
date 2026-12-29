@@ -5,7 +5,7 @@
 use crate::disk::{self, DiskSpace};
 use crate::downloads::{self, DownloadMeta, DownloadStatus, MetaStore, TAG};
 use crate::qbit::{self, AddOptions, QbitClient, QbitError, TorrentFile, TorrentInfo};
-use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, screens, settings, system};
+use crate::{AppState, CmdResult, client, config_json, current_settings, err, opensubs, player, screens, settings, system, volume};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -726,7 +726,10 @@ pub async fn now_playing(state: &AppState) -> Option<NowPlaying> {
         }
         (h.clone(), l.name.clone(), l.control.clone()?, l.child.id())
     };
-    let (status, pid) = tokio::join!(player::remote_status(&control), player::window_pid(&control, child));
+    let (mut status, pid) = tokio::join!(player::remote_status(&control), player::window_pid(&control, child));
+    if let Some(s) = &mut status {
+        s.volume = volume::shown(s.volume).await;
+    }
     Some(NowPlaying { hash, name, status, screen: screens::screen_of(pid) })
 }
 
@@ -772,7 +775,7 @@ pub async fn set_sleep_timer(app: &AppHandle, state: &AppState, minutes: u32) {
     });
 }
 
-pub async fn player_command(state: &AppState, cmd: crate::phone::Remote) -> CmdResult<()> {
+pub async fn player_command(app: &AppHandle, state: &AppState, cmd: crate::phone::Remote) -> CmdResult<()> {
     let mut p = state.playing.lock().await;
     let Some((_, _, l)) = p.as_mut() else { return Err("Nothing is playing".into()) };
     if !l.alive() {
@@ -784,7 +787,11 @@ pub async fn player_command(state: &AppState, cmd: crate::phone::Remote) -> CmdR
     };
     let control = l.control.clone().ok_or("The player doesn't answer")?;
     drop(p);
-    if player::command(&control, cmd).await { Ok(()) } else { Err("The player doesn't answer".into()) }
+    let ok = match cmd {
+        player::Cmd::Volume(v) => volume::set(app, &control, v).await,
+        _ => player::command(&control, cmd).await,
+    };
+    if ok { Ok(()) } else { Err("The player doesn't answer".into()) }
 }
 
 /// Audio/subtitle languages remembered for a TV show: (audio, subtitles).

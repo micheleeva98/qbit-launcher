@@ -276,7 +276,8 @@ That covers movies you marked as seen and movies you played to the end from the 
 21. **📱 Phone page** (⚙ Settings → *Phone page*, off by default): scan the QR code with a phone on the
    same Wi-Fi. Search, download (the PC picks the release with your preferences), see progress, and
    play on the PC with a remote: pause, skip, seek, volume, subtitle and audio track, previous/next
-   episode. *Advanced* on the remote chooses the PC screen the player goes to (e.g. the TV; it also
+   episode. The volume slider is Windows' own volume (above 100% the player amplifies); it goes back
+   to what it was when the player closes. *Advanced* on the remote chooses the PC screen the player goes to (e.g. the TV; it also
    moves a movie that's already playing) and has playback speed, subtitle and audio timing and a sleep
    timer. The TV has to be on, with Windows extending the desktop to it (Windows key + P → *Extend*).
    Add the page to the phone's home screen to open it like an app. Resuming, controls and
@@ -442,6 +443,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] 0.21.0: with the launcher in the tray for 10 minutes, Download from the phone still finds a release
 - [ ] 0.27.0: phone → Remote → Advanced → tap the other screen while a movie plays → it moves there, still full screen
 - [ ] 0.27.0: with that screen chosen, Play on PC from the phone → the movie opens there
+- [ ] 0.28.0: phone → Remote → move the volume → Windows' volume moves with it; change it on the PC → the phone follows; close the movie → it goes back to what it was
 - [ ] Movie page: *Not this release?* under the best release → asks once → another release is picked
 - [ ] Browse a genre / a person's page / Watchlist → ✓ Seen works there too
 

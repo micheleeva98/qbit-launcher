@@ -12,6 +12,7 @@ mod settings;
 mod store;
 mod tmdb;
 mod tray;
+mod volume;
 
 use downloads::{MetaStore, TAG};
 use qbit::{QbitClient, SearchPlugin, SearchResults};
@@ -41,6 +42,8 @@ struct AppState {
     play_gen: AtomicU64,
     /// held while the player's window goes to another screen: one move at a time
     moving: Mutex<()>,
+    /// sound outputs the phone's slider changed, as they were
+    volume_before: Mutex<Vec<volume::Before>>,
     /// unix time the sleep timer closes the player
     sleep_at: Mutex<Option<i64>>,
     /// unix time of the last low-disk-space check
