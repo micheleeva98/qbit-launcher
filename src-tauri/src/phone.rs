@@ -356,7 +356,7 @@ async fn run(app: &AppHandle, cmd: &str, v: Value) -> CmdResult<Option<Value>> {
             let d: Download = args(v)?;
             out(library::remove_download(app.clone(), state(), d.hash, d.delete_files).await?)
         }
-        "player_command" => out(library::player_command(&state(), args(v)?).await?),
+        "player_command" => out(library::player_command(app, &state(), args(v)?).await?),
         "player_screen" => out(library::set_player_screen(app, &state(), args::<ScreenId>(v)?.screen).await?),
         "sleep_timer" => out(library::set_sleep_timer(app, &state(), args::<Minutes>(v)?.minutes.min(24 * 60)).await),
         "phone_request" => {
