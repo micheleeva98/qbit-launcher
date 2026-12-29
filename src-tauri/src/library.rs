@@ -542,6 +542,12 @@ fn play_langs(app: &AppHandle, meta: Option<&DownloadMeta>, prefs: &settings::Pr
     (audio, subs)
 }
 
+/// The download was stopped before this file was complete: playing it would
+/// run into the missing part.
+fn stopped_unfinished(t: &TorrentInfo, files: &[TorrentFile], name: &str) -> bool {
+    is_paused(t) && files.iter().any(|f| f.name == name && f.progress < 1.0)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayResult {
@@ -564,6 +570,11 @@ pub async fn play_download(
 ) -> CmdResult<PlayResult> {
     let chosen = file_path(&state, &hash, file).await?;
     let (path, name) = (chosen.path.clone(), chosen.name.clone());
+    // Paused halfway: download the rest while you watch. If qBittorrent
+    // refuses, still play what's there.
+    if stopped_unfinished(&chosen.torrent, &chosen.files, &name) {
+        let _ = resume_download(app.clone(), state.clone(), hash.clone()).await;
+    }
     let settings::Settings { prefs, player_screen, .. } = current_settings(&app, &state).await;
     let meta = read_store(&app, &state, |s| s.get(&hash).cloned()).await;
     let (audio, subs) = play_langs(&app, meta.as_ref(), &prefs);
@@ -1087,7 +1098,23 @@ pub async fn watch_now(app: AppHandle, state: State<'_, AppState>, hash: String)
 
 #[cfg(test)]
 mod tests {
-    use super::is_local;
+    use super::{TorrentFile, TorrentInfo, is_local, stopped_unfinished};
+
+    #[test]
+    fn play_restarts_only_a_stopped_unfinished_file() {
+        let t = |state: &str| -> TorrentInfo { serde_json::from_value(serde_json::json!({ "hash": "h", "name": "A", "state": state, "progress": 0.6, "dlspeed": 0, "eta": 0, "size": 20 })).unwrap() };
+        let files: Vec<TorrentFile> = serde_json::from_value(serde_json::json!([
+            { "index": 0, "name": "A/e1.mkv", "size": 10, "progress": 1, "priority": 1 },
+            { "index": 1, "name": "A/e2.mkv", "size": 10, "progress": 0.2, "priority": 1 },
+        ]))
+        .unwrap();
+        // qBittorrent 5 and 4 names
+        assert!(stopped_unfinished(&t("stoppedDL"), &files, "A/e2.mkv"));
+        assert!(stopped_unfinished(&t("pausedDL"), &files, "A/e2.mkv"));
+        // this file is complete, or the download is already running
+        assert!(!stopped_unfinished(&t("stoppedDL"), &files, "A/e1.mkv"));
+        assert!(!stopped_unfinished(&t("downloading"), &files, "A/e2.mkv"));
+    }
 
     #[test]
     fn local_urls() {
