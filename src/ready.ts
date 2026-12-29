@@ -55,6 +55,12 @@ export function estimateReady(i: ReadyInput): ReadyEstimate {
   return { ready, etaSec, runtimeGuessed, neededBytes: needed };
 }
 
+/** Play is worth offering: it's ready, or it's stopped with its beginning on
+ * disk (Play then restarts the download). */
+export function canPlay(d: { complete: boolean; paused: boolean; ready: ReadyEstimate | null; mainFile: { contiguousBytes: number } | null }): boolean {
+  return d.complete || !!d.ready?.ready || (d.paused && (d.mainFile?.contiguousBytes ?? 0) > 0);
+}
+
 /** Exponential moving average for speeds sampled every poll. */
 export function smooth(prev: number | undefined, sample: number, alpha = 0.25): number {
   return prev === undefined ? sample : prev + alpha * (sample - prev);

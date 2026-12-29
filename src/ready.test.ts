@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateReady, formatDuration, smooth, windowMean } from "./ready";
+import { canPlay, estimateReady, formatDuration, smooth, windowMean } from "./ready";
 
 const GB = 1e9;
 // 4 GB, 100 min movie -> bitrate ~ 0.667 MB/s
@@ -56,5 +56,16 @@ describe("helpers", () => {
     expect(formatDuration(30)).toBe("< 1 min");
     expect(formatDuration(600)).toBe("10 min");
     expect(formatDuration(5400)).toBe("1 h 30 min");
+  });
+});
+
+describe("canPlay", () => {
+  const d = { complete: false, paused: false, ready: null, mainFile: { contiguousBytes: 5 } };
+  it("a stopped download with its beginning on disk, but not one still buffering or empty", () => {
+    expect(canPlay({ ...d, paused: true })).toBe(true);
+    expect(canPlay(d)).toBe(false);
+    expect(canPlay({ ...d, paused: true, mainFile: { contiguousBytes: 0 } })).toBe(false);
+    expect(canPlay({ ...d, paused: true, mainFile: null })).toBe(false);
+    expect(canPlay({ ...d, complete: true, mainFile: null })).toBe(true);
   });
 });

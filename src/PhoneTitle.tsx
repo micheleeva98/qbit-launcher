@@ -5,6 +5,7 @@ import { haveEpisode, libraryEpisodes } from "./tv";
 import type { PhoneRequest } from "./usePhoneRequests";
 import { TitleRef, usePhone } from "./PhoneApp";
 import { statusText } from "./PhoneLibrary";
+import { canPlay } from "./ready";
 import { PIcon } from "./PhoneIcons";
 
 export default function PhoneTitle({ x }: { x: TitleRef }) {
@@ -74,8 +75,8 @@ function MovieActions({ m }: { m: TmdbItem }) {
     <>
       <div className="p-row">
         {d ? (
-          <button className="p-cta" disabled={!ready} onClick={() => p.play(d.hash)}>
-            <PIcon name="play" size={18} />{ready ? t("Play on PC") : statusText(d)}
+          <button className="p-cta" disabled={!canPlay(d)} onClick={() => p.play(d.hash)}>
+            <PIcon name="play" size={18} />{ready ? t("Play on PC") : canPlay(d) ? t("Play anyway") : statusText(d)}
           </button>
         ) : (
           <Ask r={{ key, kind: "movie", id: m.id }} label={t("Download")} />
@@ -144,6 +145,7 @@ function Seasons({ show }: { show: TmdbItem }) {
       {eps?.map((e) => {
         const k = epKey(e.season, e.episode);
         const f = lib.get(k);
+        const stopped = f && p.items.find((d) => d.hash === f.hash && d.paused && d.mainFile?.index === f.fileIndex);
         return (
           <div key={k} className="p-line p-ep">
             <span className="p-line-main">
@@ -156,10 +158,10 @@ function Seasons({ show }: { show: TmdbItem }) {
                 </small>
               </span>
             </span>
-            {f?.playable ? (
+            {f && (f.playable || (stopped && canPlay(stopped))) ? (
               <button className="p-icon go" aria-label={t("Play on PC")} onClick={() => p.play(f.hash, f.fileIndex)}><PIcon name="play" size={20} /></button>
             ) : f || haveEpisode(p.items, show.id, e.season, e.episode) ? (
-              <small className="p-muted">{t("Downloading…")}</small>
+              <small className="p-muted">{stopped ? t("Paused") : t("Downloading…")}</small>
             ) : (
               aired(e) && <Ask className="p-ghost" r={{ key: `tv:${show.id}:${e.season}:${e.episode}`, kind: "episode", id: show.id, season: e.season, episode: e.episode }} label={t("Download")} />
             )}

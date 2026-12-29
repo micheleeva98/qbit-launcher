@@ -241,6 +241,7 @@ That covers movies you marked as seen and movies you played to the end from the 
    5 seconds before that point; **Start over** (or ⋮ → *Play from the start*) starts from 0. Watching
    to the last 7% (or last 2 minutes) clears it. For shows, the next episode you have appears here
    too. Resuming needs VLC or mpv: other players always start from the beginning.
+   If the download was paused before it finished, any **Play** (PC or phone) also restarts it.
 12. **⋮ menu** on every download (shows the release name and size at the top): *Remove…* (delete the file, or keep it), *Watch now* (pauses the other downloads until this one's file is
    done, then they resume by themselves), *Play from the start*, *Show in folder*, *Keep*, *Copy
    release name*, and **⛔ Bad release: block and replace…**: pick what's wrong (fake, bad quality,
@@ -382,6 +383,7 @@ workflow, which builds, signs and attaches the installers and `latest.json` to t
 - [ ] Play a movie early (while downloading) → it stays under Library → Downloading
 - [ ] 0.7.0: play a movie in VLC, close it after a few minutes → Home shows it under *Continue
       watching*; Play resumes there; ⋮ → *Play from the start* starts at 0
+- [ ] Pause an unfinished download, press Play → the player opens and the download runs again
 - [ ] ⋮ → *Bad release* → *Audio out of sync* → another release starts, the old one is deleted, and
       it's listed in Settings → *Blocked releases*
 - [ ] Two downloads running → ⋮ → *Watch now* on one → the other shows *Queued* and starts once the

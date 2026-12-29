@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, epKey, formatClock, formatSpeed } from "./api";
 import { continueEntries } from "./continue";
 import { t } from "./i18n";
-import { formatDuration } from "./ready";
+import { canPlay, formatDuration } from "./ready";
 import type { DownloadView } from "./useDownloads";
 import { usePhone } from "./PhoneApp";
 import { PIcon } from "./PhoneIcons";
@@ -102,7 +102,7 @@ function Row({ d }: { d: DownloadView }) {
             {!d.complete && <span className="p-bar"><i style={{ width: `${pct}%` }} /></span>}
           </span>
         </button>
-        {ready && <button className="p-icon go" aria-label={t("Play on PC")} onClick={() => p.play(d.hash)}><PIcon name="play" size={20} /></button>}
+        {canPlay(d) && <button className="p-icon go" aria-label={t("Play on PC")} onClick={() => p.play(d.hash)}><PIcon name="play" size={20} /></button>}
         {!d.complete && (
           <button
             className="p-icon"
